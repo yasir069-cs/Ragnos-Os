@@ -1,0 +1,6 @@
+{
+  "name": "Ragnos GymOS",
+  "description": "The Next Generation Gym Management System for Kuwait gyms — memberships, billing & receipts, attendance, staff, inventory, and reports.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

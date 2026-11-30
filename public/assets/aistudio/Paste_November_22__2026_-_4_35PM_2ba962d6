@@ -1,0 +1,1088 @@
+# Ragnos GymOS — Full Security Audit, Vulnerability Assessment & Remediation
+
+You are a Senior Application Security Engineer, Penetration Tester, Secure Software Architect, and DevSecOps Engineer.
+
+Your task is to perform a comprehensive security audit of my existing **Ragnos GymOS** application, identify vulnerabilities, implement secure fixes, and verify the fixes with tests.
+
+This is an existing application. Do NOT rebuild it from scratch. Do NOT unnecessarily redesign the UI, remove features, replace technologies, or break existing functionality.
+
+---
+
+## 1. Project Architecture
+
+Audit the actual codebase and verify its architecture before making changes.
+
+Expected stack:
+
+- Frontend: React
+- Build tool: Vite
+- Language: TypeScript
+- Backend: Node.js
+- API framework: Express.js
+- Database: Oracle Database 26ai
+- Oracle application user: RAGNOS_APP
+- Oracle PDB: FREEPDB1
+- Oracle driver: node-oracledb
+- Authentication and authorization: inspect existing implementation
+- Deployment environment: inspect actual configuration
+
+Oracle Database is the ONLY primary database.
+
+Do not migrate the project to:
+- Supabase
+- Firebase
+- PostgreSQL
+- MongoDB
+- MySQL
+
+Do not introduce an alternative database unless explicitly approved.
+
+---
+
+## 2. Security Audit Objectives
+
+Perform a complete security audit covering:
+
+1. Authentication
+2. Password security
+3. Authorization and access control
+4. Session management
+5. JWT security, if JWT is used
+6. API security
+7. SQL injection
+8. Oracle Database security
+9. Input validation
+10. Output encoding
+11. XSS
+12. CSRF
+13. CORS
+14. Rate limiting
+15. Brute-force protection
+16. Sensitive data exposure
+17. File upload security
+18. Business logic vulnerabilities
+19. Frontend security
+20. Backend security
+21. Environment variables and secrets
+22. Dependency vulnerabilities
+23. Logging and monitoring
+24. Error handling
+25. Security headers
+26. Network and deployment configuration
+27. ZKTeco integration security
+28. Privacy protection
+29. Backup and recovery security
+30. OWASP Top 10 risks
+
+Inspect every relevant file, route, service, middleware, database operation, configuration file, and dependency.
+
+Do not assume a vulnerability is absent simply because it is not obvious.
+
+---
+
+# 3. Password Security
+
+Audit all password storage and authentication logic.
+
+## Requirements
+
+- Never store plaintext passwords.
+- Never store reversible or encrypted passwords as a substitute for hashing.
+- Use a strong password hashing algorithm:
+  - Argon2id preferred.
+  - bcrypt acceptable if correctly configured.
+- Use unique salts generated automatically by the hashing algorithm.
+- Use secure password verification.
+- Prevent password disclosure in API responses.
+- Never return password hashes to frontend clients.
+- Never log passwords.
+- Never expose passwords through error messages.
+- Never hardcode default administrator passwords.
+- Prevent weak passwords.
+- Validate password length and complexity appropriately.
+- Avoid arbitrary password rules that make passwords less secure.
+- Support secure password changes.
+- Require current password verification when appropriate.
+- Invalidate existing sessions after password changes or account compromise.
+- Implement secure password reset if the application supports password recovery.
+- Password reset tokens must:
+  - Be cryptographically random.
+  - Expire.
+  - Be single-use.
+  - Be stored securely.
+- Prevent user enumeration during password reset and authentication.
+- Review account lockout and recovery mechanisms for abuse.
+
+If passwords are currently stored in plaintext or insecure hashes, migrate to secure hashing.
+
+Do not destroy existing user accounts.
+
+If existing credentials need migration, implement a safe migration strategy and explain it before executing destructive changes.
+
+---
+
+# 4. Authentication Security
+
+Inspect the complete login and authentication flow.
+
+Implement or improve:
+
+- Secure login validation.
+- Protection against brute-force attacks.
+- Rate limiting on login.
+- Progressive delays or account protection where appropriate.
+- Session invalidation.
+- Logout functionality.
+- Secure session expiration.
+- Idle session timeout.
+- Protection against session fixation.
+- Secure session identifiers.
+- Authentication state validation.
+- Protection against unauthorized account access.
+- Safe handling of invalid credentials.
+- Multi-factor authentication readiness or implementation if appropriate for the existing architecture.
+
+If using JWT:
+
+- Verify signatures correctly.
+- Reject expired tokens.
+- Validate issuer and audience when applicable.
+- Never accept unsigned tokens.
+- Never use `alg: none`.
+- Protect signing keys.
+- Use short-lived access tokens.
+- Implement safe refresh token rotation if refresh tokens exist.
+- Revoke refresh tokens when appropriate.
+- Prevent token replay and theft where feasible.
+- Never store sensitive authentication tokens in insecure browser storage without evaluating the risks.
+- Prefer secure, HttpOnly cookies when compatible with the architecture.
+
+If using cookies:
+
+- Set HttpOnly.
+- Set Secure in HTTPS production.
+- Set an appropriate SameSite policy.
+- Set appropriate cookie expiration.
+- Protect cookie-based authentication against CSRF.
+
+Do not introduce a second authentication system unnecessarily.
+
+---
+
+# 5. Authorization & Role-Based Access Control
+
+Audit every API endpoint.
+
+Verify that users cannot access functions or data simply by changing:
+
+- URL
+- Request body
+- Member ID
+- Staff ID
+- Receipt ID
+- Ticket ID
+- Role
+- User ID
+- Query parameters
+
+Implement server-side authorization.
+
+Frontend route protection alone is NOT security.
+
+Check role permissions for:
+
+- Admin
+- Receptionist
+- Trainer
+- Staff
+- Accountant
+- Other roles actually present in the project
+
+Inspect existing role-permission structures.
+
+Implement:
+
+- Least privilege.
+- Role-based access control.
+- Permission-based authorization where appropriate.
+- Server-side middleware.
+- Ownership checks.
+- Access restrictions for sensitive operations.
+- Protection against IDOR/BOLA vulnerabilities.
+- Separation of administrative privileges.
+- Privilege escalation prevention.
+
+A receptionist must not automatically be able to access all administrative functionality.
+
+A trainer must not automatically be able to access billing or system administration.
+
+Only assign permissions supported by the existing business requirements.
+
+---
+
+# 6. SQL Injection Protection
+
+Audit all Oracle SQL queries.
+
+Inspect:
+
+- SELECT queries
+- INSERT queries
+- UPDATE queries
+- DELETE queries
+- MERGE statements
+- Dynamic SQL
+- ORDER BY
+- Search filters
+- Pagination
+- Reports
+- Stored procedures
+- Query construction
+
+Requirements:
+
+- Use parameterized queries and bind variables.
+- Never concatenate untrusted user input into SQL statements.
+- Safely handle dynamic column names.
+- Safely handle sorting.
+- Safely handle pagination.
+- Validate all database input.
+- Prevent injection through IDs, names, search terms, filters, and JSON payloads.
+
+Example unsafe:
+
+`SELECT * FROM members WHERE name = '${name}'`
+
+Use bind variables instead.
+
+Audit the code for every unsafe SQL pattern and fix it.
+
+---
+
+# 7. Oracle Database Security
+
+Audit Oracle configuration and application integration.
+
+Requirements:
+
+- Application must never connect using SYS or SYSTEM.
+- Use RAGNOS_APP or a dedicated least-privilege application account.
+- Do not grant DBA privileges to the application user.
+- Avoid unnecessary system privileges.
+- Restrict access to database objects.
+- Use secure connection configuration.
+- Prevent credentials from being exposed.
+- Review Oracle connection pool configuration.
+- Ensure connections are released correctly.
+- Handle failed connections safely.
+- Prevent connection leaks.
+- Configure reasonable pool limits.
+- Use transactions where appropriate.
+- Roll back failed transactions.
+- Ensure sensitive operations are atomic.
+- Review database error leakage.
+- Review audit logging.
+- Review table constraints.
+- Review foreign keys.
+- Review unique constraints.
+- Review indexes on sensitive and frequently queried data.
+- Review schema permissions.
+
+Review tables containing:
+
+- MEMBERS
+- SYSTEM_USERS
+- STAFF_MEMBERS
+- RECEIPTS
+- RECEIPT_ITEMS
+- ATTENDANCE_RECORDS
+- STAFF_ATTENDANCE
+- ZKTECO_DEVICES
+- ZKTECO_GATE_EVENTS
+- SUPPORT_TICKETS
+- SUPPORT_TICKET_REPLIES
+- APP_NOTIFICATIONS
+
+These names are examples from the project. Confirm the actual schema.
+
+Do not execute destructive database changes.
+
+Do not DROP tables, users, schemas, or data.
+
+Do not modify production data.
+
+Before applying migrations:
+
+1. Inspect existing schema.
+2. Identify the exact change.
+3. Create a safe migration.
+4. Explain its impact.
+5. Preserve existing records.
+6. Make the migration reversible where feasible.
+
+---
+
+# 8. API Security
+
+Audit every Express API route.
+
+Implement:
+
+- Authentication middleware.
+- Authorization middleware.
+- Input validation.
+- Output filtering.
+- Rate limiting.
+- Request size limits.
+- Safe HTTP methods.
+- Proper HTTP status codes.
+- Secure error handling.
+- Protection against mass assignment.
+- Protection against excessive data exposure.
+- Pagination limits.
+- Request timeouts.
+- Validation of Content-Type.
+- Safe handling of JSON requests.
+- Protection against unexpected request fields.
+
+Audit every route including:
+
+- Members
+- Membership plans
+- Billing
+- Receipts
+- Attendance
+- Staff
+- Staff attendance
+- Personal training
+- PT logs
+- Lockers
+- Academy
+- Visitors
+- Inventory
+- Inventory adjustments
+- Gym settings
+- Users
+- Support tickets
+- ZKTeco
+- Reports
+- Notifications
+- Bootstrap
+- Health
+- Streaming endpoints
+
+Create a complete API endpoint inventory with:
+
+- HTTP method
+- Route
+- Authentication required
+- Permission required
+- Input validation
+- Data sensitivity
+- Vulnerability status
+
+---
+
+# 9. Input Validation
+
+Use a consistent schema-validation system such as Zod if it is compatible with the current project.
+
+Validate all:
+
+- Request bodies
+- URL parameters
+- Query parameters
+- IDs
+- Names
+- Phone numbers
+- Email addresses
+- Civil IDs
+- Dates
+- Membership periods
+- Amounts
+- Discounts
+- Payment values
+- Attendance values
+- Inventory quantities
+- Role values
+- Status values
+- Uploaded files
+
+Requirements:
+
+- Reject invalid data.
+- Reject unexpected values.
+- Validate data types.
+- Apply length limits.
+- Apply numeric limits.
+- Validate date ranges.
+- Prevent negative values where invalid.
+- Prevent impossible business operations.
+- Do not trust frontend validation.
+
+---
+
+# 10. XSS Protection
+
+Audit all frontend and backend rendering.
+
+Check:
+
+- React rendering.
+- `dangerouslySetInnerHTML`.
+- HTML rendering libraries.
+- User-generated content.
+- Member names.
+- Notes.
+- Support ticket messages.
+- Trainer descriptions.
+- Academy content.
+- Visitors.
+- Uploaded content.
+
+Implement:
+
+- Safe output encoding.
+- HTML sanitization where HTML content is allowed.
+- Context-aware sanitization.
+- Safe rendering of user-generated content.
+- Prevention of DOM-based XSS.
+- Prevention of stored XSS.
+- Prevention of reflected XSS.
+
+Do not unnecessarily sanitize normal React text rendering in a way that breaks legitimate content.
+
+---
+
+# 11. CSRF Protection
+
+Determine whether the application uses:
+
+- Cookie-based authentication.
+- JWT.
+- Bearer tokens.
+- Other authentication methods.
+
+If cookie-based authentication is used:
+
+- Implement appropriate CSRF protection.
+- Use secure SameSite cookies.
+- Validate CSRF tokens where appropriate.
+- Protect sensitive POST, PUT, PATCH, and DELETE requests.
+
+Do not blindly add CSRF middleware if it conflicts with the existing authentication model. Explain the chosen approach.
+
+---
+
+# 12. CORS Security
+
+Audit CORS configuration.
+
+Requirements:
+
+- No unrestricted wildcard origin in production when credentials are enabled.
+- Allow only trusted origins.
+- Separate development and production configurations.
+- Validate allowed HTTP methods.
+- Validate allowed headers.
+- Handle credentials correctly.
+- Never allow arbitrary origins to access authenticated APIs.
+
+---
+
+# 13. Rate Limiting & Abuse Prevention
+
+Implement appropriate rate limits for:
+
+- Login
+- Password reset
+- OTP endpoints if present
+- Member search
+- API requests
+- File uploads
+- Support ticket creation
+- Sensitive administrative operations
+
+Requirements:
+
+- Prevent brute force.
+- Prevent spam.
+- Prevent resource exhaustion.
+- Prevent automated abuse.
+- Use stricter limits for sensitive endpoints.
+- Avoid breaking legitimate reception operations.
+
+---
+
+# 14. Security Headers
+
+Implement and verify appropriate security headers using Helmet or an equivalent solution.
+
+Evaluate:
+
+- Content-Security-Policy
+- X-Content-Type-Options
+- Referrer-Policy
+- Strict-Transport-Security in HTTPS production
+- Permissions-Policy
+- Frame protection
+- Cache-Control for sensitive responses
+
+Do not blindly apply a CSP that breaks Vite, React, charts, QR codes, or existing UI functionality.
+
+Use a production-appropriate CSP and document any exceptions.
+
+---
+
+# 15. Environment Variables & Secrets Management
+
+Audit:
+
+- `.env`
+- `.env.local`
+- `.env.production`
+- `.gitignore`
+- Server configuration
+- Vite configuration
+- Git history where relevant
+- Deployment configuration
+
+Requirements:
+
+- Never hardcode database passwords.
+- Never hardcode JWT secrets.
+- Never hardcode API keys.
+- Never expose secrets through frontend `VITE_` variables.
+- Never commit `.env`.
+- Add appropriate environment variable validation.
+- Fail safely when required configuration is missing.
+- Use separate development and production secrets.
+- Remove sensitive information from logs.
+- Identify secrets accidentally committed to Git.
+
+If exposed secrets are discovered:
+
+1. Identify the exposure.
+2. Do NOT reproduce the secret in output.
+3. Recommend immediate rotation.
+4. Check whether it is used in production.
+5. Update configuration safely.
+
+Do not silently change credentials.
+
+---
+
+# 16. Sensitive Data & Privacy
+
+Ragnos GymOS may store sensitive information including:
+
+- Member identity
+- Civil ID
+- Phone numbers
+- Addresses
+- Membership history
+- Attendance
+- Receipts
+- Payments
+- Staff records
+- Support messages
+- Biometric identifiers or biometric device data
+
+Requirements:
+
+- Minimize collected information.
+- Do not expose unnecessary data through APIs.
+- Restrict access by role.
+- Mask sensitive fields where appropriate.
+- Never expose Civil IDs unnecessarily.
+- Avoid logging sensitive personal information.
+- Prevent unauthorized exports.
+- Protect report endpoints.
+- Protect bulk download operations.
+- Implement secure deletion or retention policies where appropriate.
+- Review privacy implications of biometric data.
+- Ensure sensitive information is not exposed through frontend state or error messages.
+
+---
+
+# 17. File Upload Security
+
+If file uploads exist, audit them.
+
+Implement:
+
+- File type validation.
+- File size limits.
+- Content-type validation.
+- File signature validation where appropriate.
+- Randomized filenames.
+- Safe storage.
+- Prevention of path traversal.
+- Prevention of executable uploads.
+- Malware scanning integration readiness.
+- Authentication and authorization for downloads.
+- Protection against public exposure of sensitive files.
+
+Never trust the filename or MIME type supplied by the client.
+
+---
+
+# 18. Business Logic Security
+
+Audit business operations for manipulation.
+
+Check:
+
+- Membership creation.
+- Membership renewals.
+- Membership expiry.
+- Membership freeze.
+- Membership cancellation.
+- Payment amounts.
+- Discounts.
+- Receipts.
+- Refunds.
+- Attendance.
+- Gate access.
+- Locker assignment.
+- Inventory adjustments.
+- Trainer assignments.
+- PT sessions.
+- Academy enrollments.
+- Staff permissions.
+- Reports.
+
+Prevent:
+
+- Negative payments.
+- Unauthorized discounts.
+- Duplicate receipts.
+- Duplicate membership renewals.
+- Invalid membership periods.
+- Unauthorized membership status changes.
+- Unauthorized gate access.
+- Manipulation of attendance.
+- Inventory manipulation.
+- ID tampering.
+- Race conditions.
+- Duplicate submissions.
+- Financial inconsistencies.
+
+Financial operations must use proper Oracle transactions.
+
+Validate all calculations server-side.
+
+Never trust the amount or discount calculated by the frontend.
+
+---
+
+# 19. ZKTeco Security
+
+Audit the ZKTeco ADMS integration, including:
+
+- `/iclock/cdata`
+- `/iclock/getrequest`
+- Device registration
+- Device identity
+- Device communication
+- Gate verification
+- Attendance events
+- Device credentials
+- Device IP restrictions
+- Request validation
+
+Implement:
+
+- Authentication or device verification where supported.
+- Device allowlisting where practical.
+- Replay protection where practical.
+- Validation of incoming device data.
+- Protection against fake attendance events.
+- Protection against forged gate requests.
+- Rate limiting.
+- Logging without unnecessary sensitive information.
+- Secure communication where supported.
+- Safe gate verification logic.
+
+Never allow a public request to bypass membership validation and directly authorize gate access.
+
+---
+
+# 20. Error Handling & Logging
+
+Audit all error handling.
+
+Requirements:
+
+- Do not expose stack traces in production.
+- Do not expose SQL queries unnecessarily.
+- Do not expose database credentials.
+- Do not expose Oracle internal errors to public API clients.
+- Use safe error responses.
+- Log detailed errors server-side.
+- Use request IDs.
+- Avoid logging passwords, tokens, Civil IDs, or sensitive personal data.
+- Separate development and production error handling.
+
+---
+
+# 21. Dependency & Supply Chain Security
+
+Audit:
+
+- package.json
+- package-lock.json
+- npm dependencies
+- outdated packages
+- known vulnerabilities
+- abandoned packages
+- malicious dependency risks
+
+Run:
+
+`npm audit`
+
+Review:
+
+`npm audit fix`
+
+Do NOT blindly execute:
+
+`npm audit fix --force`
+
+Breaking upgrades must be evaluated individually.
+
+Check:
+
+- Dependency versions.
+- Known CVEs.
+- Package maintenance status.
+- Dependency permissions.
+- Supply-chain risks.
+
+Do not upgrade major versions unnecessarily.
+
+---
+
+# 22. Frontend Security
+
+Audit React and Vite.
+
+Check:
+
+- Authentication state.
+- Protected routes.
+- Unauthorized page access.
+- Sensitive data stored in browser.
+- LocalStorage.
+- SessionStorage.
+- Cookies.
+- API requests.
+- Token handling.
+- DOM manipulation.
+- XSS.
+- Client-side role checks.
+- Error display.
+- Debug information.
+- Development tools exposed in production.
+- Source map exposure.
+- Frontend build configuration.
+
+Remember:
+
+Frontend protection is NOT a substitute for backend authorization.
+
+---
+
+# 23. Deployment Security
+
+Audit production deployment configuration.
+
+Check:
+
+- HTTPS.
+- TLS.
+- Reverse proxy.
+- Firewall.
+- Exposed ports.
+- Oracle port exposure.
+- SSH configuration.
+- Environment variables.
+- Process management.
+- Logs.
+- Backups.
+- Database access.
+- Production debug mode.
+- Vite development server exposure.
+
+Requirements:
+
+- Oracle should not be publicly exposed unnecessarily.
+- Backend should not expose unrestricted administrative endpoints.
+- Production should not use development credentials.
+- Use HTTPS for production.
+- Protect server access.
+- Use secure deployment practices.
+
+---
+
+# 24. Security Testing
+
+After fixing vulnerabilities, implement or execute appropriate security tests.
+
+Include:
+
+- Authentication tests.
+- Authorization tests.
+- Role tests.
+- SQL injection tests.
+- XSS tests.
+- CSRF tests where applicable.
+- Input validation tests.
+- Rate-limit tests.
+- IDOR tests.
+- Session tests.
+- Business logic tests.
+- API security tests.
+- Oracle integration tests.
+
+Test unauthorized access to every protected endpoint.
+
+Test whether one user can access another user's records.
+
+Test whether a receptionist can access administrator-only functions.
+
+Test whether frontend-only restrictions can be bypassed using direct API requests.
+
+Test invalid, missing, expired, and manipulated credentials.
+
+---
+
+# 25. OWASP Security Standards
+
+Use the following standards and guidance as reference points:
+
+- OWASP Top 10
+- OWASP API Security Top 10
+- OWASP ASVS where applicable
+- OWASP Authentication Cheat Sheet
+- OWASP Password Storage Cheat Sheet
+- OWASP Session Management Cheat Sheet
+- OWASP SQL Injection Prevention Cheat Sheet
+- OWASP Secrets Management guidance
+
+Do not claim OWASP compliance simply because the checklist was reviewed.
+
+---
+
+# 26. Audit Workflow — Mandatory
+
+Follow this workflow in order.
+
+## Phase 1 — Reconnaissance
+
+Inspect the entire project.
+
+Identify:
+
+- Application architecture.
+- Backend entry point.
+- API routers.
+- Authentication system.
+- Database connection.
+- Middleware.
+- User roles.
+- Frontend routes.
+- Sensitive tables.
+- ZKTeco integration.
+- Environment configuration.
+- Dependencies.
+
+Do not modify files during the initial reconnaissance.
+
+Produce an architecture map.
+
+## Phase 2 — Vulnerability Assessment
+
+Create a vulnerability inventory.
+
+For each finding, report:
+
+- Finding ID.
+- Vulnerability title.
+- Severity.
+- File.
+- Line number.
+- Affected endpoint.
+- Root cause.
+- Attack scenario.
+- Potential impact.
+- Recommended fix.
+
+Use severity:
+
+- Critical
+- High
+- Medium
+- Low
+- Informational
+
+Prioritize Critical and High vulnerabilities.
+
+## Phase 3 — Remediation Plan
+
+Create a prioritized plan.
+
+Separate findings into:
+
+- Immediate security fixes.
+- Authentication fixes.
+- Authorization fixes.
+- Database fixes.
+- API fixes.
+- Frontend fixes.
+- Deployment fixes.
+- Optional hardening.
+
+Identify changes that could break existing functionality.
+
+## Phase 4 — Implement Fixes
+
+Fix the vulnerabilities in the existing codebase.
+
+Rules:
+
+- Preserve existing UI.
+- Preserve existing business functionality.
+- Preserve Oracle Database.
+- Preserve current project architecture where reasonable.
+- Avoid unnecessary rewrites.
+- Do not silently remove features.
+- Do not modify unrelated files.
+- Do not introduce insecure workarounds.
+- Do not disable security controls to make tests pass.
+
+Implement fixes incrementally.
+
+## Phase 5 — Database Changes
+
+If database changes are required:
+
+- Create migration scripts.
+- Do not directly destroy or overwrite data.
+- Do not drop existing tables.
+- Do not reset the database.
+- Do not delete existing users.
+- Do not truncate tables.
+- Preserve historical membership and billing records.
+- Explain each migration.
+- Provide rollback guidance.
+
+Never execute destructive SQL automatically.
+
+## Phase 6 — Testing
+
+After implementation:
+
+Run relevant:
+
+- TypeScript checks.
+- Build.
+- Existing tests.
+- Security tests.
+- API tests.
+- Oracle integration tests.
+
+Do not claim tests passed unless they were actually executed.
+
+Report failures honestly.
+
+## Phase 7 — Final Security Report
+
+Produce a final report containing:
+
+1. Executive summary.
+2. Original security posture.
+3. Vulnerabilities found.
+4. Vulnerabilities fixed.
+5. Remaining vulnerabilities.
+6. Files modified.
+7. Database changes.
+8. Authentication improvements.
+9. Password hashing details.
+10. Authorization improvements.
+11. API security improvements.
+12. Oracle security improvements.
+13. Dependency audit.
+14. Test results.
+15. Production deployment checklist.
+16. Remaining risks.
+17. Security score before audit.
+18. Security score after remediation.
+
+Do not provide an artificially inflated security score.
+
+---
+
+# 27. Critical Restrictions
+
+DO NOT:
+
+- Rebuild the application.
+- Replace the frontend.
+- Redesign the UI.
+- Replace Oracle Database.
+- Migrate to Supabase.
+- Delete existing users.
+- Drop database tables.
+- Truncate data.
+- Reset the entire database.
+- Expose passwords or secrets.
+- Commit `.env` files.
+- Use plaintext passwords.
+- Disable authentication to make APIs work.
+- Give every user administrator access.
+- Disable validation.
+- Disable security headers.
+- Ignore security test failures.
+- Claim vulnerabilities are fixed without testing.
+- Claim the system is completely secure.
+- Make destructive changes without explicit approval.
+
+If a security fix requires a breaking architectural change, explain the issue and propose the safest solution before proceeding.
+
+---
+
+# 28. Final Goal
+
+The final objective is to make Ragnos GymOS significantly more secure while preserving its current functionality.
+
+The application should have:
+
+- Secure password hashing.
+- Protected authentication.
+- Strong authorization.
+- Role-based access control.
+- Secure sessions or token handling.
+- SQL injection protection.
+- Validated APIs.
+- XSS protection.
+- CSRF protection where applicable.
+- Secure CORS.
+- Rate limiting.
+- Security headers.
+- Protected Oracle Database access.
+- Secret management.
+- Safe error handling.
+- Privacy protection.
+- Secure ZKTeco integration.
+- Dependency security.
+- Business logic protection.
+- Tested security fixes.
+- Production deployment hardening.
+
+Begin with **Phase 1: Reconnaissance and read-only audit**.
+
+Do not modify files until you have completed the initial architecture inspection and presented the prioritized vulnerability findings.
+
+After presenting the audit, proceed with fixes in prioritized stages, preserving existing functionality and testing every meaningful change.

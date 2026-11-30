@@ -1,0 +1,160 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+  --font-sans: "Inter", "Noto Naskh Arabic", ui-sans-serif, system-ui, sans-serif;
+  --font-arabic: "Noto Naskh Arabic", "Inter", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+}
+
+@layer base {
+  html {
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+  }
+
+  html[dir="rtl"],
+  html[lang="ar"],
+  [dir="rtl"],
+  [lang="ar"] {
+    font-family: var(--font-arabic);
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.print-area.bg-white {
+  background-color: #ffffff;
+  color: #0f172a;
+  color-scheme: light;
+}
+
+@media print {
+  @page {
+    size: A4 portrait;
+    margin: 10mm 11mm 11mm 11mm;
+  }
+
+  html,
+  body,
+  html.dark,
+  html.dark body {
+    background: #ffffff !important;
+    color: #0f172a !important;
+    height: auto !important;
+    min-height: 0 !important;
+    overflow: visible !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+    color-scheme: light !important;
+  }
+
+  /* Hide everything in the app shell that does not contain or belong to .print-area */
+  body:has(.print-area) *:not(:has(.print-area)):not(.print-area):not(.print-area *),
+  [data-sonner-toaster],
+  .no-print {
+    display: none !important;
+  }
+
+  /* Unwrap EVERY ancestor wrapper up to .print-area so flex/vh/overflow never clips printouts */
+  body:has(.print-area) *:has(.print-area) {
+    position: static !important;
+    inset: auto !important;
+    display: block !important;
+    width: 100% !important;
+    max-width: none !important;
+    height: auto !important;
+    max-height: none !important;
+    min-height: 0 !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    border: none !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+    background: transparent !important;
+    overflow: visible !important;
+    backdrop-filter: none !important;
+    transform: none !important;
+  }
+
+  /* Keep .print-area in normal document flow so single- & multi-page PDFs paginate cleanly */
+  .print-area {
+    position: static !important;
+    display: block !important;
+    width: 100% !important;
+    max-width: none !important;
+    height: auto !important;
+    background: #ffffff !important;
+    color: #0f172a !important;
+    box-shadow: none !important;
+    border: none !important;
+    border-radius: 0 !important;
+    margin: 0 auto !important;
+    padding: 0 !important;
+    overflow: visible !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+
+  .print-area.print-thermal-80mm {
+    width: 74mm !important;
+    max-width: 74mm !important;
+    padding: 0 !important;
+    margin: 0 auto !important;
+  }
+
+  .print-area.print-cr80-card {
+    width: 54mm !important;
+    max-width: 54mm !important;
+    margin: 0 auto !important;
+    padding: 0 !important;
+  }
+
+  .print-area.print-cr80-card [data-testid="corporate-staff-id-card"],
+  .print-area.print-cr80-card [data-testid="corporate-staff-id-back"] {
+    width: 54mm !important;
+    max-width: 54mm !important;
+    box-shadow: none !important;
+  }
+
+  .print-area * {
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+
+  table {
+    border-collapse: collapse !important;
+    width: 100% !important;
+  }
+
+  thead {
+    display: table-header-group !important;
+  }
+
+  tfoot {
+    display: table-footer-group !important;
+  }
+
+  tr,
+  .print-avoid-break {
+    break-inside: avoid !important;
+    page-break-inside: avoid !important;
+  }
+
+  h1,
+  h2,
+  h3,
+  h4 {
+    break-after: avoid !important;
+    page-break-after: avoid !important;
+  }
+
+  .print-page-break {
+    break-before: page !important;
+    page-break-before: always !important;
+  }
+}
