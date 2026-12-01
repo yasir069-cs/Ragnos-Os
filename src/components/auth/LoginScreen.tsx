@@ -52,7 +52,12 @@ export function LoginScreen() {
     try {
       const res = await login({ username, password, rememberMe });
       if (!res.ok) {
-        setErrorMsg(res.error === 'RATE_LIMITED' ? t.login.rateLimited : t.login.invalidCreds);
+        setErrorMsg(
+          res.error === 'RATE_LIMITED' ? t.login.rateLimited
+            : ['AUTH_UNAVAILABLE', 'API_NOT_FOUND', 'DATABASE_UNAVAILABLE', 'AUTH_SERVICE_ERROR', 'HTTPS_REQUIRED'].includes(res.error ?? '')
+              ? t.login.unavailable
+              : t.login.invalidCreds
+        );
         return;
       }
       toast.success(

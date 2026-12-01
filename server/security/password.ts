@@ -1,8 +1,11 @@
 import crypto from 'crypto';
+import { hash, verify } from '@node-rs/argon2';
 
 export const SERVER_PBKDF2_ITERATIONS = 600_000;
 const SALT_BYTES = 16;
 const KEY_BYTES = 32;
+const ARGON2_OPTIONS = { memoryCost: 19_456, timeCost: 2, parallelism: 1 };
+const ARGON2_RECORD = /^\$argon2id\$v=19\$m=19456,t=2,p=1\$[A-Za-z0-9+/]{22}\$[A-Za-z0-9+/]{43}$/;
 
 export interface ServerPasswordRecord {
   passwordHash: string;
@@ -42,14 +45,6 @@ export function validatePasswordStrength(password: string): { valid: boolean; re
   if (COMMON_WEAK_PASSWORDS.has(password.toLowerCase()) || /^(.)\1+$/.test(password)) {
     return { valid: false, reason: 'Password is too common or repetitive.' };
   }
-  const hasLetter = /[A-Za-z]/.test(password);
-  const hasDigitOrSymbol = /[\d!@#$%^&*()_+\-=[\]{};':"\\|,.<>/?`~]/.test(password);
-  if (!hasLetter || !hasDigitOrSymbol) {
-    return {
-      valid: false,
-      reason: 'Password must combine letters with at least one number or symbol.',
-    };
-  }
   return { valid: true };
 }
 
@@ -57,26 +52,18 @@ export async function hashPasswordServer(password: string): Promise<ServerPasswo
   if (typeof password !== 'string' || password.length === 0) {
     throw new Error('Password must be a non-empty string.');
   }
-  const salt = crypto.randomBytes(SALT_BYTES);
-  const derived = await new Promise<Buffer>((resolve, reject) => {
-    crypto.pbkdf2(
-      Buffer.from(password, 'utf8'),
-      salt,
-      SERVER_PBKDF2_ITERATIONS,
-      KEY_BYTES,
-      'sha256',
-      (err, key) => {
-        if (err) reject(err);
-        else resolve(key);
-      }
-    );
-  });
-
   return {
-    passwordHash: derived.toString('base64'),
-    passwordSalt: salt.toString('base64'),
-    iterations: SERVER_PBKDF2_ITERATIONS,
+    passwordHash: await hash(password, ARGON2_OPTIONS),
+    passwordSalt: 'embedded',
+    iterations: 0,
   };
+}
+
+let timingRecord: Promise<ServerPasswordRecord> | undefined;
+
+export async function verifyUnknownPassword(password: string): Promise<void> {
+  timingRecord ??= hashPasswordServer(crypto.randomBytes(32).toString('base64url'));
+  await verifyPasswordServer(password, await timingRecord);
 }
 
 export async function verifyPasswordServer(
@@ -96,6 +83,11 @@ export async function verifyPasswordServer(
     return false;
   }
 
+  if (record.passwordHash.startsWith('$argon2id$')) {
+    if (!ARGON2_RECORD.test(record.passwordHash)) return false;
+    return verify(record.passwordHash, password).catch(() => false);
+  }
+
   const iterations = Number(record.iterations);
   if (!Number.isInteger(iterations) || iterations < 10_000 || iterations > 5_000_000) {
     return false;
@@ -110,7 +102,7 @@ export async function verifyPasswordServer(
     return false;
   }
 
-  if (saltBuf.length === 0 || expectedBuf.length === 0) {
+  if (saltBuf.length !== SALT_BYTES || expectedBuf.length !== KEY_BYTES) {
     return false;
   }
 

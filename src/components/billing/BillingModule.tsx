@@ -57,6 +57,7 @@ type BillingPurposeChoice =
 
 export function BillingModule() {
   const {
+    auth,
     language,
     members,
     plans,
@@ -74,6 +75,7 @@ export function BillingModule() {
     deleteReceipt,
   } = useRagnosStore();
   const t = getTranslations(language);
+  const canCancelReceipt = ['master_key', 'admin', 'manager'].includes(auth.role);
 
   const [statusFilter, setStatusFilter] = useState<'ALL' | PaymentStatus>('ALL');
   const [search, setSearch] = useState('');
@@ -854,16 +856,19 @@ export function BillingModule() {
                         </button>
                         <button
                           type="button"
-                          onClick={() => {
-                            const dup = duplicateReceipt(r.id);
+                          onClick={async () => {
+                            const dup = await duplicateReceipt(r.id);
                             if (dup) {
                               toast.success(
                                 language === 'ar'
                                   ? `تم نسخ الإيصال ${dup.receiptNumber}`
                                   : `Duplicated as ${dup.receiptNumber}`
                               );
+                            } else {
+                              toast.error(t.billing.operationFailed);
                             }
                           }}
+                          disabled={r.status !== 'PAID'}
                           title={t.billing.duplicate}
                           aria-label={`${t.billing.duplicate} ${r.receiptNumber}`}
                           className="p-1.5 rounded-lg border border-desk-line hover:border-[#00D9F5]"
@@ -880,7 +885,7 @@ export function BillingModule() {
                         >
                           <Edit3 className="h-3.5 w-3.5" />
                         </button>
-                        {r.status !== 'CANCELLED' && (
+                        {r.status !== 'CANCELLED' && canCancelReceipt && (
                           <button
                             type="button"
                             onClick={() => setCancelTarget(r)}
@@ -1496,10 +1501,11 @@ export function BillingModule() {
       <ConfirmModal
         open={Boolean(cancelTarget)}
         onClose={() => setCancelTarget(null)}
-        onConfirm={() => {
+        onConfirm={async () => {
           if (!cancelTarget) return;
-          cancelReceipt(cancelTarget.id);
-          toast.info(`${cancelTarget.receiptNumber} ${t.common.cancelled}`);
+          const saved = await cancelReceipt(cancelTarget.id);
+          if (saved) toast.info(`${cancelTarget.receiptNumber} ${t.common.cancelled}`);
+          else toast.error(t.billing.operationFailed);
         }}
         title={t.billing.cancelReceipt}
         description={t.common.confirmCancelDesc}

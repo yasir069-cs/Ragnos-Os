@@ -2,8 +2,9 @@ import type { NextFunction, Request, Response } from 'express';
 import { maskCivilIdWithPermission } from '../../src/lib/gymCalculations.ts';
 import type { NavSection, RolePermissionConfig, UserRole } from '../../src/types/ragnos.ts';
 import { loadLiveRolePermissions, recordAuditEvent, resolveSessionFromRequest } from './auth.ts';
+import { asyncHandler } from './asyncHandler.ts';
 
-export async function requireAuth(req: Request, res: Response, next: NextFunction): Promise<void> {
+export const requireAuth = asyncHandler(async (req, res, next) => {
   const sess = await resolveSessionFromRequest(req);
   if (!sess || !req.authUser) {
     res.status(401).json({ ok: false, error: 'UNAUTHENTICATED' });
@@ -11,7 +12,7 @@ export async function requireAuth(req: Request, res: Response, next: NextFunctio
   }
   req.rolePermissions = await loadLiveRolePermissions();
   next();
-}
+});
 
 export function requireRoles(...allowedRoles: UserRole[]) {
   return (req: Request, res: Response, next: NextFunction): void => {
@@ -22,7 +23,7 @@ export function requireRoles(...allowedRoles: UserRole[]) {
         actorRole: role,
         action: 'RBAC_ROLE_DENIED',
         targetType: 'route',
-        targetId: req.originalUrl,
+        targetId: req.route?.path,
         ipAddress: req.ip,
         outcome: 'DENIED',
       });
@@ -75,16 +76,17 @@ export function canAccessFinancials(req: Request): boolean {
   return Boolean(cfg?.canViewRevenue);
 }
 
-export function sanitizeMemberForRequest<T extends { civilId?: string | null }>(
+export function sanitizeMemberForRequest<T extends { civilId?: string | null; civilIdPhotoUrl?: unknown }>(
   member: T,
   req: Request
 ): T {
   const user = req.authUser;
   const cfg = user && req.rolePermissions ? req.rolePermissions[user.role] : undefined;
-  if (!user) return { ...member, civilId: undefined };
+  if (!user) return { ...member, civilId: undefined, civilIdPhotoUrl: undefined };
   if (cfg?.canViewUnmaskedCivilId) return member;
   return {
     ...member,
+    civilIdPhotoUrl: undefined,
     civilId: member.civilId
       ? maskCivilIdWithPermission(member.civilId, user.role, false)
       : undefined,

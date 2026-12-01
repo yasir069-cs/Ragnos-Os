@@ -104,6 +104,7 @@ export const translations = {
       showPassword: 'Show password',
       hidePassword: 'Hide password',
       signingIn: 'Signing in…',
+      unavailable: 'Sign-in is temporarily unavailable. Try again or contact your administrator.',
       invalidCreds: 'Invalid credentials. Please check your username and password.',
       rateLimited: 'Too many failed login attempts. Please wait a few minutes and try again.',
       demoHint: 'Staff access depends on your assigned role',
@@ -376,6 +377,7 @@ export const translations = {
     },
     billing: {
       title: 'Billing and receipts',
+      operationFailed: 'The receipt change could not be saved. Refresh and try again.',
       createReceipt: 'New Receipt',
       editReceipt: 'Edit Receipt',
       deleteReceipt: 'Delete Receipt',
@@ -882,6 +884,7 @@ export const translations = {
       showPassword: 'إظهار كلمة المرور',
       hidePassword: 'إخفاء كلمة المرور',
       signingIn: 'جارٍ تسجيل الدخول…',
+      unavailable: 'تسجيل الدخول غير متاح مؤقتاً. يرجى المحاولة مجدداً أو التواصل مع مدير النظام.',
       invalidCreds: 'بيانات الدخول غير صحيحة. يرجى التحقق من اسم المستخدم وكلمة المرور.',
       rateLimited: 'تم تجاوز الحد المسموح لمحاولات الدخول. يرجى الانتظار والمحاولة لاحقاً.',
       demoHint: 'يعتمد وصول الموظفين على صلاحيات حساباتهم',
@@ -1153,6 +1156,7 @@ export const translations = {
       deletePlan: 'حذف الخطة',
     },
     billing: {
+      operationFailed: 'تعذر حفظ تغيير الإيصال. حدّث الصفحة وحاول مجدداً.',
       title: 'الفواتير والإيصالات',
       createReceipt: 'إيصال جديد',
       editReceipt: 'تعديل الإيصال',

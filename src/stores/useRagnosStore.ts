@@ -143,6 +143,11 @@ import type {
   ZktecoGateEvent,
 } from '../types/ragnos';
 
+const buildEnv = (import.meta as ImportMeta & { env?: { DEV?: boolean; VITE_DEMO_MODE?: string } }).env;
+const allowStandaloneDemo = buildEnv?.DEV === true || buildEnv?.VITE_DEMO_MODE === 'true' || typeof window === 'undefined';
+const PREFERENCES_KEY = 'ragnos_preferences_v1';
+let authGeneration = 0;
+
 const STORAGE_KEY = 'ragnos_gymos_frontend_state_v1';
 
 export interface AuthSession {
@@ -271,6 +276,32 @@ function getDefaultPersistedSlice(): PersistedSlice {
   };
 }
 
+function getManagedState(): PersistedSlice {
+  return {
+    ...getDefaultPersistedSlice(),
+    auth: {
+      authenticated: false, username: '', displayNameEn: '', displayNameAr: '', role: 'reception',
+    },
+    members: [], plans: [], receipts: [], attendance: [], staff: [], staffAttendance: [],
+    inventory: [], inventoryAdjustments: [], systemUsers: [], personalTraining: [], ptLogs: [],
+    lockers: [], lockerPlans: [], lockerAssignments: [], academyPrograms: [], dailyVisitors: [],
+    paymentMethods: [], activityLogs: [], notifications: [], readNotificationIds: [],
+    zktecoDevices: [], zktecoEvents: [], supportTickets: [],
+  };
+}
+
+function readPreferences(): Partial<Pick<PersistedSlice, 'language' | 'theme'>> {
+  try {
+    const stored = JSON.parse(window.localStorage.getItem(PREFERENCES_KEY) || '{}');
+    return {
+      ...(stored.language === 'en' || stored.language === 'ar' ? { language: stored.language } : {}),
+      ...(stored.theme === 'dark' || stored.theme === 'light' ? { theme: stored.theme } : {}),
+    };
+  } catch {
+    return {};
+  }
+}
+
 function mergeRolePermissions(
   defaults: RolePermissionsMap,
   saved?: Partial<RolePermissionsMap>
@@ -333,7 +364,7 @@ interface StandaloneAuthStored {
 }
 
 function loadStandaloneAuthSession(): AuthSession | null {
-  if (typeof window === 'undefined') return null;
+  if (!allowStandaloneDemo || typeof window === 'undefined') return null;
   const storages = [window.localStorage, window.sessionStorage].filter(Boolean);
   for (const store of storages) {
     try {
@@ -564,6 +595,7 @@ function normalizeEntitiesNumeric(data: {
 }
 
 function loadInitialState(): PersistedSlice {
+  if (!allowStandaloneDemo) return { ...getManagedState(), ...readPreferences() };
   const defaults = getDefaultPersistedSlice();
   pendingUserMigrations = [];
   pendingPlainFieldCleanup = false;
@@ -1000,6 +1032,7 @@ interface RagnosStore extends PersistedSlice {
   attendanceLastSyncAt: string;
   hydrateFromOracle: (options?: { fromLogin?: boolean }) => Promise<void>;
   refreshFromOracle: () => Promise<void>;
+  validateServerSession: () => Promise<void>;
   setLanguage: (lang: Language) => void;
   toggleLanguage: () => void;
   setTheme: (theme: ThemeMode) => void;
@@ -1193,8 +1226,8 @@ interface RagnosStore extends PersistedSlice {
       remarks?: string;
     }
   ) => Receipt | null;
-  duplicateReceipt: (receiptId: string) => Receipt | null;
-  cancelReceipt: (receiptId: string) => void;
+  duplicateReceipt: (receiptId: string) => Promise<Receipt | null>;
+  cancelReceipt: (receiptId: string) => Promise<boolean>;
   deleteReceipt: (receiptId: string) => void;
 
   // Attendance
@@ -1450,6 +1483,14 @@ interface RagnosStore extends PersistedSlice {
 }
 
 function saveFromState(state: RagnosStore) {
+  if (typeof window !== 'undefined') {
+    try {
+      window.localStorage.setItem(PREFERENCES_KEY, JSON.stringify({ language: state.language, theme: state.theme }));
+    } catch {
+      // Preferences are optional when local storage is unavailable.
+    }
+  }
+  if (!allowStandaloneDemo || state.oracleMode === 'oracle-live') return;
   const stripHashes = isHttpRuntime() && state.backendMode !== 'standalone';
   persistState(
     {
@@ -1498,10 +1539,13 @@ export const useRagnosStore = create<RagnosStore>((set, get) => ({
   attendanceLastSyncAt: getKuwaitDateTime().timeHm,
 
   hydrateFromOracle: async (options) => {
+    const generation = authGeneration;
     const health = await checkOracleHealth();
+    if (generation !== authGeneration) return;
     const backendFromHealth = Boolean(health);
     const detectedMode: 'oracle-live' | 'local-store-fallback' =
-      health?.mode === 'oracle-live' ? 'oracle-live' : 'local-store-fallback';
+      health?.mode === 'oracle-live' || (!allowStandaloneDemo && get().auth.authenticated)
+        ? 'oracle-live' : 'local-store-fallback';
 
     if (isHttpRuntime()) {
       if (options?.fromLogin) {
@@ -1513,13 +1557,15 @@ export const useRagnosStore = create<RagnosStore>((set, get) => ({
           (currentRole === 'admin' || currentRole === 'master_key')
         ) {
           const usersRes = await authApi.listUsers();
+          if (generation !== authGeneration) return;
           if (usersRes.data?.ok && Array.isArray(usersRes.data.data)) {
             set({ systemUsers: usersRes.data.data });
           }
         }
       } else {
         const meRes = await authApi.me();
-        if (!backendFromHealth && !meRes.backendResponded) {
+        if (generation !== authGeneration) return;
+        if (allowStandaloneDemo && get().oracleMode !== 'oracle-live' && !backendFromHealth && !meRes.backendResponded) {
           const standaloneAuth = loadStandaloneAuthSession();
           set((s) => ({
             backendMode: 'standalone',
@@ -1532,14 +1578,15 @@ export const useRagnosStore = create<RagnosStore>((set, get) => ({
         }
 
         clearStandaloneAuthSession();
-        if (!meRes.data?.ok || !meRes.data.user) {
+        if (!meRes.data?.ok || !meRes.data.user || (!allowStandaloneDemo && meRes.data.oracleMode !== 'oracle-live')) {
           if (meRes.status === 401 || meRes.data?.error === 'UNAUTHENTICATED') {
             set((s) => ({
               backendMode: 'online',
               oracleMode: detectedMode,
-              auth: { ...s.auth, authenticated: false },
+              ...(s.oracleMode === 'oracle-live' || !allowStandaloneDemo
+                ? { ...getManagedState(), language: s.language, theme: s.theme, pendingBillingIntent: null }
+                : { auth: { ...s.auth, authenticated: false } }),
             }));
-            saveFromState(get());
           } else {
             set({ backendMode: 'online', oracleMode: detectedMode });
           }
@@ -1570,6 +1617,7 @@ export const useRagnosStore = create<RagnosStore>((set, get) => ({
 
         if (serverUser.role === 'admin' || serverUser.role === 'master_key') {
           const usersRes = await authApi.listUsers();
+          if (generation !== authGeneration) return;
           if (usersRes.data?.ok && Array.isArray(usersRes.data.data)) {
             set({ systemUsers: usersRes.data.data });
           }
@@ -1585,21 +1633,25 @@ export const useRagnosStore = create<RagnosStore>((set, get) => ({
       return;
     }
 
-    const data = await fetchOracleBootstrap();
-    if (!data) {
-      set({ oracleMode: 'local-store-fallback' });
-      saveFromState(get());
-      return;
-    }
+    if (!get().auth.authenticated) return;
+    const current = get();
+    const [data, paymentMethods, lockerPlans] = await Promise.all([
+      fetchOracleBootstrap(),
+      oracleSync.fetchPaymentMethods(),
+      canRoleAccessSection(current.auth.role, 'lockers', current.rolePermissions)
+        ? oracleSync.fetchLockerPlans()
+        : Promise.resolve(null),
+    ]);
+    if (!data || generation !== authGeneration) return;
     set((s) => {
       const normalized = normalizeEntitiesNumeric({
-        members: data.members && data.members.length > 0 ? data.members : s.members,
-        attendance: data.attendance ?? s.attendance,
-        receipts: data.receipts ?? s.receipts,
-        dailyVisitors: data.dailyVisitors ?? s.dailyVisitors,
-        inventory: data.inventory && data.inventory.length > 0 ? data.inventory : s.inventory,
-        supportTickets: data.supportTickets ?? s.supportTickets,
-        zktecoEvents: data.zktecoEvents ?? s.zktecoEvents,
+        members: data.members ?? [],
+        attendance: data.attendance ?? [],
+        receipts: data.receipts ?? [],
+        dailyVisitors: data.dailyVisitors ?? [],
+        inventory: data.inventory ?? [],
+        supportTickets: data.supportTickets ?? [],
+        zktecoEvents: data.zktecoEvents ?? [],
       });
       return {
         oracleMode: 'oracle-live',
@@ -1608,41 +1660,77 @@ export const useRagnosStore = create<RagnosStore>((set, get) => ({
           ? mergeRolePermissions(initialRolePermissions, data.rolePermissions)
           : s.rolePermissions,
         systemUsers:
-          data.systemUsers && data.systemUsers.length > 0 ? data.systemUsers : s.systemUsers,
-        plans: data.plans && data.plans.length > 0 ? data.plans : s.plans,
+          data.systemUsers ?? [],
+        plans: data.plans ?? [],
         members: normalized.members,
         attendance: normalized.attendance,
         zktecoDevices:
-          data.zktecoDevices && data.zktecoDevices.length > 0 ? data.zktecoDevices : s.zktecoDevices,
+          data.zktecoDevices ?? [],
         zktecoEvents: normalized.zktecoEvents,
-        staff: data.staff && data.staff.length > 0 ? data.staff : s.staff,
-        staffAttendance: data.staffAttendance ?? s.staffAttendance,
+        staff: data.staff ?? [],
+        staffAttendance: data.staffAttendance ?? [],
         inventory: normalized.inventory,
-        inventoryAdjustments: data.inventoryAdjustments ?? s.inventoryAdjustments,
+        inventoryAdjustments: data.inventoryAdjustments ?? [],
         receipts: normalized.receipts,
-        personalTraining: data.personalTraining ?? s.personalTraining,
-        ptLogs: data.ptLogs ?? s.ptLogs,
-        lockers: data.lockers && data.lockers.length > 0 ? data.lockers : s.lockers,
-        academyPrograms: data.academyPrograms ?? s.academyPrograms,
+        personalTraining: data.personalTraining ?? [],
+        ptLogs: data.ptLogs ?? [],
+        lockers: data.lockers ?? [],
+        lockerPlans: lockerPlans?.ok ? lockerPlans.data ?? [] : [],
+        paymentMethods: paymentMethods.ok ? paymentMethods.data ?? [] : [],
+        academyPrograms: data.academyPrograms ?? [],
         dailyVisitors: normalized.dailyVisitors,
         supportTickets: normalized.supportTickets,
         notifications:
-          data.notifications && data.notifications.length > 0 ? data.notifications : s.notifications,
+          data.notifications ?? [],
       };
     });
     saveFromState(get());
   },
 
   refreshFromOracle: async () => {
-    if (get().oracleMode !== 'oracle-live') return;
+    if (get().oracleMode !== 'oracle-live' || !get().auth.authenticated) return;
+    const generation = authGeneration;
     const data = await fetchOracleBootstrap();
-    if (!data) return;
-    set((s) => ({
-      attendance: data.attendance ?? s.attendance,
-      zktecoDevices: data.zktecoDevices ?? s.zktecoDevices,
-      zktecoEvents: data.zktecoEvents ?? s.zktecoEvents,
-    }));
+    if (!data || generation !== authGeneration) return;
+    set({
+      attendance: data.attendance ?? [],
+      zktecoDevices: data.zktecoDevices ?? [],
+      zktecoEvents: data.zktecoEvents ?? [],
+    });
     saveFromState(get());
+  },
+
+  validateServerSession: async () => {
+    const state = get();
+    if (!state.auth.authenticated || state.backendMode !== 'online') return;
+    const generation = authGeneration;
+    const me = await authApi.me();
+    if (generation !== authGeneration) return;
+
+    if (me.status === 401 || (me.data?.user && me.data.user.id !== state.auth.userId)) {
+      authGeneration += 1;
+      clearStandaloneAuthSession();
+      set((current) => ({
+        ...getManagedState(),
+        language: current.language,
+        theme: current.theme,
+        oracleMode: 'checking',
+        pendingBillingIntent: null,
+      }));
+      return;
+    }
+
+    const permissions = me.data?.permissions;
+    const user = me.data?.user;
+    if (!user || !permissions) return;
+    const rolePermissions = 'sections' in permissions
+      ? permissions
+      : permissions[user.role];
+    const nextConfig = mergeRolePermissions(initialRolePermissions, { [user.role]: rolePermissions })[user.role];
+    if (user.role !== state.auth.role ||
+        JSON.stringify(nextConfig) !== JSON.stringify(state.rolePermissions[user.role])) {
+      await get().hydrateFromOracle();
+    }
   },
 
   setLanguage: (language) => {
@@ -1685,15 +1773,20 @@ export const useRagnosStore = create<RagnosStore>((set, get) => ({
   },
 
   login: async ({ username, password, rememberMe = true }) => {
+    const generation = ++authGeneration;
     const cleanUser = typeof username === 'string' ? username.trim().toLowerCase() : '';
     if (!cleanUser || typeof password !== 'string' || password.length === 0) {
       return { ok: false, error: 'INVALID_CREDENTIALS' };
     }
 
     if (isHttpRuntime() && get().backendMode !== 'standalone') {
-      const res = await authApi.login(cleanUser, password);
+      const res = await authApi.login(cleanUser, password, rememberMe);
+      if (generation !== authGeneration) return { ok: false, error: 'AUTH_UNAVAILABLE' };
       if (res.backendResponded) {
         clearStandaloneAuthSession();
+        if (res.data?.ok && !allowStandaloneDemo && res.data.oracleMode !== 'oracle-live') {
+          return { ok: false, error: 'AUTH_UNAVAILABLE' };
+        }
         if (!res.data?.ok || !res.data.user) {
           set({ backendMode: 'online' });
           return {
@@ -1706,6 +1799,7 @@ export const useRagnosStore = create<RagnosStore>((set, get) => ({
         const user = res.data.user;
         const serverPerms = res.data.permissions;
         set((s) => ({
+          ...(res.data?.oracleMode === 'oracle-live' ? { ...getManagedState(), language: s.language, theme: s.theme } : {}),
           backendMode: 'online',
           auth: {
             authenticated: true,
@@ -1730,6 +1824,7 @@ export const useRagnosStore = create<RagnosStore>((set, get) => ({
         return { ok: true };
       }
 
+      if (!allowStandaloneDemo || get().oracleMode === 'oracle-live') return { ok: false, error: 'AUTH_UNAVAILABLE' };
       set((s) => ({
         backendMode: 'standalone',
         oracleMode: 'local-store-fallback',
@@ -1737,6 +1832,7 @@ export const useRagnosStore = create<RagnosStore>((set, get) => ({
       }));
     }
 
+    if (!allowStandaloneDemo) return { ok: false, error: 'AUTH_UNAVAILABLE' };
     await ensureLegacyUsersMigrated();
     const restoredUsers = restoreSeedUserHashes(get().systemUsers);
     if (restoredUsers !== get().systemUsers) {
@@ -1795,11 +1891,17 @@ export const useRagnosStore = create<RagnosStore>((set, get) => ({
   },
 
   logout: () => {
+    authGeneration += 1;
     clearStandaloneAuthSession();
     if (isHttpRuntime() && get().backendMode !== 'standalone') {
       void authApi.logout();
     }
-    set((s) => ({ auth: { ...s.auth, authenticated: false } }));
+    if (get().oracleMode === 'oracle-live' || !allowStandaloneDemo) {
+      set((s) => ({ ...getManagedState(), language: s.language, theme: s.theme, oracleMode: 'checking', pendingBillingIntent: null }));
+      return;
+    } else {
+      set((s) => ({ auth: { ...s.auth, authenticated: false } }));
+    }
     saveFromState(get());
   },
 
@@ -2799,7 +2901,7 @@ export const useRagnosStore = create<RagnosStore>((set, get) => ({
       notifications: [finNotif, ...state.notifications].slice(0, 20),
     });
     if (get().oracleMode === 'oracle-live') {
-      oracleSync.saveReceipt(newReceipt, true);
+      oracleSync.saveReceipt(newReceipt);
       if (updatedMember) oracleSync.saveMember(updatedMember);
     }
     saveFromState(get());
@@ -2941,7 +3043,7 @@ export const useRagnosStore = create<RagnosStore>((set, get) => ({
       gymSnapshot: extractSnapshot(state.settings),
     };
 
-    const res = await saveReceiptStrictViaOracle(draftReceipt, true);
+    const res = await saveReceiptStrictViaOracle(draftReceipt);
     if (!res.ok || !res.data) {
       return {
         ok: false,
@@ -3085,45 +3187,63 @@ export const useRagnosStore = create<RagnosStore>((set, get) => ({
     set((s) => ({
       receipts: s.receipts.map((r) => (r.id === receiptId ? updated : r)),
     }));
-    if (get().oracleMode === 'oracle-live') oracleSync.saveReceipt(updated, false);
+    if (get().oracleMode === 'oracle-live') oracleSync.saveReceipt(updated);
     saveFromState(get());
     return updated;
   },
 
-  duplicateReceipt: (receiptId) => {
+  duplicateReceipt: async (receiptId) => {
     const state = get();
     const source = state.receipts.find((r) => r.id === receiptId);
-    if (!source) return null;
+    if (!source || source.status !== 'PAID') return null;
     const receiptNumber = getNextNumericCode(
       state.receipts.map((r) => r.receiptNumber),
       10001
     );
     const copy: Receipt = {
       ...source,
-      id: `rec-${Date.now()}`,
+      id: `rec-${crypto.randomUUID()}`,
+      idempotencyKey: crypto.randomUUID(),
+      items: source.items.map((item) => ({ ...item, id: crypto.randomUUID() })),
       receiptNumber,
       createdAt: new Date().toISOString(),
       createdByRole: state.auth.role,
       createdByName: state.auth.displayNameEn,
       gymSnapshot: extractSnapshot(state.settings),
     };
-    set({ receipts: [copy, ...state.receipts] });
-    if (get().oracleMode === 'oracle-live') oracleSync.saveReceipt(copy, false);
+    if (state.oracleMode === 'oracle-live') {
+      const generation = authGeneration;
+      const saved = await saveReceiptStrictViaOracle(copy);
+      if (!saved.ok || !saved.data || generation !== authGeneration) return null;
+      const created = saved.data;
+      set((current) => ({
+        receipts: [created, ...current.receipts.filter((receipt) => receipt.id !== copy.id)],
+      }));
+      void get().hydrateFromOracle({ fromLogin: true });
+      return saved.data;
+    }
+    set((current) => ({ receipts: [copy, ...current.receipts] }));
     saveFromState(get());
     return copy;
   },
 
-  cancelReceipt: (receiptId) => {
-    set((s) => ({
-      receipts: s.receipts.map((r) =>
-        r.id === receiptId ? { ...r, status: 'CANCELLED' } : r
-      ),
+  cancelReceipt: async (receiptId) => {
+    const state = get();
+    const receipt = state.receipts.find((row) => row.id === receiptId);
+    if (!receipt || receipt.status !== 'PAID') return false;
+    const cancelled: Receipt = { ...receipt, status: 'CANCELLED' };
+    const generation = authGeneration;
+    const saved = state.oracleMode === 'oracle-live'
+      ? await saveReceiptStrictViaOracle(cancelled)
+      : { ok: true, data: cancelled };
+    if (!saved.ok || !saved.data || generation !== authGeneration) return false;
+    const updated = saved.data;
+    set((current) => ({
+      receipts: current.receipts.map((row) => row.id === receiptId ? updated : row),
     }));
-    if (get().oracleMode === 'oracle-live') {
-      const updated = get().receipts.find((r) => r.id === receiptId);
-      if (updated) oracleSync.saveReceipt(updated, false);
-    }
+    if (state.oracleMode === 'oracle-live') void get().hydrateFromOracle({ fromLogin: true });
     saveFromState(get());
+    return true;
   },
 
   deleteReceipt: (receiptId) => {
@@ -3334,7 +3454,7 @@ export const useRagnosStore = create<RagnosStore>((set, get) => ({
     });
     if (get().oracleMode === 'oracle-live') {
       oracleSync.savePtAssignment(assignment);
-      oracleSync.saveReceipt(ptReceipt, false);
+      oracleSync.saveReceipt(ptReceipt);
     }
     saveFromState(get());
     return { assignment, receipt: ptReceipt };
@@ -3803,7 +3923,7 @@ export const useRagnosStore = create<RagnosStore>((set, get) => ({
     }));
     if (get().oracleMode === 'oracle-live') {
       oracleSync.saveAcademyProgram(program);
-      if (generatedReceipt) oracleSync.saveReceipt(generatedReceipt, false);
+      if (generatedReceipt) oracleSync.saveReceipt(generatedReceipt);
     }
     saveFromState(get());
     return { program, receipt: generatedReceipt };
@@ -3973,7 +4093,7 @@ export const useRagnosStore = create<RagnosStore>((set, get) => ({
     if (get().oracleMode === 'oracle-live') {
       const updated = get().academyPrograms.find((p) => p.id === programId);
       if (updated) oracleSync.saveAcademyProgram(updated);
-      oracleSync.saveReceipt(receipt, false);
+      oracleSync.saveReceipt(receipt);
     }
     saveFromState(get());
     return receipt;
@@ -4102,7 +4222,7 @@ export const useRagnosStore = create<RagnosStore>((set, get) => ({
     });
     if (get().oracleMode === 'oracle-live') {
       void oracleSync.saveVisitor(visitor).then(() => {
-        oracleSync.saveReceipt(visitorReceipt, false);
+        oracleSync.saveReceipt(visitorReceipt);
       });
     }
     saveFromState(get());
@@ -4868,6 +4988,7 @@ export const useRagnosStore = create<RagnosStore>((set, get) => ({
         saveFromState(get());
         return { ok: true, user: createdUser };
       }
+      if (!allowStandaloneDemo || get().oracleMode === 'oracle-live') return { ok: false, error: 'AUTH_UNAVAILABLE' };
       set((s) => ({
         backendMode: 'standalone',
         oracleMode: 'local-store-fallback',
@@ -4918,6 +5039,7 @@ export const useRagnosStore = create<RagnosStore>((set, get) => ({
         }
         return { ok: true };
       }
+      if (!allowStandaloneDemo || get().oracleMode === 'oracle-live') return { ok: false, error: 'AUTH_UNAVAILABLE' };
       set((s) => ({
         backendMode: 'standalone',
         oracleMode: 'local-store-fallback',
@@ -4967,6 +5089,7 @@ export const useRagnosStore = create<RagnosStore>((set, get) => ({
           error: res.data?.error || (res.data?.ok ? undefined : 'INVALID_CREDENTIALS'),
         };
       }
+      if (!allowStandaloneDemo || get().oracleMode === 'oracle-live') return { ok: false, error: 'AUTH_UNAVAILABLE' };
       set((s) => ({
         backendMode: 'standalone',
         oracleMode: 'local-store-fallback',
@@ -5018,6 +5141,7 @@ export const useRagnosStore = create<RagnosStore>((set, get) => ({
           }
           return;
         }
+        if (!allowStandaloneDemo || get().oracleMode === 'oracle-live') return;
         set((s) => ({
           backendMode: 'standalone',
           oracleMode: 'local-store-fallback',
@@ -5052,6 +5176,7 @@ export const useRagnosStore = create<RagnosStore>((set, get) => ({
           }
           return;
         }
+        if (!allowStandaloneDemo || get().oracleMode === 'oracle-live') return;
         set((s) => ({
           backendMode: 'standalone',
           oracleMode: 'local-store-fallback',
@@ -5085,6 +5210,7 @@ export const useRagnosStore = create<RagnosStore>((set, get) => ({
           }
           return;
         }
+        if (!allowStandaloneDemo || get().oracleMode === 'oracle-live') return;
         set((s) => ({
           backendMode: 'standalone',
           oracleMode: 'local-store-fallback',
@@ -5897,7 +6023,7 @@ export const useRagnosStore = create<RagnosStore>((set, get) => ({
     if (get().oracleMode === 'oracle-live') {
       const updated = get().lockers.find((l) => l.id === locker!.id);
       if (updated) oracleSync.saveLocker(updated);
-      oracleSync.saveReceipt(lockerReceipt, false);
+      oracleSync.saveReceipt(lockerReceipt);
     }
     saveFromState(get());
     return { ok: true, receipt: lockerReceipt, assignment };

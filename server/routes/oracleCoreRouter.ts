@@ -1,3 +1,4 @@
+import { asyncHandler } from '../security/asyncHandler.ts';
 import crypto from 'crypto';
 import type { Response, Router } from 'express';
 import {
@@ -32,6 +33,7 @@ import {
   memberUpgradeSchema,
   planSchema,
   receiptSchema,
+  rasterMimeType,
   safeJsonParse,
   zktecoDeviceSchema,
   zktecoPushSchema,
@@ -39,7 +41,11 @@ import {
 } from '../security/schemas.ts';
 import { recordStaffActivity } from '../services/activityLogService.ts';
 import { verifyAndProcessGateScan } from '../services/zktecoVerification.ts';
-import { enqueueDoorOpenCommand } from './zktecoAdms.ts';
+import { canUserUsePaymentMethod } from '../../src/lib/modules4to10.ts';
+import { readPaymentMethods } from '../services/paymentMethods.ts';
+import { aggregateStockItems } from '../services/receiptInventory.ts';
+import { enqueueDoorOpenCommand, isIpAllowedForAdms } from './zktecoAdms.ts';
+import { isProductionRequest } from '../security/runtimeConfig.ts';
 
 let modules123SchemaReady = false;
 
@@ -69,7 +75,7 @@ async function tryOracleDdl(
 export async function ensureModules123OracleSchema(conn: {
   execute: (sql: string) => Promise<unknown>;
 }): Promise<void> {
-  if (modules123SchemaReady) return;
+  if (modules123SchemaReady || process.env.NODE_ENV === 'production') return;
   await tryOracleDdl(
     conn,
     `ALTER TABLE membership_plans ADD (duration_unit VARCHAR2(16 CHAR) DEFAULT 'days' NOT NULL)`
@@ -139,6 +145,10 @@ export async function ensureModules123OracleSchema(conn: {
   await tryOracleDdl(
     conn,
     `CREATE INDEX idx_mem_hist_member ON membership_history (member_id, event_timestamp DESC)`
+  );
+  await tryOracleDdl(
+    conn,
+    `ALTER TABLE receipts ADD (inventory_posted NUMBER(1) DEFAULT 0 NOT NULL CHECK (inventory_posted IN (0, 1)))`
   );
   modules123SchemaReady = true;
 }
@@ -233,6 +243,9 @@ export function mapReceiptRow(
     grandTotalKwd: Number(r.GRAND_TOTAL_KWD),
     paidAmountKwd: paidAmt,
     paymentMethod: (r.PAYMENT_METHOD || 'knet') as string,
+    paymentMethodId: r.PAYMENT_METHOD_ID ? String(r.PAYMENT_METHOD_ID) : undefined,
+    paymentMethodLabelEn: r.PAYMENT_METHOD_LABEL_EN ? String(r.PAYMENT_METHOD_LABEL_EN) : undefined,
+    paymentMethodLabelAr: r.PAYMENT_METHOD_LABEL_AR ? String(r.PAYMENT_METHOD_LABEL_AR) : undefined,
     paymentBreakdown: hasBreakdown
       ? { cashKwd, knetKwd, cardKwd, bankTransferKwd }
       : { cashKwd: 0, knetKwd: paidAmt, cardKwd: 0, bankTransferKwd: 0 },
@@ -325,37 +338,34 @@ function hasValidZktecoPushToken(headerToken?: string): boolean {
 
 export function registerOracleCoreRoutes(router: Router): void {
   // Public Health Check (no host/user/error leakage to unauthenticated callers)
-  router.get('/health', async (req, res) => {
+  router.get('/health', asyncHandler(async (req, res) => {
     const oracle = getOracleStatus();
-    const sess = await resolveSessionFromRequest(req);
-    const isAdmin = sess && (sess.role === 'master_key' || sess.role === 'admin');
-    res.json({
-      ok: true,
+    const available = oracle.connected || !isProductionRequest(req);
+    res.status(available ? 200 : 503).json({
+      ok: available,
       service: 'ragnos-gymos-api',
-      mode: oracle.connected ? 'oracle-live' : 'local-store-fallback',
-      oracle: isAdmin
-        ? oracle
-        : {
-            configured: oracle.configured,
-            connected: oracle.connected,
-            driverMode: oracle.driverMode,
-          },
+      mode: oracle.connected ? 'oracle-live' : available ? 'local-store-fallback' : 'unavailable',
+      oracle: { configured: oracle.configured, connected: oracle.connected, driverMode: oracle.driverMode },
       timestamp: new Date().toISOString(),
+    });
+  }));
+
+  router.get('/stream', requireAuth, requireSection('attendance'), (req, res) => {
+    registerSseClient(res, req.authUser!.id, async () => {
+      const session = await resolveSessionFromRequest(req, false);
+      if (!session) return false;
+      const permissions = await loadLiveRolePermissions();
+      return permissions[session.role]?.sections.attendance === true;
     });
   });
 
-  // Live SSE Stream — authenticated staff only
-  router.get('/stream', requireAuth, (_req, res) => {
-    registerSseClient(res);
-  });
-
   // Role-filtered Bootstrap Snapshot from Oracle 26ai Free (zero password hashes or unauthorized PII)
-  router.get('/bootstrap', requireAuth, async (req, res) => {
+  router.get('/bootstrap', requireAuth, asyncHandler(async (req, res) => {
     if (!ensureOracleAvailable(res)) return;
     const role = req.authUser!.role;
     const cfg = req.rolePermissions![role];
     const canSeeUsers = role === 'master_key' || role === 'admin';
-    const canSeeBilling = Boolean(cfg.sections.billing || cfg.sections.reports || cfg.canViewRevenue);
+    const canSeeBilling = Boolean(cfg.sections.billing || (cfg.sections.reports && cfg.canViewRevenue));
     const canSeeInventory = Boolean(cfg.sections.inventory || cfg.sections.billing);
 
     try {
@@ -817,6 +827,8 @@ export function registerOracleCoreRoutes(router: Router): void {
           notifications: (notifRes.rows || [])
             .filter((n) => {
               const cat = String(n.CATEGORY);
+              const target = String(n.TARGET_SECTION) as keyof typeof cfg.sections;
+              if (!Object.hasOwn(cfg.sections, target) || cfg.sections[target] !== true) return false;
               if (cat === 'financial' && !cfg.canViewFinancialNotifications) return false;
               if (cat === 'stock' && !cfg.canViewStockAlerts) return false;
               return true;
@@ -838,7 +850,7 @@ export function registerOracleCoreRoutes(router: Router): void {
     } catch {
       res.status(500).json({ ok: false, error: 'BOOTSTRAP_FAILED' });
     }
-  });
+  }));
 
   // ZKTeco Sub-1s Gate Verification API
   router.post(
@@ -846,7 +858,11 @@ export function registerOracleCoreRoutes(router: Router): void {
     requireAuth,
     requireCsrf,
     requireSection('attendance'),
-    async (req, res) => {
+    asyncHandler(async (req, res) => {
+      if (isProductionRequest(req)) {
+        res.status(403).json({ ok: false, error: 'DEVICE_VERIFICATION_REQUIRED' });
+        return;
+      }
       const parsed = zktecoVerifyGateSchema.safeParse(req.body);
       if (!parsed.success) {
         res.status(400).json({ ok: false, error: 'VALIDATION_ERROR', issues: parsed.error.issues });
@@ -854,21 +870,22 @@ export function registerOracleCoreRoutes(router: Router): void {
       }
       if (!ensureOracleAvailable(res)) return;
       try {
-        const result = await verifyAndProcessGateScan(parsed.data);
-        if (result.decision === 'OPENED' && parsed.data.deviceSerial) {
-          enqueueDoorOpenCommand(parsed.data.deviceSerial, result.relayDurationSec);
-        }
+        const result = await verifyAndProcessGateScan({ ...parsed.data, verifiedByDevice: false });
         res.json({ ok: true, data: result });
       } catch {
         res.status(500).json({ ok: false, error: 'GATE_VERIFY_FAILED' });
       }
-    }
+    })
   );
 
-  // ZKTeco Field Terminal Push Webhook (requires X-ZKTeco-Token OR authenticated attendance session)
-  router.post('/zkteco/push', async (req, res) => {
-    const tokenOk = hasValidZktecoPushToken(req.get('x-zkteco-token'));
+  // The production webhook is reserved for authenticated device traffic.
+  router.post('/zkteco/push', asyncHandler(async (req, res) => {
+    const tokenOk = isIpAllowedForAdms(req) && hasValidZktecoPushToken(req.get('x-zkteco-token'));
     if (!tokenOk) {
+      if (isProductionRequest(req)) {
+        res.status(401).json({ ok: false, error: 'UNAUTHENTICATED' });
+        return;
+      }
       const sess = await resolveSessionFromRequest(req);
       if (!sess || !req.authUser) {
         res.status(401).json({ ok: false, error: 'UNAUTHENTICATED' });
@@ -905,10 +922,8 @@ export function registerOracleCoreRoutes(router: Router): void {
           snapshotUrl = cleanPhoto;
         } else {
           const b64 = cleanPhoto.replace(/\s+/g, '');
-          if (b64.startsWith('/9j/')) snapshotUrl = `data:image/jpeg;base64,${b64}`;
-          else if (b64.startsWith('iVBOR')) snapshotUrl = `data:image/png;base64,${b64}`;
-          else if (b64.startsWith('R0lG')) snapshotUrl = `data:image/gif;base64,${b64}`;
-          else if (b64.startsWith('UklGR')) snapshotUrl = `data:image/webp;base64,${b64}`;
+          const mime = rasterMimeType(b64);
+          if (mime) snapshotUrl = `data:${mime};base64,${b64}`;
         }
       }
 
@@ -920,23 +935,23 @@ export function registerOracleCoreRoutes(router: Router): void {
         confidencePercent: body.confidencePercent,
         direction: 'entry',
         snapshotUrl,
-        verifiedByDevice: true,
+        verifiedByDevice: tokenOk,
       });
-      if (result.decision === 'OPENED' && body.deviceSerial) {
+      if (tokenOk && result.decision === 'OPENED' && body.deviceSerial) {
         enqueueDoorOpenCommand(body.deviceSerial, result.relayDurationSec);
       }
       res.json({ ok: true, data: result });
     } catch {
       res.status(500).json({ ok: false, error: 'ZKTECO_PUSH_FAILED' });
     }
-  });
+  }));
 
   router.post(
     '/zkteco/devices',
     requireAuth,
     requireCsrf,
     requireSection('attendance'),
-    async (req, res) => {
+    asyncHandler(async (req, res) => {
       const parsed = zktecoDeviceSchema.safeParse(req.body);
       if (!parsed.success) {
         res.status(400).json({ ok: false, error: 'VALIDATION_ERROR', issues: parsed.error.issues });
@@ -996,7 +1011,7 @@ export function registerOracleCoreRoutes(router: Router): void {
       } catch {
         res.status(500).json({ ok: false, error: 'DEVICE_SAVE_FAILED' });
       }
-    }
+    })
   );
 
   router.delete(
@@ -1005,7 +1020,7 @@ export function registerOracleCoreRoutes(router: Router): void {
     requireCsrf,
     requireSection('attendance'),
     requireRoles('master_key', 'admin', 'manager'),
-    async (req, res) => {
+    asyncHandler(async (req, res) => {
       if (!isValidIdParam(req.params.id)) {
         res.status(400).json({ ok: false, error: 'INVALID_ID' });
         return;
@@ -1023,7 +1038,7 @@ export function registerOracleCoreRoutes(router: Router): void {
       } catch {
         res.status(500).json({ ok: false, error: 'DEVICE_DELETE_FAILED' });
       }
-    }
+    })
   );
 
   // Module 4: Attendance & gate event logs are strictly read-only for staff
@@ -1032,7 +1047,7 @@ export function registerOracleCoreRoutes(router: Router): void {
     requireAuth,
     requireCsrf,
     requireSection('attendance'),
-    async (req, res) => {
+    asyncHandler(async (req, res) => {
       const actor = req.authUser!;
       await recordStaffActivity({
         staffUserId: actor.id,
@@ -1049,11 +1064,11 @@ export function registerOracleCoreRoutes(router: Router): void {
         error: 'READ_ONLY_ATTENDANCE',
         message: 'Attendance and gate access logs are read-only and cannot be modified or deleted by staff.',
       });
-    }
+    })
   );
 
   // Members CRUD
-  router.get('/members', requireAuth, requireSection('members'), async (req, res) => {
+  router.get('/members', requireAuth, requireSection('members'), asyncHandler(async (req, res) => {
     if (!ensureOracleAvailable(res)) return;
     try {
       const rows = await withConnection(async (conn) => {
@@ -1081,9 +1096,9 @@ export function registerOracleCoreRoutes(router: Router): void {
     } catch {
       res.status(500).json({ ok: false, error: 'MEMBERS_FETCH_FAILED' });
     }
-  });
+  }));
 
-  router.post('/members', requireAuth, requireCsrf, requireSection('members'), async (req, res) => {
+  router.post('/members', requireAuth, requireCsrf, requireSection('members'), asyncHandler(async (req, res) => {
     const parsed = memberSchema.safeParse(req.body);
     if (!parsed.success) {
       res.status(400).json({ ok: false, error: 'VALIDATION_ERROR', issues: parsed.error.issues });
@@ -1208,7 +1223,7 @@ export function registerOracleCoreRoutes(router: Router): void {
     } catch {
       res.status(500).json({ ok: false, error: 'MEMBER_SAVE_FAILED' });
     }
-  });
+  }));
 
   // Module 2: Server-authoritative Membership Upgrade Preview
   router.post(
@@ -1217,7 +1232,7 @@ export function registerOracleCoreRoutes(router: Router): void {
     requireCsrf,
     requireSection('members'),
     requireRoles('master_key', 'admin', 'manager', 'reception'),
-    async (req, res) => {
+    asyncHandler(async (req, res) => {
       if (!isValidIdParam(req.params.id)) {
         res.status(400).json({ ok: false, error: 'INVALID_ID' });
         return;
@@ -1277,7 +1292,7 @@ export function registerOracleCoreRoutes(router: Router): void {
       } catch {
         res.status(500).json({ ok: false, error: 'UPGRADE_PREVIEW_FAILED' });
       }
-    }
+    })
   );
 
   // Module 2: Atomic Transactional & Idempotent Membership Upgrade + Receipt + History
@@ -1287,7 +1302,7 @@ export function registerOracleCoreRoutes(router: Router): void {
     requireCsrf,
     requireSection('members'),
     requireRoles('master_key', 'admin', 'manager', 'reception'),
-    async (req, res) => {
+    asyncHandler(async (req, res) => {
       if (!isValidIdParam(req.params.id)) {
         res.status(400).json({ ok: false, error: 'INVALID_ID' });
         return;
@@ -1719,7 +1734,7 @@ export function registerOracleCoreRoutes(router: Router): void {
       } catch {
         res.status(500).json({ ok: false, error: 'MEMBER_UPGRADE_FAILED' });
       }
-    }
+    })
   );
 
   router.post(
@@ -1727,7 +1742,7 @@ export function registerOracleCoreRoutes(router: Router): void {
     requireAuth,
     requireCsrf,
     requireSection('members'),
-    async (req, res) => {
+    asyncHandler(async (req, res) => {
       const parsed = bulkMembersSchema.safeParse(req.body);
       if (!parsed.success) {
         res.status(400).json({ ok: false, error: 'VALIDATION_ERROR', issues: parsed.error.issues });
@@ -1797,7 +1812,7 @@ export function registerOracleCoreRoutes(router: Router): void {
       } catch {
         res.status(500).json({ ok: false, error: 'MEMBERS_BULK_FAILED' });
       }
-    }
+    })
   );
 
   router.delete(
@@ -1806,7 +1821,7 @@ export function registerOracleCoreRoutes(router: Router): void {
     requireCsrf,
     requireSection('members'),
     requireRoles('master_key', 'admin', 'manager'),
-    async (req, res) => {
+    asyncHandler(async (req, res) => {
       if (!isValidIdParam(req.params.id)) {
         res.status(400).json({ ok: false, error: 'INVALID_ID' });
         return;
@@ -1829,11 +1844,11 @@ export function registerOracleCoreRoutes(router: Router): void {
       } catch {
         res.status(500).json({ ok: false, error: 'MEMBER_DELETE_FAILED' });
       }
-    }
+    })
   );
 
   // Membership Plans
-  router.get('/plans', requireAuth, async (_req, res) => {
+  router.get('/plans', requireAuth, asyncHandler(async (_req, res) => {
     if (!ensureOracleAvailable(res)) return;
     try {
       const rows = await withConnection(async (conn) => {
@@ -1847,9 +1862,9 @@ export function registerOracleCoreRoutes(router: Router): void {
     } catch {
       res.status(500).json({ ok: false, error: 'PLANS_FETCH_FAILED' });
     }
-  });
+  }));
 
-  router.post('/plans', requireAuth, requireCsrf, requireSection('plans'), async (req, res) => {
+  router.post('/plans', requireAuth, requireCsrf, requireSection('plans'), asyncHandler(async (req, res) => {
     const parsed = planSchema.safeParse(req.body);
     if (!parsed.success) {
       res.status(400).json({ ok: false, error: 'VALIDATION_ERROR', issues: parsed.error.issues });
@@ -1906,7 +1921,7 @@ export function registerOracleCoreRoutes(router: Router): void {
     } catch {
       res.status(500).json({ ok: false, error: 'PLAN_SAVE_FAILED' });
     }
-  });
+  }));
 
   router.delete(
     '/plans/:id',
@@ -1914,7 +1929,7 @@ export function registerOracleCoreRoutes(router: Router): void {
     requireCsrf,
     requireSection('plans'),
     requireRoles('master_key', 'admin', 'manager'),
-    async (req, res) => {
+    asyncHandler(async (req, res) => {
       if (!isValidIdParam(req.params.id)) {
         res.status(400).json({ ok: false, error: 'INVALID_ID' });
         return;
@@ -1932,11 +1947,11 @@ export function registerOracleCoreRoutes(router: Router): void {
       } catch {
         res.status(500).json({ ok: false, error: 'PLAN_DELETE_FAILED' });
       }
-    }
+    })
   );
 
   // Attendance
-  router.get('/attendance', requireAuth, requireSection('attendance'), async (_req, res) => {
+  router.get('/attendance', requireAuth, requireSection('attendance'), asyncHandler(async (_req, res) => {
     if (!ensureOracleAvailable(res)) return;
     try {
       const rows = await withConnection(async (conn) => {
@@ -1949,7 +1964,7 @@ export function registerOracleCoreRoutes(router: Router): void {
     } catch {
       res.status(500).json({ ok: false, error: 'ATTENDANCE_FETCH_FAILED' });
     }
-  });
+  }));
 
   // Module 4: Attendance is strictly read-only for staff; only trusted gate ingestion writes events.
   router.post(
@@ -1957,7 +1972,7 @@ export function registerOracleCoreRoutes(router: Router): void {
     requireAuth,
     requireCsrf,
     requireSection('attendance'),
-    async (req, res) => {
+    asyncHandler(async (req, res) => {
       const actor = req.authUser!;
       await recordStaffActivity({
         staffUserId: actor.id,
@@ -1974,7 +1989,7 @@ export function registerOracleCoreRoutes(router: Router): void {
         error: 'READ_ONLY_ATTENDANCE',
         message: 'Attendance records are read-only and managed exclusively by trusted gate ingestion.',
       });
-    }
+    })
   );
 
   router.delete(
@@ -1982,7 +1997,7 @@ export function registerOracleCoreRoutes(router: Router): void {
     requireAuth,
     requireCsrf,
     requireSection('attendance'),
-    async (req, res) => {
+    asyncHandler(async (req, res) => {
       const actor = req.authUser!;
       await recordStaffActivity({
         staffUserId: actor.id,
@@ -2000,11 +2015,11 @@ export function registerOracleCoreRoutes(router: Router): void {
         error: 'READ_ONLY_ATTENDANCE',
         message: 'Attendance records are read-only and cannot be deleted.',
       });
-    }
+    })
   );
 
   // Billing Receipts — Server-recalculated totals, validated manual discounts, idempotency, atomic inventory lock
-  router.get('/billing/receipts', requireAuth, requireSection('billing'), async (_req, res) => {
+  router.get('/billing/receipts', requireAuth, requireSection('billing'), asyncHandler(async (_req, res) => {
     if (!ensureOracleAvailable(res)) return;
     try {
       const data = await withConnection(async (conn) => {
@@ -2035,14 +2050,14 @@ export function registerOracleCoreRoutes(router: Router): void {
     } catch {
       res.status(500).json({ ok: false, error: 'RECEIPTS_FETCH_FAILED' });
     }
-  });
+  }));
 
   router.post(
     '/billing/receipts',
     requireAuth,
     requireCsrf,
     requireSection('billing'),
-    async (req, res) => {
+    asyncHandler(async (req, res) => {
       const parsed = receiptSchema.safeParse(req.body);
       if (!parsed.success) {
         res.status(400).json({ ok: false, error: 'VALIDATION_ERROR', issues: parsed.error.issues });
@@ -2050,7 +2065,6 @@ export function registerOracleCoreRoutes(router: Router): void {
       }
       if (!ensureOracleAvailable(res)) return;
       const r = parsed.data;
-      const deductStock = req.query.deductStock !== 'false';
       const actor = req.authUser!;
 
       try {
@@ -2059,57 +2073,70 @@ export function registerOracleCoreRoutes(router: Router): void {
 
           if (r.idempotencyKey) {
             const idemRes = await conn.execute<Record<string, unknown>>(
-              `SELECT * FROM receipts WHERE idempotency_key = :ikey FETCH FIRST 1 ROWS ONLY`,
+              `SELECT id FROM receipts WHERE idempotency_key = :ikey`,
               { ikey: r.idempotencyKey }
             );
-            const idemRow = idemRes.rows?.[0];
-            if (idemRow && String(idemRow.ID) !== r.id) {
-              const itemsRes = await conn.execute<Record<string, unknown>>(
-                `SELECT * FROM receipt_items WHERE receipt_id = :rid`,
-                { rid: String(idemRow.ID) }
-              );
-              const itemsMap = new Map<string, unknown[]>([
-                [
-                  String(idemRow.ID),
-                  (itemsRes.rows || []).map((it) => ({
-                    id: it.ID,
-                    category: it.CATEGORY,
-                    descriptionEn: it.DESCRIPTION_EN,
-                    descriptionAr: it.DESCRIPTION_AR,
-                    quantity: Number(it.QUANTITY),
-                    unitPriceKwd: Number(it.UNIT_PRICE_KWD),
-                    inventoryItemId: it.INVENTORY_ITEM_ID || undefined,
-                  })),
-                ],
-              ]);
-              return {
-                ok: true as const,
-                idempotentReplay: true,
-                data: mapReceiptRow(idemRow, itemsMap),
-              };
+            if (idemRes.rows?.[0] && String(idemRes.rows[0].ID) !== r.id) {
+              return { errorStatus: 409 as const, errorCode: 'IDEMPOTENCY_CONFLICT' };
             }
           }
 
           const existingRes = await conn.execute<Record<string, unknown>>(
-            `SELECT id, status FROM receipts WHERE id = :id FOR UPDATE`,
+            `SELECT * FROM receipts WHERE id = :id FOR UPDATE`,
             { id: r.id }
           );
-          const existingRow = existingRes.rows?.[0];
-          const alreadyExists = Boolean(existingRow);
-          const prevStatus = existingRow ? String(existingRow.STATUS || '') : null;
+          const existing = existingRes.rows?.[0];
+          if (existing) {
+            if (existing.STATUS === 'CANCELLED' && r.status !== 'CANCELLED') {
+              return { errorStatus: 409 as const, errorCode: 'RECEIPT_CANCELLED_IMMUTABLE' };
+            }
 
-          if (alreadyExists && prevStatus === 'CANCELLED' && r.status === 'PAID') {
-            return { errorStatus: 409 as const, errorCode: 'RECEIPT_CANCELLED_IMMUTABLE' };
+            const itemsRes = await conn.execute<Record<string, unknown>>(
+              `SELECT * FROM receipt_items WHERE receipt_id = :id`, { id: r.id }
+            );
+            const oldItems = (itemsRes.rows ?? []).map((item) => ({
+              id: item.ID, category: item.CATEGORY,
+              descriptionEn: item.DESCRIPTION_EN, descriptionAr: item.DESCRIPTION_AR,
+              quantity: Number(item.QUANTITY), unitPriceKwd: Number(item.UNIT_PRICE_KWD),
+              inventoryItemId: item.INVENTORY_ITEM_ID ? String(item.INVENTORY_ITEM_ID) : undefined,
+            }));
+            const cancelling = existing.STATUS === 'PAID' && r.status === 'CANCELLED';
+            if (cancelling) {
+              if (!['master_key', 'admin', 'manager'].includes(actor.role)) {
+                return { errorStatus: 403 as const, errorCode: 'FORBIDDEN' };
+              }
+              if (Number(existing.INVENTORY_POSTED) === 1) {
+                for (const [inventoryId, quantity] of aggregateStockItems(oldItems)) {
+                  await conn.execute(
+                    `UPDATE inventory_items SET stock = stock + :quantity WHERE id = :id`,
+                    { id: inventoryId, quantity }
+                  );
+                }
+              }
+            }
+
+            await conn.execute(
+              `UPDATE receipts SET status = :status, format = :format, remarks = :remarks WHERE id = :id`,
+              { id: r.id, status: r.status, format: r.format, remarks: r.remarks ?? null },
+            );
+            await conn.commit();
+            const stored = { ...existing, STATUS: r.status, FORMAT: r.format, REMARKS: r.remarks };
+            return {
+              ok: true as const, idempotentReplay: true,
+              data: mapReceiptRow(stored, new Map([[r.id, oldItems]])),
+            };
           }
 
-          if (!alreadyExists) {
-            const dupRes = await conn.execute<Record<string, unknown>>(
-              `SELECT id FROM receipts WHERE receipt_number = :num AND id <> :id FETCH FIRST 1 ROWS ONLY`,
-              { num: r.receiptNumber, id: r.id }
-            );
-            if ((dupRes.rows || []).length > 0) {
-              return { errorStatus: 409 as const, errorCode: 'DUPLICATE_RECEIPT_NUMBER' };
-            }
+          if (r.status !== 'PAID') {
+            return { errorStatus: 400 as const, errorCode: 'INVALID_RECEIPT_STATUS' };
+          }
+
+          const dupRes = await conn.execute<Record<string, unknown>>(
+            `SELECT id FROM receipts WHERE receipt_number = :num FETCH FIRST 1 ROWS ONLY`,
+            { num: r.receiptNumber }
+          );
+          if (dupRes.rows?.length) {
+            return { errorStatus: 409 as const, errorCode: 'DUPLICATE_RECEIPT_NUMBER' };
           }
 
           // Load live server tax rate and discount threshold
@@ -2119,27 +2146,26 @@ export function registerOracleCoreRoutes(router: Router): void {
           const liveTaxRate = Number(settingsRes.rows?.[0]?.TAX_RATE_PERCENT ?? r.taxRatePercent ?? 0);
           const liveMaxDiscount = Number(settingsRes.rows?.[0]?.MAX_DISCOUNT_PERCENT ?? 100);
 
-          // Resolve authoritative inventory prices & lock stock rows atomically
-          const resolvedItems = [];
-          for (const item of r.items) {
-            let authoritativePrice = roundKwd(item.unitPriceKwd);
-            if (item.inventoryItemId) {
-              const invRes = await conn.execute<Record<string, unknown>>(
-                `SELECT selling_price_kwd, stock FROM inventory_items WHERE id = :invId FOR UPDATE`,
-                { invId: item.inventoryItemId }
-              );
-              const invRow = invRes.rows?.[0];
-              if (!invRow) {
-                return { errorStatus: 400 as const, errorCode: 'INVALID_INVENTORY_ITEM' };
-              }
-              authoritativePrice = roundKwd(Number(invRow.SELLING_PRICE_KWD));
-              const currentStock = Number(invRow.STOCK ?? 0);
-              if (!alreadyExists && deductStock && r.status !== 'CANCELLED' && currentStock < item.quantity) {
-                return { errorStatus: 409 as const, errorCode: 'INSUFFICIENT_STOCK' };
-              }
+          const stockItems = aggregateStockItems(r.items);
+          const prices = new Map<string, number>();
+          for (const [inventoryId, quantity] of stockItems) {
+            const result = await conn.execute<Record<string, unknown>>(
+              `SELECT selling_price_kwd, stock FROM inventory_items
+                WHERE id = :id AND is_active = 1 FOR UPDATE`,
+              { id: inventoryId }
+            );
+            const row = result.rows?.[0];
+            if (!row) return { errorStatus: 400 as const, errorCode: 'INVALID_INVENTORY_ITEM' };
+            if (Number(row.STOCK) < quantity) {
+              return { errorStatus: 409 as const, errorCode: 'INSUFFICIENT_STOCK' };
             }
-            resolvedItems.push({ ...item, unitPriceKwd: authoritativePrice });
+            prices.set(inventoryId, Number(row.SELLING_PRICE_KWD));
           }
+
+          const resolvedItems = r.items.map((item) => ({
+            ...item,
+            unitPriceKwd: roundKwd(item.inventoryItemId ? prices.get(item.inventoryItemId)! : item.unitPriceKwd),
+          }));
 
           const subtotalKwd = roundKwd(
             resolvedItems.reduce((sum, it) => sum + it.quantity * it.unitPriceKwd, 0)
@@ -2157,12 +2183,12 @@ export function registerOracleCoreRoutes(router: Router): void {
           }
           const discountKwd = discCheck.cleanDiscountKwd;
           const discountReason = discountKwd > 0 ? r.discountReason || null : null;
-          const approvedBy = discountKwd > 0 ? r.approvedBy || actor.fullNameEn : null;
+          const approvedBy = discountKwd > 0 ? actor.fullNameEn : null;
           const afterDiscount = roundKwd(Math.max(0, subtotalKwd - discountKwd));
           const taxAmountKwd = roundKwd(afterDiscount * (Math.max(0, liveTaxRate) / 100));
           const lockerDepositKwd = roundKwd(r.lockerDepositKwd || 0);
           const grandTotalKwd = roundKwd(afterDiscount + taxAmountKwd + lockerDepositKwd);
-          const paidAmountKwd = r.status === 'CANCELLED' ? 0 : grandTotalKwd;
+          const paidAmountKwd = grandTotalKwd;
 
           const bd = r.paymentBreakdown ?? {
             cashKwd: r.paymentMethod === 'cash' ? grandTotalKwd : 0,
@@ -2176,38 +2202,36 @@ export function registerOracleCoreRoutes(router: Router): void {
             return { errorStatus: 400 as const, errorCode: 'PAYMENT_MISMATCH' };
           }
 
-          // Restore deducted inventory stock atomically if transitioning PAID -> CANCELLED
-          if (alreadyExists && prevStatus === 'PAID' && r.status === 'CANCELLED' && deductStock) {
-            const oldItemsRes = await conn.execute<Record<string, unknown>>(
-              `SELECT inventory_item_id, quantity FROM receipt_items WHERE receipt_id = :rid AND inventory_item_id IS NOT NULL`,
-              { rid: r.id }
-            );
-            for (const oldIt of oldItemsRes.rows || []) {
-              const invId = String(oldIt.INVENTORY_ITEM_ID || '');
-              const qty = Number(oldIt.QUANTITY || 0);
-              if (invId && qty > 0) {
-                await conn.execute(
-                  `UPDATE inventory_items SET stock = stock + :qty WHERE id = :invId`,
-                  { qty, invId },
-                  { autoCommit: false }
-                );
-              }
-            }
+          const methods = (await readPaymentMethods(conn, true)).filter((method) =>
+            canUserUsePaymentMethod(method, actor)
+          );
+          const selectedId = r.paymentMethodId || r.paymentMethodConfigId;
+          const selected = selectedId ? methods.find((method) => method.id === selectedId) : undefined;
+          const usedBuckets = [
+            ['cash', bd.cashKwd], ['knet', bd.knetKwd],
+            ['card', bd.cardKwd], ['bank_transfer', bd.bankTransferKwd],
+          ] as const;
+          const allowed = selectedId === undefined || selectedId === null || Boolean(selected);
+          const bucketsAuthorized = usedBuckets.every(([bucket, amount]) =>
+            amount === 0 || methods.some((method) => method.channelBucket === bucket)
+          );
+          const selectedMatches = !selected || r.paymentMethod === 'split' || selected.channelBucket === r.paymentMethod;
+          const methodMatchesBreakdown = r.paymentMethod === 'split' ||
+            usedBuckets.every(([bucket, amount]) => amount === 0 || bucket === r.paymentMethod);
+          if (!allowed || !bucketsAuthorized || !selectedMatches || !methodMatchesBreakdown) {
+            return { errorStatus: 403 as const, errorCode: 'PAYMENT_METHOD_FORBIDDEN' };
           }
 
           await conn.execute(
-            `MERGE INTO receipts dst
-             USING (SELECT :id AS id FROM DUAL) src ON (dst.id = src.id)
-             WHEN MATCHED THEN UPDATE SET
-               status = :status, format = :format, remarks = :remarks
-             WHEN NOT MATCHED THEN INSERT (
+            `INSERT INTO receipts (
                id, receipt_number, created_at, member_id, visitor_id, purpose, linked_entity_id, idempotency_key,
                member_name_en, member_name_ar, member_code, member_phone, member_gender,
                membership_start_date, membership_end_date,
                subtotal_kwd, discount_kwd, discount_reason, approved_by, remarks, tax_rate_percent, tax_amount_kwd,
                locker_deposit_kwd, grand_total_kwd, paid_amount_kwd,
                payment_method, cash_kwd, knet_kwd, card_kwd, bank_transfer_kwd,
-               status, format, created_by_role, created_by_name, gym_snapshot_json
+               status, format, created_by_role, created_by_name, gym_snapshot_json, inventory_posted,
+               payment_method_id, payment_method_label_en, payment_method_label_ar
              ) VALUES (
                :id, :receiptNumber, :createdAt, :memberId, :visitorId, :purpose, :linkedEntityId, :idempotencyKey,
                :memberNameEn, :memberNameAr, :memberCode, :memberPhone, :memberGender,
@@ -2215,7 +2239,8 @@ export function registerOracleCoreRoutes(router: Router): void {
                :subtotalKwd, :discountKwd, :discountReason, :approvedBy, :remarks, :taxRatePercent, :taxAmountKwd,
                :lockerDepositKwd, :grandTotalKwd, :paidAmountKwd,
                :paymentMethod, :cashKwd, :knetKwd, :cardKwd, :bankTransferKwd,
-               :status, :format, :createdByRole, :createdByName, :gymSnapshotJson
+               :status, :format, :createdByRole, :createdByName, :gymSnapshotJson, :inventoryPosted,
+               :paymentMethodId, :paymentMethodLabelEn, :paymentMethodLabelAr
              )`,
             {
               id: r.id,
@@ -2253,41 +2278,42 @@ export function registerOracleCoreRoutes(router: Router): void {
               createdByRole: actor.role,
               createdByName: actor.fullNameEn,
               gymSnapshotJson: JSON.stringify(r.gymSnapshot || {}),
+              inventoryPosted: stockItems.length > 0 ? 1 : 0,
+              paymentMethodId: selected?.id ?? null,
+              paymentMethodLabelEn: selected?.nameEn ?? null,
+              paymentMethodLabelAr: selected?.nameAr ?? null,
             },
             { autoCommit: false }
           );
 
-          if (!alreadyExists) {
-            for (const item of resolvedItems) {
-              await conn.execute(
-                `INSERT INTO receipt_items (
-                   id, receipt_id, category, description_en, description_ar,
-                   quantity, unit_price_kwd, inventory_item_id
-                 ) VALUES (
-                   :id, :receiptId, :category, :descriptionEn, :descriptionAr,
-                   :quantity, :unitPriceKwd, :inventoryItemId
-                 )`,
-                {
-                  id: item.id,
-                  receiptId: r.id,
-                  category: item.category,
-                  descriptionEn: item.descriptionEn,
-                  descriptionAr: item.descriptionAr,
-                  quantity: item.quantity,
-                  unitPriceKwd: item.unitPriceKwd,
-                  inventoryItemId: item.inventoryItemId || null,
-                },
-                { autoCommit: false }
-              );
+          for (const item of resolvedItems) {
+            await conn.execute(
+              `INSERT INTO receipt_items (
+                 id, receipt_id, category, description_en, description_ar,
+                 quantity, unit_price_kwd, inventory_item_id
+               ) VALUES (
+                 :id, :receiptId, :category, :descriptionEn, :descriptionAr,
+                 :quantity, :unitPriceKwd, :inventoryItemId
+               )`,
+              {
+                id: item.id,
+                receiptId: r.id,
+                category: item.category,
+                descriptionEn: item.descriptionEn,
+                descriptionAr: item.descriptionAr,
+                quantity: item.quantity,
+                unitPriceKwd: item.unitPriceKwd,
+                inventoryItemId: item.inventoryItemId || null,
+              },
+              { autoCommit: false }
+            );
+          }
 
-              if (deductStock && item.inventoryItemId) {
-                await conn.execute(
-                  `UPDATE inventory_items SET stock = stock - :qty WHERE id = :invId`,
-                  { qty: item.quantity, invId: item.inventoryItemId },
-                  { autoCommit: false }
-                );
-              }
-            }
+          for (const [inventoryId, quantity] of stockItems) {
+            await conn.execute(
+              `UPDATE inventory_items SET stock = stock - :quantity WHERE id = :id`,
+              { id: inventoryId, quantity },
+            );
           }
 
           await conn.commit();
@@ -2307,6 +2333,9 @@ export function registerOracleCoreRoutes(router: Router): void {
               grandTotalKwd,
               paidAmountKwd,
               paymentBreakdown: bd,
+              paymentMethodId: selected?.id,
+              paymentMethodLabelEn: selected?.nameEn,
+              paymentMethodLabelAr: selected?.nameAr,
               createdByRole: actor.role,
               createdByName: actor.fullNameEn,
             },
@@ -2334,10 +2363,14 @@ export function registerOracleCoreRoutes(router: Router): void {
           idempotentReplay: result.idempotentReplay,
           data: result.data,
         });
-      } catch {
+      } catch (error) {
+        if ((error as { errorNum?: number }).errorNum === 1) {
+          res.status(409).json({ ok: false, error: 'RECEIPT_ALREADY_EXISTS' });
+          return;
+        }
         res.status(500).json({ ok: false, error: 'RECEIPT_SAVE_FAILED' });
       }
-    }
+    })
   );
 
   router.delete(
@@ -2346,7 +2379,7 @@ export function registerOracleCoreRoutes(router: Router): void {
     requireCsrf,
     requireSection('billing'),
     requireRoles('master_key', 'admin', 'manager'),
-    async (req, res) => {
+    asyncHandler(async (req, res) => {
       if (!isValidIdParam(req.params.id)) {
         res.status(400).json({ ok: false, error: 'INVALID_ID' });
         return;
@@ -2364,6 +2397,6 @@ export function registerOracleCoreRoutes(router: Router): void {
       } catch {
         res.status(500).json({ ok: false, error: 'RECEIPT_DELETE_FAILED' });
       }
-    }
+    })
   );
 }

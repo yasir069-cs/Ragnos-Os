@@ -39,6 +39,7 @@ export default function App() {
     oracleMode,
     hydrateFromOracle,
     refreshFromOracle,
+    validateServerSession,
   } = useRagnosStore();
   const t = getTranslations(language);
 
@@ -47,11 +48,24 @@ export default function App() {
   }, [hydrateFromOracle]);
 
   useEffect(() => {
-    if (oracleMode !== 'oracle-live') return;
+    if (oracleMode !== 'oracle-live' || !auth.authenticated || !canRoleAccessSection(auth.role, 'attendance', rolePermissions)) return;
     return subscribeGateStream(() => {
       void refreshFromOracle();
     });
-  }, [oracleMode, refreshFromOracle]);
+  }, [auth.authenticated, auth.role, oracleMode, refreshFromOracle, rolePermissions]);
+
+  useEffect(() => {
+    if (!auth.authenticated) return;
+    const validate = () => {
+      if (document.visibilityState === 'visible') void validateServerSession();
+    };
+    const timer = window.setInterval(validate, 60_000);
+    document.addEventListener('visibilitychange', validate);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', validate);
+    };
+  }, [auth.authenticated, validateServerSession]);
 
   useEffect(() => {
     const html = document.documentElement;

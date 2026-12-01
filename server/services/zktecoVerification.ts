@@ -1,4 +1,6 @@
 import type oracledb from 'oracledb';
+import { randomUUID } from 'node:crypto';
+import { getKuwaitDateTime } from '../../src/lib/gymCalculations.ts';
 import { withConnection } from '../db/oracle.ts';
 import { broadcastGateEvent } from '../events/gateStream.ts';
 
@@ -35,31 +37,17 @@ export interface VerifyGateResult {
   attendanceRecordId?: string;
 }
 
-function nowParts() {
-  const now = new Date();
-  const yyyy = now.getFullYear();
-  const mm = String(now.getMonth() + 1).padStart(2, '0');
-  const dd = String(now.getDate()).padStart(2, '0');
-  const hh = String(now.getHours()).padStart(2, '0');
-  const min = String(now.getMinutes()).padStart(2, '0');
-  const ss = String(now.getSeconds()).padStart(2, '0');
-  return {
-    dateIso: `${yyyy}-${mm}-${dd}`,
-    hhmm: `${hh}:${min}`,
-    timestamp: `${yyyy}-${mm}-${dd} ${hh}:${min}:${ss}`,
-  };
-}
-
 function makeId(prefix: string): string {
-  return `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+  return `${prefix}-${randomUUID()}`;
 }
 
 export async function verifyAndProcessGateScan(
   input: VerifyGateInput
 ): Promise<VerifyGateResult> {
   const startedAt = performance.now();
-  const { dateIso, hhmm, timestamp } = nowParts();
-  const confidence = Number(input.confidencePercent ?? 98.5);
+  const { date: dateIso, timeHm: hhmm, timeHms } = getKuwaitDateTime();
+  const timestamp = `${dateIso} ${timeHms}`;
+  const confidence = input.confidencePercent ?? (input.verifiedByDevice ? 98.5 : 0);
 
   return withConnection(async (conn: oracledb.Connection) => {
     const devRes = await conn.execute<Record<string, unknown>>(
@@ -67,8 +55,9 @@ export async function verifyAndProcessGateScan(
               relay_duration_sec, max_verify_ms, min_confidence_percent,
               allow_reentry_same_day, status
          FROM zkteco_devices
-        WHERE (:serial IS NOT NULL AND serial_number = :serial)
-           OR (:devId IS NOT NULL AND id = :devId)
+        WHERE (:serial IS NOT NULL OR :devId IS NOT NULL)
+          AND (:serial IS NULL OR serial_number = :serial)
+          AND (:devId IS NULL OR id = :devId)
         FETCH FIRST 1 ROWS ONLY`,
       {
         serial: input.deviceSerial || null,
@@ -77,17 +66,30 @@ export async function verifyAndProcessGateScan(
     );
 
     const device = devRes.rows?.[0];
-    const deviceId = String(device?.ID || input.deviceId || 'zk-men-gate');
-    const deviceNameEn = String(device?.NAME_EN || 'ZKTeco Gate Terminal');
-    const deviceNameAr = String(device?.NAME_AR || 'بوابة ZKTeco');
-    const serialNumber = String(device?.SERIAL_NUMBER || input.deviceSerial || 'UNKNOWN');
-    const deviceSection = String(device?.SECTION || 'both');
-    const relayDurationSec = Number(device?.RELAY_DURATION_SEC ?? 3);
-    const minConfidence = Number(device?.MIN_CONFIDENCE_PERCENT ?? 85);
-    const allowReEntry = Number(device?.ALLOW_REENTRY_SAME_DAY ?? 1) === 1;
-    const deviceStatus = String(device?.STATUS || 'online');
+    if (!device) {
+      return {
+        eventId: makeId('zk-denied'),
+        decision: 'DENIED',
+        eventType: 'DENIED',
+        reasonCode: 'UNKNOWN_DEVICE',
+        relayCommand: 'CMD:KEEP_LOCKED',
+        relayDurationSec: 0,
+        responseTimeMs: Math.max(1, Math.round(performance.now() - startedAt)),
+        messageEn: 'Gate terminal is not registered.',
+        messageAr: 'جهاز البوابة غير مسجل.',
+      };
+    }
+    const deviceId = String(device.ID);
+    const deviceNameEn = String(device.NAME_EN);
+    const deviceNameAr = String(device.NAME_AR);
+    const serialNumber = String(device.SERIAL_NUMBER);
+    const deviceSection = String(device.SECTION || 'both');
+    const relayDurationSec = Number(device.RELAY_DURATION_SEC ?? 3);
+    const minConfidence = Number(device.MIN_CONFIDENCE_PERCENT ?? 85);
+    const allowReEntry = Number(device.ALLOW_REENTRY_SAME_DAY ?? 1) === 1;
+    const deviceStatus = String(device.STATUS);
 
-    if (deviceStatus === 'offline') {
+    if (deviceStatus !== 'online') {
       const elapsed = Math.max(1, Math.round(performance.now() - startedAt));
       return await logAndBroadcast(conn, {
         deviceId,
@@ -423,11 +425,7 @@ async function logAndBroadcast(
     attendanceRecordId: event.attendanceRecordId,
   };
 
-  broadcastGateEvent({
-    type: 'gate_event',
-    timestamp: event.timestamp,
-    data: result,
-  });
+  broadcastGateEvent('gate_event');
 
   return result;
 }

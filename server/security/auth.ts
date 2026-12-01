@@ -2,6 +2,8 @@ import crypto from 'crypto';
 import type { CookieOptions, NextFunction, Request, Response } from 'express';
 import type { RolePermissionConfig, RolePermissionsMap, UserRole } from '../../src/types/ragnos.ts';
 import { isOracleConnected, withConnection } from '../db/oracle.ts';
+import { isProductionRequest } from './runtimeConfig.ts';
+import { navSectionsConfigSchema, safeJsonParse } from './schemas.ts';
 import {
   DEFAULT_ROLE_PERMISSIONS,
   findFallbackUserById,
@@ -14,6 +16,7 @@ export const SESSION_COOKIE_NAME = 'ragnos_sid';
 export const CSRF_COOKIE_NAME = 'ragnos_csrf';
 
 const IDLE_TIMEOUT_MS = 8 * 60 * 60 * 1000; // 8 hours
+const PRODUCTION_IDLE_TIMEOUT_MS = 30 * 60 * 1000;
 const ABSOLUTE_TIMEOUT_MS = 24 * 60 * 60 * 1000; // 24 hours
 const MAX_FAILED_ATTEMPTS = 5;
 const LOCKOUT_DURATION_MS = 15 * 60 * 1000; // 15 minutes
@@ -22,21 +25,10 @@ const MAX_LOCKOUT_STORE_SIZE = 10_000;
 
 // Ephemeral CSPRNG fallback when SESSION_SECRET env var is unset (safe per-boot dev secret)
 const EPHEMERAL_DEV_SECRET = crypto.randomBytes(32).toString('hex');
-if (process.env.NODE_ENV === 'production') {
-  const configured = process.env.SESSION_SECRET?.trim() || '';
-  if (configured.length < 32) {
-    if (process.env.STRICT_PROD_SECRETS === 'true') {
-      throw new Error('SESSION_SECRET (>= 32 chars) is required when STRICT_PROD_SECRETS=true.');
-    }
-    console.warn(
-      '[Ragnos Security] SESSION_SECRET is unset or < 32 chars in production — set a 32+ char secret in .env.'
-    );
-  }
-}
 
 function getSessionSecret(): string {
   const envSecret = process.env.SESSION_SECRET?.trim();
-  if (envSecret && envSecret.length >= 16) return envSecret;
+  if (envSecret && envSecret.length >= 32) return envSecret;
   return EPHEMERAL_DEV_SECRET;
 }
 
@@ -51,6 +43,7 @@ export interface SessionRecord {
   createdAt: number;
   lastSeenAt: number;
   expiresAt: number;
+  rememberMe: boolean;
 }
 
 export interface SafeAuthUser {
@@ -76,7 +69,7 @@ declare global {
 }
 
 const sessionStore = new Map<string, SessionRecord>();
-const loginAttemptStore = new Map<string, { failures: number; lockedUntil: number }>();
+const loginAttemptStore = new Map<string, { failures: number; lockedUntil: number; expiresAt: number }>();
 
 function pruneAuthStores(): void {
   const now = Date.now();
@@ -86,7 +79,7 @@ function pruneAuthStores(): void {
     }
   }
   for (const [key, entry] of loginAttemptStore.entries()) {
-    if (entry.lockedUntil > 0 && entry.lockedUntil <= now) {
+    if (entry.expiresAt <= now) {
       loginAttemptStore.delete(key);
     }
   }
@@ -105,7 +98,7 @@ export function signSessionToken(sid: string): string {
 }
 
 function verifySignedSid(token: string | undefined): string | null {
-  if (!token || typeof token !== 'string') return null;
+  if (typeof token !== 'string' || !/^[A-Za-z0-9_-]{32}\.[A-Za-z0-9_-]{43}$/.test(token)) return null;
   const dot = token.indexOf('.');
   if (dot <= 0) return null;
   const sid = token.slice(0, dot);
@@ -144,7 +137,7 @@ export function stripUserSecrets(u: {
   };
 }
 
-export function createAuthSession(user: SafeAuthUser): SessionRecord {
+export function createAuthSession(user: SafeAuthUser, rememberMe = true): SessionRecord {
   const now = Date.now();
   const sid = crypto.randomBytes(24).toString('base64url');
   const csrfToken = crypto.randomBytes(24).toString('base64url');
@@ -159,6 +152,7 @@ export function createAuthSession(user: SafeAuthUser): SessionRecord {
     createdAt: now,
     lastSeenAt: now,
     expiresAt: now + ABSOLUTE_TIMEOUT_MS,
+    rememberMe,
   };
   if (sessionStore.size >= MAX_SESSION_STORE_SIZE) {
     pruneAuthStores();
@@ -191,51 +185,33 @@ export function clearAllSessionsForTest(): void {
 
 type ExtendedCookieOptions = CookieOptions & { partitioned?: boolean };
 
-export function isHttpsRequest(req: Request): boolean {
-  if (req.secure) return true;
-  const forwarded = req.headers['x-forwarded-proto'];
-  if (typeof forwarded === 'string' && forwarded.toLowerCase().includes('https')) {
-    return true;
-  }
-  if (Array.isArray(forwarded) && forwarded.some((p) => p.toLowerCase().includes('https'))) {
-    return true;
-  }
-  const origin = req.get('origin');
-  if (origin && /^https:\/\//i.test(origin)) {
-    return true;
-  }
-  return false;
-}
-
 function buildAuthCookieOptions(
   req: Request,
   httpOnly: boolean,
-  includeMaxAge: boolean
+  expiresAt?: number
 ): ExtendedCookieOptions {
-  const isHttps = isHttpsRequest(req);
+  const secure = isProductionRequest(req) || req.secure;
+  const embedded = req.app.locals.allowIframeAuth === true && req.secure;
   const opts: ExtendedCookieOptions = {
     httpOnly,
-    sameSite: isHttps ? 'none' : 'lax',
-    secure: isHttps,
+    sameSite: embedded ? 'none' : 'lax',
+    secure,
     path: '/',
   };
-  if (isHttps) {
-    opts.partitioned = true;
-  }
-  if (includeMaxAge) {
-    opts.maxAge = ABSOLUTE_TIMEOUT_MS;
-  }
+  if (embedded) opts.partitioned = true;
+  if (expiresAt !== undefined) opts.maxAge = Math.max(0, expiresAt - Date.now());
   return opts;
 }
 
 export function setAuthCookies(req: Request, res: Response, session: SessionRecord): void {
-  res.cookie(SESSION_COOKIE_NAME, signSid(session.sid), buildAuthCookieOptions(req, true, true));
-  res.cookie(CSRF_COOKIE_NAME, session.csrfToken, buildAuthCookieOptions(req, false, true));
+  const expiresAt = session.rememberMe ? session.expiresAt : undefined;
+  res.cookie(SESSION_COOKIE_NAME, signSid(session.sid), buildAuthCookieOptions(req, true, expiresAt));
+  res.cookie(CSRF_COOKIE_NAME, session.csrfToken, buildAuthCookieOptions(req, false, expiresAt));
 }
 
 export function clearAuthCookies(req: Request, res: Response): void {
-  res.clearCookie(SESSION_COOKIE_NAME, buildAuthCookieOptions(req, true, false));
-  res.clearCookie(CSRF_COOKIE_NAME, buildAuthCookieOptions(req, false, false));
+  res.clearCookie(SESSION_COOKIE_NAME, buildAuthCookieOptions(req, true));
+  res.clearCookie(CSRF_COOKIE_NAME, buildAuthCookieOptions(req, false));
 }
 
 function getLockoutKey(req: Request, username: string): string {
@@ -254,7 +230,7 @@ export function checkLoginLockout(req: Request, username: string): {
   if (entry.lockedUntil > now) {
     return { locked: true, retryAfterSec: Math.ceil((entry.lockedUntil - now) / 1000) };
   }
-  if (entry.lockedUntil > 0 && entry.lockedUntil <= now) {
+  if (entry.expiresAt <= now) {
     loginAttemptStore.delete(key);
   }
   return { locked: false, retryAfterSec: 0 };
@@ -265,8 +241,9 @@ export function recordFailedLoginAttempt(req: Request, username: string): {
   failures: number;
 } {
   const key = getLockoutKey(req, username);
-  const current = loginAttemptStore.get(key) ?? { failures: 0, lockedUntil: 0 };
-  const failures = current.failures + 1;
+  const now = Date.now();
+  const current = loginAttemptStore.get(key);
+  const failures = (current && current.expiresAt > now ? current.failures : 0) + 1;
   const lockedNow = failures >= MAX_FAILED_ATTEMPTS;
   if (loginAttemptStore.size >= MAX_LOCKOUT_STORE_SIZE) {
     pruneAuthStores();
@@ -278,7 +255,8 @@ export function recordFailedLoginAttempt(req: Request, username: string): {
   }
   loginAttemptStore.set(key, {
     failures,
-    lockedUntil: lockedNow ? Date.now() + LOCKOUT_DURATION_MS : 0,
+    lockedUntil: lockedNow ? now + LOCKOUT_DURATION_MS : 0,
+    expiresAt: now + LOCKOUT_DURATION_MS,
   });
   return { lockedNow, failures };
 }
@@ -360,45 +338,45 @@ export async function loadLiveRolePermissions(): Promise<RolePermissionsMap> {
     return getFallbackRolePermissions();
   }
 
-  try {
-    return await withConnection(async (conn) => {
-      const res = await conn.execute<Record<string, unknown>>(`SELECT * FROM role_permissions`);
-      const map: RolePermissionsMap = structuredClone(DEFAULT_ROLE_PERMISSIONS);
-      for (const rp of res.rows || []) {
-        const role = String(rp.ROLE) as UserRole;
-        if (!(role in map)) continue;
-        let parsedSections = map[role].sections;
-        try {
-          const obj = JSON.parse(String(rp.SECTIONS_JSON || '{}')) as Partial<
-            RolePermissionConfig['sections']
-          >;
-          parsedSections = { ...map[role].sections, ...obj };
-        } catch {
-          // keep default sections
-        }
-        map[role] = {
-          sections: parsedSections,
-          canViewRevenue: Number(rp.CAN_VIEW_REVENUE) === 1,
-          canViewUnmaskedCivilId: Number(rp.CAN_VIEW_UNMASKED_CIVIL_ID) === 1,
-          canViewFinancialNotifications: Number(rp.CAN_VIEW_FINANCIAL_NOTIFS) === 1,
-          canViewStockAlerts: Number(rp.CAN_VIEW_STOCK_ALERTS) === 1,
-        };
+  return withConnection(async (conn) => {
+    const res = await conn.execute<Record<string, unknown>>(`SELECT * FROM role_permissions`);
+    const map: RolePermissionsMap = structuredClone(DEFAULT_ROLE_PERMISSIONS);
+    for (const role of Object.values(map)) {
+      for (const section of Object.keys(role.sections) as (keyof typeof role.sections)[]) {
+        role.sections[section] = false;
       }
-      return map;
-    });
-  } catch {
-    return DEFAULT_ROLE_PERMISSIONS;
-  }
+      role.canViewRevenue = false;
+      role.canViewUnmaskedCivilId = false;
+      role.canViewFinancialNotifications = false;
+      role.canViewStockAlerts = false;
+    }
+    for (const rp of res.rows || []) {
+      const role = String(rp.ROLE) as UserRole;
+      if (!Object.hasOwn(map, role)) continue;
+      const obj = safeJsonParse<Partial<RolePermissionConfig['sections']>>(rp.SECTIONS_JSON, {});
+      const parsed = navSectionsConfigSchema.safeParse({ ...map[role].sections, ...obj });
+      if (!parsed.success) continue;
+      map[role] = {
+        sections: parsed.data,
+        canViewRevenue: Number(rp.CAN_VIEW_REVENUE) === 1,
+        canViewUnmaskedCivilId: Number(rp.CAN_VIEW_UNMASKED_CIVIL_ID) === 1,
+        canViewFinancialNotifications: Number(rp.CAN_VIEW_FINANCIAL_NOTIFS) === 1,
+        canViewStockAlerts: Number(rp.CAN_VIEW_STOCK_ALERTS) === 1,
+      };
+    }
+    return map;
+  });
 }
 
 function extractBearerToken(req: Request): string | undefined {
+  if (req.app.locals.allowIframeAuth !== true) return undefined;
   const authHeader = req.get('authorization');
   if (!authHeader || typeof authHeader !== 'string') return undefined;
   const match = authHeader.match(/^Bearer\s+(.+)$/i);
   return match?.[1]?.trim() || undefined;
 }
 
-export async function resolveSessionFromRequest(req: Request): Promise<SessionRecord | null> {
+export async function resolveSessionFromRequest(req: Request, touch = true): Promise<SessionRecord | null> {
   const rawCookie = req.cookies?.[SESSION_COOKIE_NAME] as string | undefined;
   const rawBearer = !rawCookie ? extractBearerToken(req) : undefined;
   const sid = verifySignedSid(rawCookie || rawBearer);
@@ -407,8 +385,9 @@ export async function resolveSessionFromRequest(req: Request): Promise<SessionRe
   const sess = sessionStore.get(sid);
   if (!sess) return null;
 
-  const now = Date.now();
-  if (now > sess.expiresAt || now - sess.lastSeenAt > IDLE_TIMEOUT_MS) {
+  const idleLimit = isProductionRequest(req) ? PRODUCTION_IDLE_TIMEOUT_MS : IDLE_TIMEOUT_MS;
+  const hasExpired = () => Date.now() >= sess.expiresAt || Date.now() - sess.lastSeenAt >= idleLimit;
+  if (hasExpired()) {
     sessionStore.delete(sid);
     return null;
   }
@@ -419,7 +398,8 @@ export async function resolveSessionFromRequest(req: Request): Promise<SessionRe
     return null;
   }
 
-  sess.lastSeenAt = now;
+  if (sessionStore.get(sid) !== sess || hasExpired()) return null;
+  if (touch) sess.lastSeenAt = Date.now();
   sess.role = liveUser.role;
   req.authUser = liveUser;
   req.authSession = sess;
@@ -433,14 +413,12 @@ export function requireCsrf(req: Request, res: Response, next: NextFunction): vo
     return;
   }
 
-  // ZKTeco hardware webhook authenticated by device token skips browser CSRF
-  if (req.originalUrl.startsWith('/api/oracle/v1/zkteco/push') && !req.authSession) {
-    next();
-    return;
-  }
-
   const headerToken = req.get('x-csrf-token');
   const expectedToken = req.authSession?.csrfToken;
+  if (!expectedToken) {
+    res.status(401).json({ ok: false, error: 'UNAUTHENTICATED' });
+    return;
+  }
   if (typeof headerToken !== 'string' || !headerToken) {
     res.status(403).json({ ok: false, error: 'CSRF_TOKEN_MISSING' });
     return;
@@ -466,12 +444,10 @@ export function requireCsrf(req: Request, res: Response, next: NextFunction): vo
     }
   }
 
-  if (expectedToken) {
-    const sessBuf = Buffer.from(expectedToken, 'utf8');
-    if (sessBuf.length !== headerBuf.length || !crypto.timingSafeEqual(sessBuf, headerBuf)) {
-      res.status(403).json({ ok: false, error: 'CSRF_SESSION_MISMATCH' });
-      return;
-    }
+  const sessBuf = Buffer.from(expectedToken, 'utf8');
+  if (sessBuf.length !== headerBuf.length || !crypto.timingSafeEqual(sessBuf, headerBuf)) {
+    res.status(403).json({ ok: false, error: 'CSRF_SESSION_MISMATCH' });
+    return;
   }
 
   next();

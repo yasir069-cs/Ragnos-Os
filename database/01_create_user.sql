@@ -6,12 +6,13 @@
 
 ALTER SESSION SET CONTAINER = FREEPDB1;
 
--- Replace 'ChangeMe_Ragnos2026!' with your own strong password before running,
--- and set the same value in your .env file (ORACLE_PASSWORD=...).
-CREATE USER ragnos_app IDENTIFIED BY "ChangeMe_Ragnos2026!"
+SET VERIFY OFF
+ACCEPT ragnos_schema_password CHAR PROMPT 'New dedicated Oracle schema password: ' HIDE
+CREATE USER ragnos_app IDENTIFIED BY "&ragnos_schema_password"
   DEFAULT TABLESPACE USERS
   TEMPORARY TABLESPACE TEMP
-  QUOTA UNLIMITED ON USERS;
+  QUOTA 1G ON USERS;
+UNDEFINE ragnos_schema_password
 
 GRANT CREATE SESSION TO ragnos_app;
 GRANT CREATE TABLE TO ragnos_app;

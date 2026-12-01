@@ -4,7 +4,8 @@ import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { createServerApp } from './server/createApp.ts';
-import { closeOraclePool, getOracleStatus, initOraclePool } from './server/db/oracle.ts';
+import { closeOraclePool, initOraclePool, withConnection } from './server/db/oracle.ts';
+import { assertProductionConfiguration } from './server/security/runtimeConfig.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -12,19 +13,28 @@ const PORT = Number(process.env.PORT || 3000);
 const isProduction = process.env.NODE_ENV === 'production';
 
 async function startServer() {
+  if (isProduction) assertProductionConfiguration();
   const app = createServerApp({ isProduction });
 
-  // Attempt non-fatal Oracle AI Database 26ai Free pool initialization
+  // Production starts only after Oracle connections and required schema checks succeed.
   const oracleReady = await initOraclePool();
-  const oracleStatus = getOracleStatus();
   if (oracleReady) {
-    console.log(
-      `[Ragnos GymOS] Oracle 26ai Thin Mode connected -> ${oracleStatus.user}@${oracleStatus.connectionString}`
-    );
+    if (isProduction) {
+      try {
+        await withConnection(async (conn) => {
+          await conn.execute('SELECT inventory_posted, payment_method_id FROM receipts WHERE 1 = 0');
+          await conn.execute('SELECT id FROM payment_methods WHERE 1 = 0');
+          await conn.execute('SELECT role FROM role_permissions WHERE 1 = 0');
+        });
+      } catch {
+        throw new Error('Required Oracle schema migrations have not been verified.');
+      }
+    }
+    console.log('[Ragnos GymOS] Oracle connection ready.');
+  } else if (isProduction) {
+    throw new Error('Oracle is unavailable. Verify production database configuration.');
   } else {
-    console.warn(
-      `[Ragnos GymOS] Oracle DB standby (${oracleStatus.lastError || 'not configured'}) — API running in local-store fallback mode.`
-    );
+    console.warn('[Ragnos GymOS] Oracle unavailable. The development demo is active.');
   }
 
   if (!isProduction) {
@@ -61,7 +71,8 @@ async function startServer() {
   process.on('SIGTERM', shutdown);
 }
 
-startServer().catch((err) => {
-  console.error('[Ragnos GymOS] Fatal server error:', err);
-  process.exit(1);
+startServer().catch(async (err) => {
+  console.error('[Ragnos GymOS] Startup failed:', err instanceof Error ? err.message : 'Unknown error');
+  await closeOraclePool().catch(() => undefined);
+  process.exitCode = 1;
 });

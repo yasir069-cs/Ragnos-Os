@@ -1,3 +1,4 @@
+import { asyncHandler } from '../security/asyncHandler.ts';
 import type { Router } from 'express';
 import { getKuwaitDateTime, getKuwaitTodayIso, roundKwd, shiftIsoDate } from '../../src/lib/gymCalculations.ts';
 import {
@@ -27,6 +28,7 @@ import {
   lockerPlanSchema,
   paymentMethodConfigSchema,
 } from '../security/schemas.ts';
+import { readPaymentMethods, writePaymentMethod } from '../services/paymentMethods.ts';
 import { queryStaffActivityLogs, recordStaffActivity } from '../services/activityLogService.ts';
 import { executeMemberGateAccessSync } from '../services/zkbioSyncService.ts';
 
@@ -63,8 +65,8 @@ const complimentaryIdempotencyCache = new Map<
   }
 >();
 
-export function getServerPaymentMethods(): PaymentMethodConfig[] {
-  return fallbackPaymentMethods;
+async function getServerPaymentMethods(): Promise<PaymentMethodConfig[]> {
+  return isOracleConnected() ? withConnection((conn) => readPaymentMethods(conn)) : fallbackPaymentMethods;
 }
 
 export function resetModules4to10FallbackForTest(): void {
@@ -82,7 +84,7 @@ export function registerModules4to10Routes(router: Router): void {
    * MODULE 5 — LOCKER PLANS & ATOMIC LOCKER ASSIGNMENT
    * ============================================================================ */
 
-  router.get('/locker-plans', requireAuth, requireSection('lockers'), async (_req, res) => {
+  router.get('/locker-plans', requireAuth, requireSection('lockers'), asyncHandler(async (_req, res) => {
     if (isOracleConnected()) {
       try {
         const rows = await withConnection(async (conn) => {
@@ -108,7 +110,7 @@ export function registerModules4to10Routes(router: Router): void {
       }
     }
     res.json({ ok: true, data: fallbackLockerPlans });
-  });
+  }));
 
   router.post(
     '/locker-plans',
@@ -116,7 +118,7 @@ export function registerModules4to10Routes(router: Router): void {
     requireCsrf,
     requireSection('lockers'),
     requireRoles('master_key', 'admin', 'manager'),
-    async (req, res) => {
+    asyncHandler(async (req, res) => {
       const parsed = lockerPlanSchema.safeParse(req.body);
       if (!parsed.success) {
         res.status(400).json({ ok: false, error: 'VALIDATION_ERROR', issues: parsed.error.issues });
@@ -174,7 +176,7 @@ export function registerModules4to10Routes(router: Router): void {
       });
 
       res.status(201).json({ ok: true, data: p });
-    }
+    })
   );
 
   router.delete(
@@ -183,7 +185,7 @@ export function registerModules4to10Routes(router: Router): void {
     requireCsrf,
     requireSection('lockers'),
     requireRoles('master_key', 'admin', 'manager'),
-    async (req, res) => {
+    asyncHandler(async (req, res) => {
       if (!isValidIdParam(req.params.id)) {
         res.status(400).json({ ok: false, error: 'INVALID_ID' });
         return;
@@ -205,7 +207,7 @@ export function registerModules4to10Routes(router: Router): void {
         }
       }
       res.json({ ok: true });
-    }
+    })
   );
 
   router.post(
@@ -213,7 +215,7 @@ export function registerModules4to10Routes(router: Router): void {
     requireAuth,
     requireCsrf,
     requireSection('lockers'),
-    async (req, res) => {
+    asyncHandler(async (req, res) => {
       const lockerId = req.params.id;
       if (!isValidIdParam(lockerId)) {
         res.status(400).json({ ok: false, error: 'INVALID_ID' });
@@ -233,14 +235,14 @@ export function registerModules4to10Routes(router: Router): void {
         return;
       }
 
-      const pmConfig =
-        (d.paymentMethodConfigId
-          ? fallbackPaymentMethods.find((m) => m.id === d.paymentMethodConfigId)
-          : fallbackPaymentMethods.find(
-              (m) => m.channelBucket === d.paymentMethod && m.enabled && !m.archived
-            )) || null;
+      const methods = await getServerPaymentMethods();
+      const pmConfig = d.paymentMethodConfigId
+        ? methods.find((m) => m.id === d.paymentMethodConfigId)
+        : methods.find((m) => m.channelBucket === d.paymentMethod &&
+            canUserUsePaymentMethod(m, { id: actor.id, role: actor.role }));
 
-      if (pmConfig && !canUserUsePaymentMethod(pmConfig, { id: actor.id, role: actor.role })) {
+      if (!pmConfig || (d.paymentMethod && pmConfig.channelBucket !== d.paymentMethod) ||
+          !canUserUsePaymentMethod(pmConfig, { id: actor.id, role: actor.role })) {
         await recordStaffActivity({
           staffUserId: actor.id,
           staffUsername: actor.username,
@@ -252,7 +254,7 @@ export function registerModules4to10Routes(router: Router): void {
           targetType: 'locker',
           targetId: lockerId,
           result: 'denied',
-          summary: `Blocked locker assignment using unauthorized payment method "${pmConfig.nameEn}"`,
+          summary: 'Blocked locker assignment using an unauthorized payment method',
         });
         res.status(403).json({
           ok: false,
@@ -310,8 +312,7 @@ export function registerModules4to10Routes(router: Router): void {
         const receiptId = `rec-loc-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
         const assignmentId = `lasgn-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
 
-        const methodChannel =
-          pmConfig?.channelBucket ?? (d.paymentMethod === 'split' ? 'knet' : d.paymentMethod);
+        const methodChannel = pmConfig.channelBucket;
 
         const receipt: Receipt = {
           id: receiptId,
@@ -446,31 +447,29 @@ export function registerModules4to10Routes(router: Router): void {
       } finally {
         inFlightLockerLocks.delete(lockerId);
       }
-    }
+    })
   );
 
   /* ============================================================================
    * MODULE 7 — PAYMENT METHODS (ADMIN & OWNER ONLY) + COMPLIMENTARY DAYS (ADMIN ONLY)
    * ============================================================================ */
 
-  router.get('/payment-methods', requireAuth, async (req, res) => {
+  router.get('/payment-methods', requireAuth, asyncHandler(async (req, res) => {
     const actor = req.authUser!;
-    const permitted = fallbackPaymentMethods.filter((m) =>
-      canUserUsePaymentMethod(m, { id: actor.id, role: actor.role })
-    );
-    res.json({
-      ok: true,
-      data: fallbackPaymentMethods,
-      permittedForCurrentUser: permitted,
-    });
-  });
+    const methods = await getServerPaymentMethods();
+    const permitted = methods.filter((method) => canUserUsePaymentMethod(method, actor));
+    const data = actor.role === 'master_key' || actor.role === 'admin'
+      ? methods
+      : permitted.map((method) => ({ ...method, allowedRoles: [actor.role], allowedUserIds: [] }));
+    res.json({ ok: true, data });
+  }));
 
   router.post(
     '/payment-methods',
     requireAuth,
     requireCsrf,
     requireRoles('master_key', 'admin'),
-    async (req, res) => {
+    asyncHandler(async (req, res) => {
       const parsed = paymentMethodConfigSchema.safeParse(req.body);
       if (!parsed.success) {
         res.status(400).json({ ok: false, error: 'VALIDATION_ERROR', issues: parsed.error.issues });
@@ -480,54 +479,22 @@ export function registerModules4to10Routes(router: Router): void {
       const actor = req.authUser!;
       const nowIso = getKuwaitDateTime().isoTimestamp;
 
-      const idx = fallbackPaymentMethods.findIndex((x) => x.id === pm.id);
+      const methods = await getServerPaymentMethods();
+      const previous = methods.find((method) => method.id === pm.id);
       const record: PaymentMethodConfig = {
         ...pm,
-        createdAt: idx >= 0 ? fallbackPaymentMethods[idx].createdAt : nowIso,
+        isBuiltIn: previous?.isBuiltIn ?? false,
+        createdAt: previous?.createdAt ?? nowIso,
         updatedAt: nowIso,
       };
-      if (idx >= 0) {
-        fallbackPaymentMethods[idx] = record;
-      } else {
-        fallbackPaymentMethods.push(record);
-      }
 
       if (isOracleConnected()) {
-        try {
-          await withConnection(async (conn) => {
-            await conn.execute(
-              `MERGE INTO payment_methods_config dst
-               USING (SELECT :id AS id FROM DUAL) src ON (dst.id = src.id)
-               WHEN MATCHED THEN UPDATE SET
-                 code = :code, channel_bucket = :channelBucket, name_en = :nameEn, name_ar = :nameAr,
-                 enabled = :enabled, archived = :archived,
-                 allowed_roles_json = :allowedRolesJson, allowed_user_ids_json = :allowedUserIdsJson,
-                 updated_at = SYSTIMESTAMP
-               WHEN NOT MATCHED THEN INSERT (
-                 id, code, channel_bucket, name_en, name_ar, enabled, archived, is_built_in,
-                 allowed_roles_json, allowed_user_ids_json
-               ) VALUES (
-                 :id, :code, :channelBucket, :nameEn, :nameAr, :enabled, :archived, :isBuiltIn,
-                 :allowedRolesJson, :allowedUserIdsJson
-               )`,
-              {
-                id: record.id,
-                code: record.code,
-                channelBucket: record.channelBucket,
-                nameEn: record.nameEn,
-                nameAr: record.nameAr,
-                enabled: record.enabled ? 1 : 0,
-                archived: record.archived ? 1 : 0,
-                isBuiltIn: record.isBuiltIn ? 1 : 0,
-                allowedRolesJson: JSON.stringify(record.allowedRoles),
-                allowedUserIdsJson: JSON.stringify(record.allowedUserIds),
-              },
-              { autoCommit: true }
-            );
-          });
-        } catch {
-          // fallback already updated
-        }
+        await withConnection(async (conn) => {
+          await writePaymentMethod(conn, record);
+          await conn.commit();
+        });
+      } else {
+        fallbackPaymentMethods = [...methods.filter((method) => method.id !== pm.id), record];
       }
 
       await recordStaffActivity({
@@ -537,15 +504,15 @@ export function registerModules4to10Routes(router: Router): void {
         staffNameAr: actor.fullNameAr,
         staffRole: actor.role,
         module: 'settings',
-        action: idx >= 0 ? 'PAYMENT_METHOD_UPDATED' : 'PAYMENT_METHOD_CREATED',
+        action: previous !== undefined ? 'PAYMENT_METHOD_UPDATED' : 'PAYMENT_METHOD_CREATED',
         targetType: 'payment_method',
         targetId: record.id,
         targetLabel: record.nameEn,
-        summary: `${idx >= 0 ? 'Updated' : 'Created'} payment method "${record.nameEn}" (${record.enabled ? 'enabled' : 'disabled'}, roles: ${record.allowedRoles.join(', ') || 'specific users'})`,
+        summary: `${previous !== undefined ? 'Updated' : 'Created'} payment method "${record.nameEn}" (${record.enabled ? 'enabled' : 'disabled'}, roles: ${record.allowedRoles.join(', ') || 'specific users'})`,
       });
 
-      res.status(idx >= 0 ? 200 : 201).json({ ok: true, data: record });
-    }
+      res.status(previous !== undefined ? 200 : 201).json({ ok: true, data: record });
+    })
   );
 
   router.delete(
@@ -553,30 +520,33 @@ export function registerModules4to10Routes(router: Router): void {
     requireAuth,
     requireCsrf,
     requireRoles('master_key', 'admin'),
-    async (req, res) => {
+    asyncHandler(async (req, res) => {
       if (!isValidIdParam(req.params.id)) {
         res.status(400).json({ ok: false, error: 'INVALID_ID' });
         return;
       }
       const actor = req.authUser!;
-      const idx = fallbackPaymentMethods.findIndex((m) => m.id === req.params.id);
-      if (idx < 0) {
+      const methods = await getServerPaymentMethods();
+      const existing = methods.find((method) => method.id === req.params.id);
+      if (!existing) {
         res.status(404).json({ ok: false, error: 'PAYMENT_METHOD_NOT_FOUND' });
         return;
       }
-      const existing = fallbackPaymentMethods[idx];
-      const isReferenced =
-        existing.isBuiltIn || referencedPaymentMethodCodes.has(existing.code);
+      const isReferenced = isOracleConnected() || existing.isBuiltIn || referencedPaymentMethodCodes.has(existing.code);
+      const archived = isReferenced ? {
+        ...existing, enabled: false, archived: true, updatedAt: getKuwaitDateTime().isoTimestamp,
+      } : null;
 
-      if (isReferenced) {
-        fallbackPaymentMethods[idx] = {
-          ...existing,
-          enabled: false,
-          archived: true,
-          updatedAt: getKuwaitDateTime().isoTimestamp,
-        };
+      if (isOracleConnected() && archived) {
+        await withConnection(async (conn) => {
+          await writePaymentMethod(conn, archived);
+          await conn.commit();
+        });
       } else {
-        fallbackPaymentMethods.splice(idx, 1);
+        fallbackPaymentMethods = [
+          ...methods.filter((method) => method.id !== existing.id),
+          ...(archived ? [archived] : []),
+        ];
       }
 
       await recordStaffActivity({
@@ -598,16 +568,16 @@ export function registerModules4to10Routes(router: Router): void {
       res.json({
         ok: true,
         archived: isReferenced,
-        data: isReferenced ? fallbackPaymentMethods[idx] : null,
+        data: archived,
       });
-    }
+    })
   );
 
   /**
    * Module 7 — Strictly ADMIN-ONLY Complimentary Days (Grant Extra Days).
    * Owner (master_key), Manager, Reception, and Trainer MUST NOT have access.
    */
-  router.post('/members/:id/complimentary-days', requireAuth, requireCsrf, async (req, res) => {
+  router.post('/members/:id/complimentary-days', requireAuth, requireCsrf, asyncHandler(async (req, res) => {
     const memberId = req.params.id;
     if (!isValidIdParam(memberId)) {
       res.status(400).json({ ok: false, error: 'INVALID_ID' });
@@ -737,7 +707,7 @@ export function registerModules4to10Routes(router: Router): void {
     });
 
     res.status(201).json({ ok: true, idempotentReplay: false, data: record });
-  });
+  }));
 
   /* ============================================================================
    * MODULE 9 — STAFF ACTIVITY LOGS (ADMIN & OWNER ONLY, IMMUTABLE)
@@ -747,7 +717,7 @@ export function registerModules4to10Routes(router: Router): void {
     '/activity-logs',
     requireAuth,
     requireRoles('master_key', 'admin'),
-    async (req, res) => {
+    asyncHandler(async (req, res) => {
       const logs = await queryStaffActivityLogs({
         fromDate: typeof req.query.fromDate === 'string' ? req.query.fromDate : undefined,
         toDate: typeof req.query.toDate === 'string' ? req.query.toDate : undefined,
@@ -758,10 +728,10 @@ export function registerModules4to10Routes(router: Router): void {
         result: typeof req.query.result === 'string' ? req.query.result : undefined,
       });
       res.json({ ok: true, data: logs });
-    }
+    })
   );
 
-  router.post('/activity-logs/event', requireAuth, requireCsrf, async (req, res) => {
+  router.post('/activity-logs/event', requireAuth, requireCsrf, asyncHandler(async (req, res) => {
     const parsed = activityLogCreateSchema.safeParse(req.body);
     if (!parsed.success) {
       res.status(400).json({ ok: false, error: 'VALIDATION_ERROR', issues: parsed.error.issues });
@@ -780,12 +750,12 @@ export function registerModules4to10Routes(router: Router): void {
       targetId: parsed.data.targetId,
       targetLabel: parsed.data.targetLabel,
       result: parsed.data.result,
-      summary: parsed.data.details,
+      summary: `Client observation: ${parsed.data.details}`,
       beforeSummary: parsed.data.beforeSummary,
       afterSummary: parsed.data.afterSummary,
     });
     res.status(201).json({ ok: true, data: saved });
-  });
+  }));
 
   const rejectImmutableAudit = (
     _req: unknown,
@@ -810,7 +780,7 @@ export function registerModules4to10Routes(router: Router): void {
     requireAuth,
     requireCsrf,
     requireSection('members'),
-    async (req, res) => {
+    asyncHandler(async (req, res) => {
       const memberId = req.params.id;
       if (!isValidIdParam(memberId)) {
         res.status(400).json({ ok: false, error: 'INVALID_ID' });
@@ -925,6 +895,6 @@ export function registerModules4to10Routes(router: Router): void {
         ok: syncResult.ok,
         data: syncResult,
       });
-    }
+    })
   );
 }

@@ -1,4 +1,6 @@
+import { asyncHandler } from '../security/asyncHandler.ts';
 import { Router } from 'express';
+import { initialSystemUsers } from '../../src/data/mockData.ts';
 import type { UserRole } from '../../src/types/ragnos.ts';
 import { isOracleConnected, withConnection } from '../db/oracle.ts';
 import {
@@ -32,7 +34,9 @@ import {
   hashPasswordServer,
   validatePasswordStrength,
   verifyPasswordServer,
+  verifyUnknownPassword,
 } from '../security/password.ts';
+import { isProductionRequest } from '../security/runtimeConfig.ts';
 import { requireAuth, requireRoles } from '../security/rbac.ts';
 import {
   adminSetPasswordSchema,
@@ -49,23 +53,24 @@ function getTodayKuwaitTimestamp(): string {
   return `${shifted.toISOString().slice(0, 10)} ${shifted.toISOString().slice(11, 16)}`;
 }
 
+const demoPasswordHashes = new Set(initialSystemUsers.map((user) => user.passwordHash));
+
 export function createAuthRouter(): Router {
   const router = Router();
 
-  router.post('/login', async (req, res) => {
+  router.post('/login', asyncHandler(async (req, res) => {
     const parsed = loginSchema.safeParse(req.body);
     if (!parsed.success) {
       res.status(400).json({ ok: false, error: 'INVALID_CREDENTIALS' });
       return;
     }
 
-    const { username, password } = parsed.data;
+    const { username, password, rememberMe } = parsed.data;
     const lockout = checkLoginLockout(req, username);
     if (lockout.locked) {
       await recordAuditEvent({
         action: 'LOGIN_LOCKED',
         targetType: 'user',
-        targetId: username.toLowerCase(),
         ipAddress: req.ip,
         outcome: 'DENIED',
         details: `Retry after ${lockout.retryAfterSec}s`,
@@ -80,12 +85,13 @@ export function createAuthRouter(): Router {
 
     try {
       const userRecord = await lookupUserByUsername(username);
-      if (!userRecord || !userRecord.active) {
+      const demoCredential = isProductionRequest(req) && demoPasswordHashes.has(userRecord?.passwordHash);
+      if (!userRecord || !userRecord.active || demoCredential) {
+        await verifyUnknownPassword(password);
         const failInfo = recordFailedLoginAttempt(req, username);
         await recordAuditEvent({
           action: failInfo.lockedNow ? 'LOGIN_LOCKED' : 'LOGIN_FAILED',
           targetType: 'user',
-          targetId: username.toLowerCase(),
           ipAddress: req.ip,
           outcome: 'FAILURE',
         });
@@ -119,25 +125,32 @@ export function createAuthRouter(): Router {
 
       const nowStamp = getTodayKuwaitTimestamp();
       if (isOracleConnected()) {
-        try {
-          await withConnection(async (conn) => {
-            await conn.execute(
-              `UPDATE system_users SET last_login = :ll WHERE id = :id`,
-              { ll: nowStamp, id: userRecord.id },
-              { autoCommit: true }
-            );
-          });
-        } catch {
-          // Non-fatal lastLogin update
+        const passwordRecord = userRecord.passwordHash?.startsWith('$argon2id$')
+          ? userRecord
+          : await hashPasswordServer(password);
+        const updated = await withConnection((conn) => conn.execute(
+          `UPDATE system_users SET last_login = :lastLogin,
+              password_hash = :hash, password_salt = :salt, iterations = :iterations
+            WHERE id = :id AND is_active = 1 AND password_hash = :previousHash`,
+          {
+            lastLogin: nowStamp, id: userRecord.id, previousHash: userRecord.passwordHash ?? null,
+            hash: passwordRecord.passwordHash ?? null, salt: passwordRecord.passwordSalt ?? null,
+            iterations: passwordRecord.iterations ?? 0,
+          },
+          { autoCommit: true }
+        ));
+        if (updated.rowsAffected !== 1) {
+          res.status(401).json({ ok: false, error: 'INVALID_CREDENTIALS' });
+          return;
         }
       } else {
         userRecord.lastLogin = nowStamp;
       }
 
       const safeUser = stripUserSecrets({ ...userRecord, lastLogin: nowStamp });
-      const session = createAuthSession(safeUser);
-      setAuthCookies(req, res, session);
       const permissions = await loadLiveRolePermissions();
+      const session = createAuthSession(safeUser, rememberMe);
+      setAuthCookies(req, res, session);
 
       await recordAuditEvent({
         actorUserId: safeUser.id,
@@ -153,18 +166,22 @@ export function createAuthRouter(): Router {
         ok: true,
         user: safeUser,
         permissions,
-        sessionToken: signSessionToken(session.sid),
-        csrfToken: session.csrfToken,
+        ...(req.app.locals.allowIframeAuth ? {
+          sessionToken: signSessionToken(session.sid), csrfToken: session.csrfToken,
+        } : {}),
         oracleMode: isOracleConnected() ? 'oracle-live' : 'local-store-fallback',
       });
     } catch {
       res.status(500).json({ ok: false, error: 'AUTH_SERVICE_ERROR' });
     }
-  });
+  }));
 
-  router.post('/logout', async (req, res) => {
+  router.post('/logout', asyncHandler(async (req, res) => {
     const sess = await resolveSessionFromRequest(req);
     if (sess) {
+      let permitted = false;
+      requireCsrf(req, res, () => { permitted = true; });
+      if (!permitted) return;
       revokeSessionBySid(sess.sid);
       await recordAuditEvent({
         actorUserId: sess.userId,
@@ -177,10 +194,10 @@ export function createAuthRouter(): Router {
     }
     clearAuthCookies(req, res);
     res.json({ ok: true });
-  });
+  }));
 
-  router.get('/me', async (req, res) => {
-    const sess = await resolveSessionFromRequest(req);
+  router.get('/me', asyncHandler(async (req, res) => {
+    const sess = await resolveSessionFromRequest(req, false);
     if (!sess || !req.authUser) {
       res.status(401).json({ ok: false, authenticated: false, error: 'UNAUTHENTICATED' });
       return;
@@ -195,9 +212,9 @@ export function createAuthRouter(): Router {
       permissions,
       oracleMode: isOracleConnected() ? 'oracle-live' : 'local-store-fallback',
     });
-  });
+  }));
 
-  router.post('/change-password', requireAuth, requireCsrf, async (req, res) => {
+  router.post('/change-password', requireAuth, requireCsrf, asyncHandler(async (req, res) => {
     const parsed = changePasswordSchema.safeParse(req.body);
     if (!parsed.success) {
       res.status(400).json({ ok: false, error: 'VALIDATION_ERROR', issues: parsed.error.issues });
@@ -225,26 +242,31 @@ export function createAuthRouter(): Router {
 
     if (isOracleConnected()) {
       const hashed = await hashPasswordServer(parsed.data.newPassword);
-      await withConnection(async (conn) => {
-        await conn.execute(
+      const updated = await withConnection(async (conn) => {
+        return conn.execute(
           `UPDATE system_users
               SET password_hash = :ph, password_salt = :ps, iterations = :it
-            WHERE id = :id`,
+            WHERE id = :id AND is_active = 1 AND password_hash = :previousHash`,
           {
             ph: hashed.passwordHash,
             ps: hashed.passwordSalt,
             it: hashed.iterations,
             id: actor.id,
+            previousHash: currentRecord.passwordHash ?? null,
           },
           { autoCommit: true }
         );
       });
+      if (updated.rowsAffected !== 1) {
+        res.status(409).json({ ok: false, error: 'ACCOUNT_CHANGED' });
+        return;
+      }
     } else {
       await updateFallbackUserPassword(actor.id, parsed.data.newPassword);
     }
 
     revokeUserSessions(actor.id);
-    const freshSession = createAuthSession(actor);
+    const freshSession = createAuthSession(actor, req.authSession?.rememberMe);
     setAuthCookies(req, res, freshSession);
 
     await recordAuditEvent({
@@ -259,13 +281,14 @@ export function createAuthRouter(): Router {
 
     res.json({
       ok: true,
-      sessionToken: signSessionToken(freshSession.sid),
-      csrfToken: freshSession.csrfToken,
+      ...(req.app.locals.allowIframeAuth ? {
+        sessionToken: signSessionToken(freshSession.sid), csrfToken: freshSession.csrfToken,
+      } : {}),
     });
-  });
+  }));
 
   // Safe user list (never returns passwordHash/passwordSalt/iterations)
-  router.get('/users', requireAuth, requireRoles('master_key', 'admin'), async (_req, res) => {
+  router.get('/users', requireAuth, requireRoles('master_key', 'admin'), asyncHandler(async (_req, res) => {
     if (!isOracleConnected()) {
       res.json({ ok: true, data: listFallbackUsers().map(stripUserSecrets) });
       return;
@@ -291,14 +314,14 @@ export function createAuthRouter(): Router {
       );
     });
     res.json({ ok: true, data: rows });
-  });
+  }));
 
   router.post(
     '/users',
     requireAuth,
     requireCsrf,
     requireRoles('master_key', 'admin'),
-    async (req, res) => {
+    asyncHandler(async (req, res) => {
       const parsed = createUserSchema.safeParse(req.body);
       if (!parsed.success) {
         res.status(400).json({ ok: false, error: 'VALIDATION_ERROR', issues: parsed.error.issues });
@@ -472,7 +495,7 @@ export function createAuthRouter(): Router {
       });
 
       res.status(201).json({ ok: true, data: safeUser });
-    }
+    })
   );
 
   router.post(
@@ -480,7 +503,7 @@ export function createAuthRouter(): Router {
     requireAuth,
     requireCsrf,
     requireRoles('master_key', 'admin'),
-    async (req, res) => {
+    asyncHandler(async (req, res) => {
       if (!isValidIdParam(req.params.id)) {
         res.status(400).json({ ok: false, error: 'INVALID_ID' });
         return;
@@ -570,7 +593,7 @@ export function createAuthRouter(): Router {
         outcome: 'SUCCESS',
       });
       res.json({ ok: true });
-    }
+    })
   );
 
   router.put(
@@ -578,7 +601,7 @@ export function createAuthRouter(): Router {
     requireAuth,
     requireCsrf,
     requireRoles('master_key', 'admin'),
-    async (req, res) => {
+    asyncHandler(async (req, res) => {
       if (!isValidIdParam(req.params.id)) {
         res.status(400).json({ ok: false, error: 'INVALID_ID' });
         return;
@@ -664,7 +687,7 @@ export function createAuthRouter(): Router {
         details: `role=${parsed.data.role}`,
       });
       res.json({ ok: true });
-    }
+    })
   );
 
   router.put(
@@ -672,7 +695,7 @@ export function createAuthRouter(): Router {
     requireAuth,
     requireCsrf,
     requireRoles('master_key', 'admin'),
-    async (req, res) => {
+    asyncHandler(async (req, res) => {
       if (!isValidIdParam(req.params.id)) {
         res.status(400).json({ ok: false, error: 'INVALID_ID' });
         return;
@@ -757,7 +780,7 @@ export function createAuthRouter(): Router {
         details: `active=${parsed.data.active}`,
       });
       res.json({ ok: true });
-    }
+    })
   );
 
   router.delete(
@@ -765,7 +788,7 @@ export function createAuthRouter(): Router {
     requireAuth,
     requireCsrf,
     requireRoles('master_key', 'admin'),
-    async (req, res) => {
+    asyncHandler(async (req, res) => {
       if (!isValidIdParam(req.params.id)) {
         res.status(400).json({ ok: false, error: 'INVALID_ID' });
         return;
@@ -841,7 +864,7 @@ export function createAuthRouter(): Router {
         outcome: 'SUCCESS',
       });
       res.json({ ok: true });
-    }
+    })
   );
 
   return router;

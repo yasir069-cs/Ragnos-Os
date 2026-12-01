@@ -1,3 +1,4 @@
+-- Development fixtures only. For production, load site configuration and provision an owner separately.
 -- ============================================================================
 -- Ragnos GymOS — Step 3: Initial Seed Data for Oracle AI Database 26ai Free
 -- Run as: ragnos_app@localhost:1521/FREEPDB1 (after 02_oracle_schema.sql)
