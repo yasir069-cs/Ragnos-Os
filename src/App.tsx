@@ -25,7 +25,7 @@ import { TrainersModule } from './components/trainers/TrainersModule';
 import { DailyVisitorsModule } from './components/visitors/DailyVisitorsModule';
 import { getTranslations } from './i18n/translations';
 import { buildDocumentTitle } from './lib/branding';
-import { subscribeGateStream } from './lib/services/ragnosService';
+import { standaloneDemoBuild, subscribeGateStream } from './lib/services/ragnosService';
 import { canRoleAccessSection, useRagnosStore } from './stores/useRagnosStore';
 
 export default function App() {
@@ -146,7 +146,12 @@ export default function App() {
       {!auth.authenticated ? (
         <LoginScreen />
       ) : (
-        <AppShell>{renderModule()}</AppShell>
+        <AppShell>
+          {standaloneDemoBuild && (
+            <p className="no-print mb-4 text-sm font-medium text-desk-secondary">{t.demoMode}</p>
+          )}
+          {renderModule()}
+        </AppShell>
       )}
     </>
   );

@@ -17,6 +17,7 @@ import {
   resolveGymDisplayName,
 } from '../../lib/branding';
 import { useRagnosStore } from '../../stores/useRagnosStore';
+import { standaloneDemoBuild } from '../../lib/services/ragnosService';
 import { BrandLogo } from '../shared/BrandLogo';
 
 export function LoginScreen() {
@@ -151,7 +152,9 @@ export function LoginScreen() {
                 </div>
               ))}
             </dl>
-            <p className="mt-4 text-xs leading-relaxed text-desk-muted">{t.login.demoHint}</p>
+            <p className="mt-4 text-xs leading-relaxed text-desk-muted">
+              {standaloneDemoBuild ? t.demoMode : t.login.demoHint}
+            </p>
           </section>
 
           <section
