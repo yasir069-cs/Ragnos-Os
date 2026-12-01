@@ -331,17 +331,17 @@ export function PersonalTrainingModule() {
   };
 
   return (
-    <div className="space-y-5">
-      <div className="flex flex-wrap items-center justify-between gap-3">
+    <div className="space-y-6">
+      <div className="desk-module-header">
         <div>
-          <h1 className="text-xl font-bold tracking-tight">{t.personalTraining.title}</h1>
-          <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 tabular-nums flex flex-wrap items-center gap-2">
+          <h1 className="desk-heading">{t.personalTraining.title}</h1>
+          <p className="desk-caption tabular-nums flex flex-wrap items-center gap-2">
             <span>
               {personalTraining.filter((p) => p.status === 'active').length} {t.common.active} ·{' '}
               {ptLogs.length} {t.personalTraining.completed}
             </span>
             <span>·</span>
-            <span className="inline-flex items-center gap-1 text-[#0077B6] dark:text-[#00D9F5] font-medium">
+            <span className="inline-flex items-center gap-1 text-desk-accent font-medium">
               <Clock className="h-3.5 w-3.5" />
               {language === 'ar' ? 'مدة الحصة: ٤٥ دقيقة' : 'Session Duration: 45 Minutes'}
             </span>
@@ -351,7 +351,7 @@ export function PersonalTrainingModule() {
         <button
           type="button"
           onClick={() => openAssignFromRate(adultRates[2], false)}
-          className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#00AEEF] hover:bg-[#00D9F5] text-[#090D14] text-xs font-semibold transition-colors whitespace-nowrap"
+          className="desk-primary text-sm whitespace-nowrap"
         >
           <Plus className="h-4 w-4" />
           <span>{t.personalTraining.assignPt}</span>
@@ -361,28 +361,28 @@ export function PersonalTrainingModule() {
       {/* Official Rate Cards Grid (Matching Gym PT, Below 16Y & Swimming Private Posters) */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
         {/* Gym PT Adult */}
-        <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-desk-panel p-4">
-          <div className="flex items-center justify-between gap-2 pb-3 border-b border-slate-200 dark:border-slate-800">
+        <div className="desk-panel p-4">
+          <div className="flex items-center justify-between gap-2 pb-3 border-b border-desk-line">
             <div>
               <h2 className="text-sm font-bold">
                 {language === 'ar' ? 'التدريب الشخصي للبالغين' : 'Gym Personal Training'}
               </h2>
-              <div className="text-[11px] text-slate-500 dark:text-slate-400">
+              <div className="text-[11px] text-desk-muted">
                 {language === 'ar' ? 'عضو مقابل غير مشترك · ٤٥ دقيقة' : 'Member vs Non-Member · 45 Min'}
               </div>
             </div>
             <Dumbbell className="h-4 w-4 text-[#00AEEF]" />
           </div>
 
-          <table className="w-full mt-2 text-xs">
+          <table className="desk-table mt-2">
             <thead>
-              <tr className="text-[11px] text-slate-500 border-b border-slate-200 dark:border-slate-800">
-                <th className="py-2 text-start">{t.personalTraining.sessions}</th>
-                <th className="py-2 text-center">{language === 'ar' ? 'مشترك' : 'Member'}</th>
-                <th className="py-2 text-end">{language === 'ar' ? 'غير مشترك' : 'Non-Member'}</th>
+              <tr className="desk-table-head">
+                <th scope="col" className="py-2 text-start">{t.personalTraining.sessions}</th>
+                <th scope="col" className="py-2 text-center">{language === 'ar' ? 'مشترك' : 'Member'}</th>
+                <th scope="col" className="py-2 text-end">{language === 'ar' ? 'غير مشترك' : 'Non-Member'}</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-200 dark:divide-slate-800/80">
+            <tbody className="divide-y divide-desk-line">
               {adultRates.map((r) => (
                 <tr key={r.id}>
                   <td className="py-2 font-mono font-semibold">{r.sessions}</td>
@@ -390,7 +390,7 @@ export function PersonalTrainingModule() {
                     <button
                       type="button"
                       onClick={() => openAssignFromRate(r, false)}
-                      className="px-2 py-1 rounded-lg bg-[#00AEEF]/10 hover:bg-[#00AEEF]/20 text-[#0077B6] dark:text-[#00D9F5] font-mono font-bold tabular-nums"
+                      className="px-2 py-1 rounded-lg bg-[#00AEEF]/10 hover:bg-[#00AEEF]/20 text-desk-accent font-mono font-bold tabular-nums"
                     >
                       {r.memberPriceKwd} KD
                     </button>
@@ -411,27 +411,27 @@ export function PersonalTrainingModule() {
         </div>
 
         {/* Gym PT Below 16Y */}
-        <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-desk-panel p-4">
-          <div className="flex items-center justify-between gap-2 pb-3 border-b border-slate-200 dark:border-slate-800">
+        <div className="desk-panel p-4">
+          <div className="flex items-center justify-between gap-2 pb-3 border-b border-desk-line">
             <div>
               <h2 className="text-sm font-bold">
                 {language === 'ar' ? 'التدريب الشخصي (تحت ١٦ سنة)' : 'Gym PT (Below 16Y)'}
               </h2>
-              <div className="text-[11px] text-slate-500 dark:text-slate-400">
+              <div className="text-[11px] text-desk-muted">
                 {language === 'ar' ? 'فئة الناشئين · ٤٥ دقيقة' : 'Youth Conditioning · 45 Min'}
               </div>
             </div>
             <UserCheck className="h-4 w-4 text-[#FF6B2C]" />
           </div>
 
-          <table className="w-full mt-2 text-xs">
+          <table className="desk-table mt-2">
             <thead>
-              <tr className="text-[11px] text-slate-500 border-b border-slate-200 dark:border-slate-800">
-                <th className="py-2 text-start">{t.personalTraining.sessions}</th>
-                <th className="py-2 text-end">{t.plans.priceKwd}</th>
+              <tr className="desk-table-head">
+                <th scope="col" className="py-2 text-start">{t.personalTraining.sessions}</th>
+                <th scope="col" className="py-2 text-end">{t.plans.priceKwd}</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-200 dark:divide-slate-800/80">
+            <tbody className="divide-y divide-desk-line">
               {youthRates.map((r) => (
                 <tr key={r.id}>
                   <td className="py-2.5 font-mono font-semibold">{r.sessions}</td>
@@ -451,27 +451,27 @@ export function PersonalTrainingModule() {
         </div>
 
         {/* Swimming Pool Private Training */}
-        <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-desk-panel p-4">
-          <div className="flex items-center justify-between gap-2 pb-3 border-b border-slate-200 dark:border-slate-800">
+        <div className="desk-panel p-4">
+          <div className="flex items-center justify-between gap-2 pb-3 border-b border-desk-line">
             <div>
               <h2 className="text-sm font-bold">
                 {language === 'ar' ? 'السباحة الخاصة (فردي)' : 'Swimming Private Training'}
               </h2>
-              <div className="text-[11px] text-slate-500 dark:text-slate-400">
+              <div className="text-[11px] text-desk-muted">
                 {language === 'ar' ? 'الحصص الفائتة غير قابلة للاسترجاع' : 'Single · Missed classes non-refundable'}
               </div>
             </div>
             <Waves className="h-4 w-4 text-[#00AEEF]" />
           </div>
 
-          <table className="w-full mt-2 text-xs">
+          <table className="desk-table mt-2">
             <thead>
-              <tr className="text-[11px] text-slate-500 border-b border-slate-200 dark:border-slate-800">
-                <th className="py-2 text-start">{t.personalTraining.sessions}</th>
-                <th className="py-2 text-end">{language === 'ar' ? 'السعر (فردي)' : 'Price (Single)'}</th>
+              <tr className="desk-table-head">
+                <th scope="col" className="py-2 text-start">{t.personalTraining.sessions}</th>
+                <th scope="col" className="py-2 text-end">{language === 'ar' ? 'السعر (فردي)' : 'Price (Single)'}</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-200 dark:divide-slate-800/80">
+            <tbody className="divide-y divide-desk-line">
               {swimRates.map((r) => (
                 <tr key={r.id}>
                   <td className="py-2 font-mono font-semibold">{r.sessions}</td>
@@ -479,7 +479,7 @@ export function PersonalTrainingModule() {
                     <button
                       type="button"
                       onClick={() => openAssignFromRate(r, false)}
-                      className="px-2.5 py-1 rounded-lg bg-[#00AEEF]/10 hover:bg-[#00AEEF]/20 text-[#0077B6] dark:text-[#00D9F5] font-mono font-bold tabular-nums"
+                      className="px-2.5 py-1 rounded-lg bg-[#00AEEF]/10 hover:bg-[#00AEEF]/20 text-desk-accent font-mono font-bold tabular-nums"
                     >
                       {r.memberPriceKwd} KD
                     </button>
@@ -493,7 +493,7 @@ export function PersonalTrainingModule() {
 
       {/* Active PT Packages */}
       {personalTraining.length === 0 ? (
-        <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-desk-panel">
+        <div className="desk-panel">
           <EmptyState title={t.common.emptyTitle} description={t.common.emptyDesc} />
         </div>
       ) : (
@@ -515,12 +515,12 @@ export function PersonalTrainingModule() {
             return (
               <div
                 key={pt.id}
-                className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-desk-panel p-5 flex flex-col justify-between gap-4"
+                className="desk-panel p-5 flex flex-col justify-between gap-4"
               >
                 <div>
                   <div className="flex items-start justify-between gap-2">
                     <div>
-                      <h2 className="text-sm font-bold text-slate-900 dark:text-white">
+                      <h2 className="text-sm font-bold text-desk-ink">
                         {language === 'ar' ? pt.packageNameAr : pt.packageNameEn}
                       </h2>
                       <div className="text-xs text-[#00AEEF] font-medium mt-0.5">{clientLabel}</div>
@@ -543,7 +543,7 @@ export function PersonalTrainingModule() {
                     />
                   </div>
 
-                  <div className="mt-3 text-xs text-slate-600 dark:text-slate-300 space-y-1">
+                  <div className="mt-3 text-xs text-desk-secondary space-y-1">
                     <div className="flex items-center gap-1.5">
                       <UserCheck className="h-3.5 w-3.5 text-slate-400" />
                       <span>
@@ -561,7 +561,7 @@ export function PersonalTrainingModule() {
 
                   {/* Progress */}
                   <div className="mt-4">
-                    <div className="flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400 tabular-nums mb-1.5">
+                    <div className="flex items-center justify-between text-[11px] text-desk-muted tabular-nums mb-1.5">
                       <span>
                         {t.personalTraining.completed}: {pt.completedSessions}/{pt.totalSessions}
                       </span>
@@ -578,13 +578,13 @@ export function PersonalTrainingModule() {
                   </div>
                 </div>
 
-                <div className="pt-3 border-t border-slate-200 dark:border-slate-800 space-y-2.5">
+                <div className="pt-3 border-t border-desk-line space-y-2.5">
                   <div className="flex items-center justify-between gap-2">
                     <div>
                       <div className="text-xs font-mono font-semibold tabular-nums">
                         {formatKwd(pt.priceKwd, language)}
                       </div>
-                      <div className="text-[10.5px] font-mono text-slate-500 dark:text-slate-400">
+                      <div className="text-[10.5px] font-mono text-desk-muted">
                         {formatPaymentBreakdownText(
                           {
                             grandTotalKwd: pt.priceKwd,
@@ -603,7 +603,7 @@ export function PersonalTrainingModule() {
                         setLogTargetId(pt.id);
                         setSessionNotes('');
                       }}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#00AEEF]/15 text-[#0077B6] dark:text-[#00D9F5] hover:bg-[#00AEEF]/25 text-xs font-semibold disabled:opacity-40 transition-colors"
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#00AEEF]/15 text-desk-accent hover:bg-[#00AEEF]/25 text-xs font-semibold disabled:opacity-40 transition-colors"
                     >
                       <CheckCircle2 className="h-3.5 w-3.5" />
                       <span>{t.personalTraining.logSession}</span>
@@ -618,7 +618,7 @@ export function PersonalTrainingModule() {
                           if (linked) setPreviewReceipt(linked);
                         }}
                         data-testid={`print-pt-receipt-${pt.id}`}
-                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 hover:border-[#00D9F5] text-[11px] font-medium"
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-desk-line hover:border-[#00D9F5] text-[11px] font-medium"
                       >
                         <Printer className="h-3 w-3 text-[#00AEEF]" />
                         <span>{t.personalTraining.printReceipt}</span>
@@ -629,7 +629,7 @@ export function PersonalTrainingModule() {
                       onClick={() => openEditPt(pt)}
                       data-testid={`edit-pt-${pt.id}`}
                       aria-label={`${t.personalTraining.editPackage} ${pt.packageNameEn}`}
-                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 hover:border-[#00D9F5] text-[11px] font-medium"
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-desk-line hover:border-[#00D9F5] text-[11px] font-medium"
                     >
                       <Edit3 className="h-3 w-3" />
                       <span>{t.common.edit}</span>
@@ -665,11 +665,11 @@ export function PersonalTrainingModule() {
       )}
 
       {/* Recent PT Session Logs */}
-      <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-desk-panel overflow-hidden">
-        <div className="px-5 py-3.5 border-b border-slate-200 dark:border-slate-800 text-sm font-semibold">
+      <div className="desk-panel overflow-hidden">
+        <div className="px-5 py-3.5 border-b border-desk-line text-sm font-semibold">
           {t.personalTraining.recentSessions}
         </div>
-        <div className="divide-y divide-slate-200 dark:divide-slate-800 text-xs">
+        <div className="divide-y divide-desk-line text-xs">
           {ptLogs.length === 0 ? (
             <div className="p-5 text-slate-500 text-center">{t.common.emptyTitle}</div>
           ) : (
@@ -696,7 +696,7 @@ export function PersonalTrainingModule() {
                       {trainer ? (language === 'ar' ? trainer.fullNameAr : trainer.fullNameEn) : '—'}
                     </span>
                     <span className="text-slate-400 mx-2">·</span>
-                    <span className="text-slate-500 dark:text-slate-400">{log.notes}</span>
+                    <span className="text-desk-muted">{log.notes}</span>
                   </div>
                   <div className="flex items-center gap-2">
                     <span className="font-mono text-slate-500 tabular-nums">
@@ -711,7 +711,7 @@ export function PersonalTrainingModule() {
                         setEditLogTime(log.time);
                       }}
                       aria-label={`${t.personalTraining.editLog} ${log.date}`}
-                      className="px-2 py-1 rounded-lg border border-slate-200 dark:border-slate-700 hover:border-[#00D9F5] text-[11px]"
+                      className="px-2 py-1 rounded-lg border border-desk-line hover:border-[#00D9F5] text-[11px]"
                     >
                       <Edit3 className="h-3 w-3" />
                     </button>
@@ -743,7 +743,7 @@ export function PersonalTrainingModule() {
       >
         <form onSubmit={handleAssignSubmit} className="space-y-4">
           {/* Client Type Toggle (Member vs Non-Member) */}
-          <div className="flex items-center gap-2 p-1 rounded-xl bg-slate-100 dark:bg-[#090D14]">
+          <div className="flex items-center gap-2 p-1 rounded-xl bg-desk-nav">
             <button
               type="button"
               onClick={() => {
@@ -751,11 +751,8 @@ export function PersonalTrainingModule() {
                 const tier = PT_RATE_CARDS.find((r) => r.id === selectedTierId);
                 if (tier) applyTierPreset(tier, false);
               }}
-              className={`flex-1 py-1.5 rounded-lg text-xs font-medium ${
-                clientType === 'member'
-                  ? 'bg-white dark:bg-[#1A2230] text-slate-900 dark:text-[#00D9F5] shadow-sm'
-                  : 'text-slate-500'
-              }`}
+              aria-pressed={clientType === 'member'}
+              className="desk-choice flex-1"
             >
               {language === 'ar' ? 'عضو مسجل' : 'Registered Member'}
             </button>
@@ -766,11 +763,8 @@ export function PersonalTrainingModule() {
                 const tier = PT_RATE_CARDS.find((r) => r.id === selectedTierId);
                 if (tier) applyTierPreset(tier, true);
               }}
-              className={`flex-1 py-1.5 rounded-lg text-xs font-medium ${
-                clientType === 'non_member'
-                  ? 'bg-white dark:bg-[#1A2230] text-slate-900 dark:text-[#00D9F5] shadow-sm'
-                  : 'text-slate-500'
-              }`}
+              aria-pressed={clientType === 'non_member'}
+              className="desk-choice flex-1"
             >
               {language === 'ar' ? 'غير مشترك (زائر)' : 'Non-Member Client'}
             </button>
@@ -787,7 +781,7 @@ export function PersonalTrainingModule() {
                 const tier = PT_RATE_CARDS.find((r) => r.id === e.target.value);
                 if (tier) applyTierPreset(tier, clientType === 'non_member');
               }}
-              className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#090D14] px-3 py-2 text-xs"
+              className="desk-field w-full"
             >
               <option value="">-- Custom Package --</option>
               <optgroup label={t.personalTraining.gymAdultTitle}>
@@ -825,7 +819,7 @@ export function PersonalTrainingModule() {
                   id="pt-member"
                   value={memberId}
                   onChange={(e) => setMemberId(e.target.value)}
-                  className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#090D14] px-3 py-2 text-xs"
+                  className="desk-field w-full"
                 >
                   {members.map((m) => (
                     <option key={m.id} value={m.id}>
@@ -846,7 +840,7 @@ export function PersonalTrainingModule() {
                     value={walkInNameEn}
                     onChange={(e) => setWalkInNameEn(e.target.value)}
                     placeholder="Hamad Al-Ajmi"
-                    className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#090D14] px-3 py-2 text-xs"
+                    className="desk-field w-full"
                   />
                 </div>
                 <div>
@@ -859,7 +853,7 @@ export function PersonalTrainingModule() {
                     dir="rtl"
                     value={walkInNameAr}
                     onChange={(e) => setWalkInNameAr(e.target.value)}
-                    className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#090D14] px-3 py-2 text-xs"
+                    className="desk-field w-full"
                   />
                   <ArabicSuggestHelper
                     englishValue={walkInNameEn}
@@ -888,7 +882,7 @@ export function PersonalTrainingModule() {
                 id="pt-trainer"
                 value={trainerId}
                 onChange={(e) => setTrainerId(e.target.value)}
-                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#090D14] px-3 py-2 text-xs"
+                className="desk-field w-full"
               >
                 {trainers.map((tr) => (
                   <option key={tr.id} value={tr.id}>
@@ -906,7 +900,7 @@ export function PersonalTrainingModule() {
                 type="text"
                 value={packageNameEn}
                 onChange={(e) => setPackageNameEn(e.target.value)}
-                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#090D14] px-3 py-2 text-xs"
+                className="desk-field w-full"
               />
             </div>
             <div>
@@ -919,7 +913,7 @@ export function PersonalTrainingModule() {
                 dir="rtl"
                 value={packageNameAr}
                 onChange={(e) => setPackageNameAr(e.target.value)}
-                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#090D14] px-3 py-2 text-xs"
+                className="desk-field w-full"
               />
               <ArabicSuggestHelper
                 englishValue={packageNameEn}
@@ -937,7 +931,7 @@ export function PersonalTrainingModule() {
                 min={1}
                 value={totalSessions}
                 onChange={(e) => setTotalSessions(e.target.value)}
-                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#090D14] px-3 py-2 text-xs font-mono"
+                className="desk-field w-full font-mono"
               />
             </div>
             <div>
@@ -962,7 +956,7 @@ export function PersonalTrainingModule() {
                     );
                   }
                 }}
-                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#090D14] px-3 py-2 text-xs font-mono"
+                className="desk-field w-full font-mono"
               />
             </div>
             <div>
@@ -974,7 +968,7 @@ export function PersonalTrainingModule() {
                 type="text"
                 value={goalEn}
                 onChange={(e) => setGoalEn(e.target.value)}
-                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#090D14] px-3 py-2 text-xs"
+                className="desk-field w-full"
               />
             </div>
             <div>
@@ -987,7 +981,7 @@ export function PersonalTrainingModule() {
                 dir="rtl"
                 value={goalAr}
                 onChange={(e) => setGoalAr(e.target.value)}
-                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#090D14] px-3 py-2 text-xs"
+                className="desk-field w-full"
               />
               <ArabicSuggestHelper
                 englishValue={goalEn}
@@ -998,7 +992,7 @@ export function PersonalTrainingModule() {
           </div>
 
           {/* Payment Method & Split Channel Breakdown (Module 7 Permitted Methods) */}
-          <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#090D14] p-3.5 space-y-2">
+          <div className="rounded-xl border border-desk-line bg-desk-nav p-3.5 space-y-2">
             <PaymentMethodSelector
               amountKwd={numericPrice}
               selectedMethodId={selectedPm?.id ?? ''}
@@ -1034,16 +1028,16 @@ export function PersonalTrainingModule() {
                 value={ptRemarks}
                 onChange={(e) => setPtRemarks(e.target.value)}
                 placeholder={t.billing.remarksPlaceholder}
-                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#090D14] px-3 py-2 text-xs focus:outline-none focus:ring-2 focus:ring-[#00D9F5]"
+                className="desk-field w-full"
               />
             </div>
           )}
 
-          <div className="flex justify-end gap-2 pt-3 border-t border-slate-200 dark:border-slate-800">
+          <div className="flex justify-end gap-2 pt-3 border-t border-desk-line">
             <button
               type="button"
               onClick={() => setAssignOpen(false)}
-              className="px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-xs"
+              className="desk-control text-sm"
             >
               {t.common.cancel}
             </button>
@@ -1051,7 +1045,7 @@ export function PersonalTrainingModule() {
               type="submit"
               data-testid="save-pt-package-btn"
               disabled={!editingPt && !hasPermittedMethod && numericPrice > 0}
-              className="px-4 py-2 rounded-xl bg-[#00AEEF] disabled:opacity-50 text-[#090D14] text-xs font-semibold"
+              className="desk-primary text-sm disabled:opacity-50"
             >
               {t.common.save}
             </button>
@@ -1081,20 +1075,20 @@ export function PersonalTrainingModule() {
                   ? 'مثال: تمرين صدر وظهر + ٢٠ دقيقة كارديو'
                   : 'e.g. Upper body hypertrophy + 15 min conditioning'
               }
-              className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#090D14] px-3 py-2 text-xs"
+              className="desk-field w-full"
             />
           </div>
             <div className="flex justify-end gap-2">
               <button
                 type="button"
                 onClick={() => setLogTargetId(null)}
-                className="px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 text-xs"
+                className="desk-control text-sm"
               >
                 {t.common.cancel}
               </button>
               <button
                 type="submit"
-                className="px-4 py-1.5 rounded-xl bg-[#00AEEF] text-[#090D14] text-xs font-semibold"
+                className="desk-primary text-sm"
               >
                 {t.common.save}
               </button>
@@ -1133,7 +1127,7 @@ export function PersonalTrainingModule() {
                 type="date"
                 value={editLogDate}
                 onChange={(e) => setEditLogDate(e.target.value)}
-                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#090D14] px-3 py-2 text-xs font-mono"
+                className="desk-field w-full font-mono"
               />
             </div>
             <div>
@@ -1145,7 +1139,7 @@ export function PersonalTrainingModule() {
                 type="text"
                 value={editLogTime}
                 onChange={(e) => setEditLogTime(e.target.value)}
-                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#090D14] px-3 py-2 text-xs font-mono"
+                className="desk-field w-full font-mono"
               />
             </div>
           </div>
@@ -1158,20 +1152,20 @@ export function PersonalTrainingModule() {
               rows={3}
               value={editLogNotes}
               onChange={(e) => setEditLogNotes(e.target.value)}
-              className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#090D14] px-3 py-2 text-xs"
+              className="desk-field w-full"
             />
           </div>
           <div className="flex justify-end gap-2">
             <button
               type="button"
               onClick={() => setEditingLog(null)}
-              className="px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 text-xs"
+              className="desk-control text-sm"
             >
               {t.common.cancel}
             </button>
             <button
               type="submit"
-              className="px-4 py-1.5 rounded-xl bg-[#00AEEF] text-[#090D14] text-xs font-semibold"
+              className="desk-primary text-sm"
             >
               {t.common.save}
             </button>

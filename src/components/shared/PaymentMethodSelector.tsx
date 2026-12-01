@@ -50,14 +50,14 @@ interface PaymentMethodSelectorProps {
 function getChannelIcon(channel: PaymentMethod) {
   switch (channel) {
     case 'cash':
-      return <Banknote className="w-4 h-4 shrink-0" />;
+      return <Banknote size={16} strokeWidth={1.5} className="shrink-0" aria-hidden="true" />;
     case 'bank_transfer':
-      return <Building2 className="w-4 h-4 shrink-0" />;
+      return <Building2 size={16} strokeWidth={1.5} className="shrink-0" aria-hidden="true" />;
     case 'card':
-      return <CreditCard className="w-4 h-4 shrink-0" />;
+      return <CreditCard size={16} strokeWidth={1.5} className="shrink-0" aria-hidden="true" />;
     case 'knet':
     default:
-      return <Wallet className="w-4 h-4 shrink-0" />;
+      return <Wallet size={16} strokeWidth={1.5} className="shrink-0" aria-hidden="true" />;
   }
 }
 
@@ -126,10 +126,10 @@ export const PaymentMethodSelector: React.FC<PaymentMethodSelectorProps> = ({
   const splitRemaining = roundKwd(amountKwd - splitSum);
 
   return (
-    <div className="space-y-2.5">
+    <div className="space-y-3">
       <div className="flex items-center justify-between gap-2">
-        <span className="text-xs font-semibold uppercase tracking-wider text-slate-600 dark:text-slate-300">
-          {label || (isAr ? 'وسيلة الدفع' : 'Payment Method')}
+        <span className="text-sm font-medium text-desk-secondary">
+          {label || (isAr ? 'وسيلة الدفع' : 'Payment method')}
         </span>
         {canSplit && (
           <button
@@ -142,19 +142,10 @@ export const PaymentMethodSelector: React.FC<PaymentMethodSelectorProps> = ({
                 onChangeSplitBreakdown(getDefaultPaymentBreakdown(primary, amountKwd));
               }
             }}
-            className={`text-xs font-semibold px-2.5 py-1 rounded-lg border transition-colors ${
-              isSplit
-                ? 'bg-emerald-600 text-white border-emerald-600'
-                : 'border-slate-300 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
-            }`}
+            aria-pressed={isSplit}
+            className="desk-choice"
           >
-            {isSplit
-              ? isAr
-                ? 'دفع مقسّم (مفعّل)'
-                : 'Split Payment (Active)'
-              : isAr
-                ? 'تقسيم الدفع'
-                : 'Split Payment'}
+            {isAr ? 'تقسيم الدفع' : 'Split payment'}
           </button>
         )}
       </div>
@@ -177,17 +168,13 @@ export const PaymentMethodSelector: React.FC<PaymentMethodSelectorProps> = ({
                 type="button"
                 onClick={() => onSelectMethod(m)}
                 aria-pressed={active}
-                className={`flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl border text-xs font-semibold transition-colors ${
-                  active
-                    ? 'border-emerald-500 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 ring-1 ring-emerald-500/40'
-                    : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:border-slate-300 dark:hover:border-slate-600'
-                }`}
+                className="desk-choice min-h-10 min-w-0 justify-between border-desk-line bg-desk-nav text-start"
               >
-                <span className="flex items-center gap-2 min-w-0 truncate">
+                <span className="flex min-w-0 items-center gap-2">
                   {getChannelIcon(m.channelBucket)}
-                  <span className="truncate">{isAr ? m.nameAr : m.nameEn}</span>
+                  <bdi className="break-words">{isAr ? m.nameAr : m.nameEn}</bdi>
                 </span>
-                {active && <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500 shrink-0" />}
+                {active && <CheckCircle2 size={16} strokeWidth={1.5} className="shrink-0" aria-hidden="true" />}
               </button>
             );
           })}
@@ -195,11 +182,11 @@ export const PaymentMethodSelector: React.FC<PaymentMethodSelectorProps> = ({
       ) : (
         splitBreakdown &&
         onChangeSplitBreakdown && (
-          <div className="rounded-xl border border-slate-200 dark:border-slate-700 p-3 space-y-2.5 bg-slate-50/70 dark:bg-slate-900/50">
-            <div className="grid grid-cols-2 gap-2.5">
+          <div className="desk-panel space-y-3 p-3">
+            <div className="grid grid-cols-2 gap-3">
               {permittedChannels.includes('knet') && (
                 <label className="block text-xs">
-                  <span className="text-slate-500 dark:text-slate-400 font-medium">
+                  <span className="text-desk-muted font-medium">
                     {isAr ? 'كي نت (د.ك)' : 'KNET (KWD)'}
                   </span>
                   <input
@@ -213,13 +200,13 @@ export const PaymentMethodSelector: React.FC<PaymentMethodSelectorProps> = ({
                         knetKwd: roundKwd(Math.max(0, Number(e.target.value) || 0)),
                       })
                     }
-                    className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5 text-sm font-mono"
+                    className="desk-field mt-1 w-full font-mono"
                   />
                 </label>
               )}
               {permittedChannels.includes('cash') && (
                 <label className="block text-xs">
-                  <span className="text-slate-500 dark:text-slate-400 font-medium">
+                  <span className="text-desk-muted font-medium">
                     {isAr ? 'نقدي (د.ك)' : 'Cash (KWD)'}
                   </span>
                   <input
@@ -233,13 +220,13 @@ export const PaymentMethodSelector: React.FC<PaymentMethodSelectorProps> = ({
                         cashKwd: roundKwd(Math.max(0, Number(e.target.value) || 0)),
                       })
                     }
-                    className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5 text-sm font-mono"
+                    className="desk-field mt-1 w-full font-mono"
                   />
                 </label>
               )}
               {permittedChannels.includes('card') && (
                 <label className="block text-xs">
-                  <span className="text-slate-500 dark:text-slate-400 font-medium">
+                  <span className="text-desk-muted font-medium">
                     {isAr ? 'بطاقة بنكية (د.ك)' : 'Card (KWD)'}
                   </span>
                   <input
@@ -253,13 +240,13 @@ export const PaymentMethodSelector: React.FC<PaymentMethodSelectorProps> = ({
                         cardKwd: roundKwd(Math.max(0, Number(e.target.value) || 0)),
                       })
                     }
-                    className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5 text-sm font-mono"
+                    className="desk-field mt-1 w-full font-mono"
                   />
                 </label>
               )}
               {permittedChannels.includes('bank_transfer') && (
                 <label className="block text-xs">
-                  <span className="text-slate-500 dark:text-slate-400 font-medium">
+                  <span className="text-desk-muted font-medium">
                     {isAr ? 'تحويل بنكي (د.ك)' : 'Bank Transfer (KWD)'}
                   </span>
                   <input
@@ -273,7 +260,7 @@ export const PaymentMethodSelector: React.FC<PaymentMethodSelectorProps> = ({
                         bankTransferKwd: roundKwd(Math.max(0, Number(e.target.value) || 0)),
                       })
                     }
-                    className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5 text-sm font-mono"
+                    className="desk-field mt-1 w-full font-mono"
                   />
                 </label>
               )}

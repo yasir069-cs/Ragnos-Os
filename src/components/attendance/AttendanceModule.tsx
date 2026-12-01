@@ -62,7 +62,7 @@ const MemberPhotoFrame: React.FC<MemberPhotoFrameProps> = ({ photoUrl, alt, size
 
   if (size === 'thumb') {
     return (
-      <div className="w-9 h-9 rounded-lg overflow-hidden bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 flex items-center justify-center shrink-0">
+      <div className="w-9 h-9 rounded-lg overflow-hidden bg-slate-100 dark:bg-slate-800 border border-desk-line flex items-center justify-center shrink-0">
         {showImage ? (
           <img
             src={photoUrl!}
@@ -172,7 +172,7 @@ export const AttendanceModule: React.FC = () => {
       return (
         <span
           title={ev.denialReason || 'Access Denied'}
-          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-mono font-bold uppercase tracking-wide bg-rose-50 text-rose-700 dark:bg-rose-500/15 dark:text-rose-300 border border-rose-200 dark:border-rose-500/30"
+          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-medium bg-rose-50 text-rose-700 dark:bg-rose-500/15 dark:text-rose-300 border border-rose-200 dark:border-rose-500/30"
         >
           <XCircle className="w-3 h-3 shrink-0" />
           {isAr ? 'مرفوض' : 'DENIED'}
@@ -181,28 +181,28 @@ export const AttendanceModule: React.FC = () => {
     }
     if (ev.memberStatus === 'frozen') {
       return (
-        <span className="inline-flex items-center px-2.5 py-1 rounded-md text-[11px] font-mono font-bold uppercase tracking-wide bg-amber-50 text-amber-800 dark:bg-amber-500/15 dark:text-amber-300 border border-amber-200 dark:border-amber-500/30">
+        <span className="inline-flex items-center px-2.5 py-1 rounded-md text-[11px] font-medium bg-amber-50 text-amber-800 dark:bg-amber-500/15 dark:text-amber-300 border border-amber-200 dark:border-amber-500/30">
           {isAr ? 'مجمّد' : 'FROZEN'}
         </span>
       );
     }
     if (ev.memberStatus === 'cancelled') {
       return (
-        <span className="inline-flex items-center px-2.5 py-1 rounded-md text-[11px] font-mono font-bold uppercase tracking-wide bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300 border border-slate-200 dark:border-slate-700">
+        <span className="inline-flex items-center px-2.5 py-1 rounded-md text-[11px] font-medium bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300 border border-desk-line">
           {isAr ? 'ملغي' : 'CANCELLED'}
         </span>
       );
     }
     if (ev.memberStatus === 'expired' || (ev.daysLeft !== null && ev.daysLeft < 0)) {
       return (
-        <span className="inline-flex items-center px-2.5 py-1 rounded-md text-[11px] font-mono font-bold uppercase tracking-wide bg-rose-50 text-rose-700 dark:bg-rose-500/15 dark:text-rose-300 border border-rose-200 dark:border-rose-500/30">
+        <span className="inline-flex items-center px-2.5 py-1 rounded-md text-[11px] font-medium bg-rose-50 text-rose-700 dark:bg-rose-500/15 dark:text-rose-300 border border-rose-200 dark:border-rose-500/30">
           {isAr ? 'منتهي' : 'EXPIRED'}
         </span>
       );
     }
     const days = Math.max(0, ev.daysLeft ?? 0);
     return (
-      <span className="inline-flex items-center px-2.5 py-1 rounded-md text-[11px] font-mono font-bold uppercase tracking-wide bg-emerald-50 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-500/30 tabular-nums">
+      <span className="inline-flex items-center px-2.5 py-1 rounded-md text-[11px] font-medium bg-emerald-50 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-500/30 tabular-nums">
         {isAr ? `متبقي ${days} يوم` : `${days} DAYS LEFT`}
       </span>
     );
@@ -211,7 +211,7 @@ export const AttendanceModule: React.FC = () => {
   const passRatePct = Math.max(0, Math.min(100, stats.grantPassRatePercent));
 
   return (
-    <div className="space-y-5" data-testid="attendance-overview-module">
+    <div className="space-y-6" data-testid="attendance-overview-module">
       {/* Top Slate-Teal Command Bar */}
       <header className="desk-panel px-4 py-4 sm:px-6 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
         <div className="flex flex-col sm:flex-row sm:items-center gap-4 sm:gap-6 min-w-0">
@@ -242,7 +242,7 @@ export const AttendanceModule: React.FC = () => {
 
           {/* Attendance Overview Title */}
           <div className="min-w-0">
-            <h1 className="text-xl font-medium leading-tight sm:text-2xl">
+            <h1 className="desk-heading">
               {isAr ? 'نظرة عامة على الحضور' : 'Attendance overview'}
             </h1>
             <p className="mt-1 text-sm text-desk-secondary">
@@ -333,10 +333,10 @@ export const AttendanceModule: React.FC = () => {
       <section className="space-y-3">
         <div className="flex flex-wrap items-baseline justify-between gap-2 px-0.5">
           <div>
-            <h2 className="text-sm font-bold text-slate-900 dark:text-white">
+            <h2 className="text-sm font-bold text-desk-ink">
               {isAr ? 'نظرة عامة' : 'Overview'}
             </h2>
-            <p className="text-xs text-slate-500 dark:text-slate-400">
+            <p className="text-xs text-desk-muted">
               {isAr
                 ? 'إحصائيات مباشرة من قاعدة بيانات الحضور (أعضاء فريدون يومياً)'
                 : 'Live totals from the attendance database'}
@@ -348,11 +348,11 @@ export const AttendanceModule: React.FC = () => {
           {/* TODAY */}
           <div
             data-testid="kpi-attendance-today"
-            className="rounded-xl border border-slate-200 dark:border-slate-800 bg-desk-panel p-5 flex flex-col justify-between"
+            className="desk-panel p-5 flex flex-col justify-between"
           >
             <div>
               <div className="flex items-center justify-between gap-2">
-                <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                <span className="text-sm font-medium text-desk-muted">
                   {isAr ? 'اليوم' : 'TODAY'}
                 </span>
                 <span className="h-8 w-8 rounded-lg bg-[#00AEEF]/10 text-[#00AEEF] flex items-center justify-center">
@@ -360,7 +360,7 @@ export const AttendanceModule: React.FC = () => {
                 </span>
               </div>
               <div className="mt-3 flex items-baseline gap-2.5 flex-wrap">
-                <span className="text-3xl font-extrabold font-mono text-slate-950 dark:text-white tabular-nums">
+                <span className="text-3xl font-extrabold font-mono text-desk-ink tabular-nums">
                   {stats.todayUniqueCount.toLocaleString()}
                 </span>
                 <span
@@ -383,7 +383,7 @@ export const AttendanceModule: React.FC = () => {
                 </span>
               </div>
             </div>
-            <p className="mt-4 pt-3 border-t border-slate-100 dark:border-slate-800/80 text-[11px] text-slate-500 dark:text-slate-400">
+            <p className="mt-4 pt-3 border-t border-slate-100 dark:border-slate-800/80 text-[11px] text-desk-muted">
               {isAr ? 'عدد الأعضاء الفريدين الذين دخلوا اليوم' : 'Unique members checked in today'}
             </p>
           </div>
@@ -391,22 +391,22 @@ export const AttendanceModule: React.FC = () => {
           {/* PREVIOUS DAY */}
           <div
             data-testid="kpi-attendance-prev"
-            className="rounded-xl border border-slate-200 dark:border-slate-800 bg-desk-panel p-5 flex flex-col justify-between"
+            className="desk-panel p-5 flex flex-col justify-between"
           >
             <div>
               <div className="flex items-center justify-between gap-2">
-                <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                <span className="text-sm font-medium text-desk-muted">
                   {isAr ? 'اليوم السابق' : 'PREVIOUS DAY'}
                 </span>
-                <span className="h-8 w-8 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 flex items-center justify-center">
+                <span className="h-8 w-8 rounded-lg bg-slate-100 dark:bg-slate-800 text-desk-secondary flex items-center justify-center">
                   <History className="w-4 h-4" />
                 </span>
               </div>
-              <div className="mt-3 text-3xl font-extrabold font-mono text-slate-950 dark:text-white tabular-nums">
+              <div className="mt-3 text-3xl font-extrabold font-mono text-desk-ink tabular-nums">
                 {stats.previousDayUniqueCount.toLocaleString()}
               </div>
             </div>
-            <p className="mt-4 pt-3 border-t border-slate-100 dark:border-slate-800/80 text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
+            <p className="mt-4 pt-3 border-t border-slate-100 dark:border-slate-800/80 text-[11px] text-desk-muted tabular-nums">
               {isAr
                 ? `دخول الأمس الفريد · فرق اليوم ${stats.deltaCount >= 0 ? `+${stats.deltaCount}` : stats.deltaCount}`
                 : `Yesterday's unique check-ins · today is ${stats.deltaCount >= 0 ? `+${stats.deltaCount}` : stats.deltaCount}`}
@@ -416,11 +416,11 @@ export const AttendanceModule: React.FC = () => {
           {/* TOTAL GATE SCANS */}
           <div
             data-testid="kpi-attendance-total-scans"
-            className="rounded-xl border border-slate-200 dark:border-slate-800 bg-desk-panel p-5 flex flex-col justify-between"
+            className="desk-panel p-5 flex flex-col justify-between"
           >
             <div>
               <div className="flex items-center justify-between gap-2">
-                <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                <span className="text-sm font-medium text-desk-muted">
                   {isAr ? 'إجمالي مسحات البوابة' : 'TOTAL GATE SCANS'}
                 </span>
                 <span className="h-8 w-8 rounded-lg bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 flex items-center justify-center">
@@ -443,7 +443,7 @@ export const AttendanceModule: React.FC = () => {
                   style={{ width: `${passRatePct}%` }}
                 />
               </div>
-              <div className="flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
+              <div className="flex items-center justify-between text-[11px] text-desk-muted tabular-nums">
                 <span>
                   {isAr
                     ? 'إجمالي حركات الدخول اليوم'
@@ -465,18 +465,18 @@ export const AttendanceModule: React.FC = () => {
           {/* DENIED ATTEMPTS */}
           <div
             data-testid="kpi-attendance-denied"
-            className="rounded-xl border border-slate-200 dark:border-slate-800 bg-desk-panel p-5 flex flex-col justify-between"
+            className="desk-panel p-5 flex flex-col justify-between"
           >
             <div>
               <div className="flex items-center justify-between gap-2">
-                <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                <span className="text-sm font-medium text-desk-muted">
                   {isAr ? 'محاولات الدخول المرفوضة' : 'DENIED ATTEMPTS'}
                 </span>
                 <span
                   className={`h-8 w-8 rounded-lg flex items-center justify-center ${
                     stats.todayDeniedCount > 0
                       ? 'bg-rose-500/10 text-rose-600 dark:text-rose-400'
-                      : 'bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400'
+                      : 'bg-slate-100 dark:bg-slate-800 text-desk-muted'
                   }`}
                 >
                   <ShieldAlert className="w-4 h-4" />
@@ -487,7 +487,7 @@ export const AttendanceModule: React.FC = () => {
                   className={`text-3xl font-extrabold font-mono tabular-nums ${
                     stats.todayDeniedCount > 0
                       ? 'text-rose-600 dark:text-rose-400'
-                      : 'text-slate-950 dark:text-white'
+                      : 'text-desk-ink'
                   }`}
                 >
                   {stats.todayDeniedCount.toLocaleString()}
@@ -509,7 +509,7 @@ export const AttendanceModule: React.FC = () => {
                 </span>
               </div>
             </div>
-            <p className="mt-4 pt-3 border-t border-slate-100 dark:border-slate-800/80 text-[11px] text-slate-500 dark:text-slate-400 truncate">
+            <p className="mt-4 pt-3 border-t border-slate-100 dark:border-slate-800/80 text-[11px] text-desk-muted truncate">
               {stats.todayDeniedCount > 0
                 ? stats.latestDenialReasonToday
                   ? isAr
@@ -530,20 +530,20 @@ export const AttendanceModule: React.FC = () => {
       <section className="space-y-3">
         <div className="flex flex-wrap items-baseline justify-between gap-2 px-0.5">
           <div>
-            <h2 className="text-sm font-bold text-slate-900 dark:text-white">
+            <h2 className="text-sm font-bold text-desk-ink">
               {isAr ? 'أحدث عمليات الدخول' : 'Latest Access'}
             </h2>
-            <p className="text-xs text-slate-500 dark:text-slate-400">
+            <p className="text-xs text-desk-muted">
               {isAr ? 'أحدث ٤ أعضاء فريدين' : 'Most recent 4 unique members'}
             </p>
           </div>
-          <span className="text-[11px] font-mono text-slate-500 dark:text-slate-400 tabular-nums">
+          <span className="text-[11px] font-mono text-desk-muted tabular-nums">
             {isAr ? `آخر تحديث ${attendanceLastSyncAt}` : `Last sync ${attendanceLastSyncAt}`}
           </span>
         </div>
 
         {latestFourCards.length === 0 ? (
-          <div className="rounded-xl border border-dashed border-slate-300 dark:border-slate-700 bg-desk-panel py-12 text-center text-sm text-slate-500 dark:text-slate-400">
+          <div className="rounded-xl border border-dashed border-desk-line bg-desk-panel py-12 text-center text-sm text-desk-muted">
             {isAr
               ? 'لا توجد عمليات دخول مسجلة بعد.'
               : 'No gate access events recorded yet.'}
@@ -563,7 +563,7 @@ export const AttendanceModule: React.FC = () => {
                   className={`rounded-xl border bg-desk-panel overflow-hidden flex flex-col border-t-2 ${
                     isDenied
                       ? 'border-rose-200 dark:border-rose-900/60 border-t-rose-500'
-                      : 'border-slate-200 dark:border-slate-800 border-t-emerald-500'
+                      : 'border-desk-line border-t-emerald-500'
                   }`}
                 >
                   {/* Large Prominent Photo Frame */}
@@ -577,12 +577,12 @@ export const AttendanceModule: React.FC = () => {
                     {/* Crisp Hairline Access Result Tag */}
                     <div className="absolute bottom-2.5 start-2.5">
                       {isDenied ? (
-                        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[10.5px] font-mono font-bold uppercase tracking-wide bg-rose-600/95 text-white border border-rose-400/40">
+                        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[10.5px] font-medium bg-rose-600/95 text-white border border-rose-400/40">
                           <XCircle className="w-3.5 h-3.5 shrink-0" />
                           {isAr ? 'الدخول مرفوض' : 'ACCESS DENIED'}
                         </span>
                       ) : (
-                        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[10.5px] font-mono font-bold uppercase tracking-wide bg-[#162934]/95 text-white border border-white/20">
+                        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[10.5px] font-medium bg-[#162934]/95 text-white border border-white/20">
                           <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
                           {isAr ? 'تم تسجيل الدخول' : 'ACCESS RECORDED'}
                         </span>
@@ -593,10 +593,10 @@ export const AttendanceModule: React.FC = () => {
                   {/* Member Identity & Timestamp Footer */}
                   <div className="p-4 flex-1 flex flex-col justify-between">
                     <div>
-                      <h3 className="text-sm font-bold text-slate-900 dark:text-white leading-snug line-clamp-1">
+                      <h3 className="text-sm font-bold text-desk-ink leading-snug line-clamp-1">
                         {displayName}
                       </h3>
-                      <p className="text-xs font-mono text-slate-500 dark:text-slate-400 mt-0.5 tabular-nums">
+                      <p className="text-xs font-mono text-desk-muted mt-0.5 tabular-nums">
                         {isAr ? `رقم العضو ${ev.memberCode}` : `ID ${ev.memberCode}`}
                       </p>
                       {isDenied && ev.denialReason && (
@@ -608,7 +608,7 @@ export const AttendanceModule: React.FC = () => {
 
                     <div className="mt-3 pt-2.5 border-t border-slate-100 dark:border-slate-800/80 flex items-center justify-between text-[11px]">
                       <span
-                        className={`font-mono font-bold uppercase tracking-wider ${
+                        className={`font-mono font-medium ${
                           isDenied
                             ? 'text-rose-600 dark:text-rose-400'
                             : 'text-emerald-600 dark:text-emerald-400'
@@ -635,13 +635,13 @@ export const AttendanceModule: React.FC = () => {
       </section>
 
       {/* Section 3: Find Member Search */}
-      <section className="rounded-xl bg-desk-panel border border-slate-200 dark:border-slate-800 p-4 sm:p-5">
+      <section className="rounded-xl bg-desk-panel border border-desk-line p-4 sm:p-5">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-3">
           <div>
-            <h2 className="text-sm font-bold text-slate-900 dark:text-white">
+            <h2 className="text-sm font-bold text-desk-ink">
               {isAr ? 'البحث عن عضو' : 'Find Member'}
             </h2>
-            <p className="text-xs text-slate-500 dark:text-slate-400">
+            <p className="text-xs text-desk-muted">
               {isAr
                 ? 'ابحث بالاسم أو رقم العضو أو رقم الهاتف'
                 : 'Search by name, member ID or phone number'}
@@ -673,7 +673,7 @@ export const AttendanceModule: React.FC = () => {
                 ? 'أدخل الاسم أو رقم العضو أو رقم الهاتف...'
                 : 'Enter name, member ID or phone...'
             }
-            className="w-full ps-10 pe-10 py-2.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-[#090D14] text-sm text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#00AEEF]/30 focus:border-[#00AEEF]"
+            className="desk-field w-full ps-10 pe-10 text-desk-ink placeholder:text-slate-400 focus:border-[#00AEEF]"
           />
           {searchQuery && (
             <button
@@ -689,17 +689,17 @@ export const AttendanceModule: React.FC = () => {
       </section>
 
       {/* Section 4: Attendance History — Latest 50 Transactions (Strictly Read-Only) */}
-      <section className="rounded-xl bg-desk-panel border border-slate-200 dark:border-slate-800 overflow-hidden">
-        <div className="px-4 sm:px-5 py-3.5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3">
+      <section className="rounded-xl bg-desk-panel border border-desk-line overflow-hidden">
+        <div className="px-4 sm:px-5 py-3.5 border-b border-desk-line flex items-center justify-between gap-3">
           <div>
-            <h2 className="text-sm font-bold text-slate-900 dark:text-white">
+            <h2 className="text-sm font-bold text-desk-ink">
               {isAr ? 'سجل الحضور' : 'Attendance History'}
             </h2>
-            <p className="text-xs text-slate-500 dark:text-slate-400">
+            <p className="text-xs text-desk-muted">
               {isAr ? 'أحدث ٥٠ حركة دخول' : 'Latest 50 transactions'}
             </p>
           </div>
-          <span className="text-xs font-mono font-medium text-slate-500 dark:text-slate-400 tabular-nums">
+          <span className="text-xs font-mono font-medium text-desk-muted tabular-nums">
             {isAr
               ? `عرض ${historyRows.length} سجل`
               : `Showing ${historyRows.length} transaction${historyRows.length === 1 ? '' : 's'}`}
@@ -710,14 +710,14 @@ export const AttendanceModule: React.FC = () => {
         <div className="hidden md:block overflow-x-auto">
           <table className="w-full text-start border-collapse">
             <thead>
-              <tr className="border-b border-slate-200 dark:border-slate-800 bg-slate-50/80 dark:bg-[#0E1116] text-[11px] font-mono font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-                <th className="py-3 px-5 text-start">{isAr ? 'العضو' : 'MEMBER'}</th>
-                <th className="py-3 px-4 text-start">{isAr ? 'الرقم' : 'ID'}</th>
-                <th className="py-3 px-4 text-start">{isAr ? 'الهاتف' : 'PHONE'}</th>
-                <th className="py-3 px-4 text-start">{isAr ? 'تاريخ الدخول' : 'ACCESS DATE'}</th>
-                <th className="py-3 px-4 text-start">{isAr ? 'وقت الدخول' : 'ACCESS TIME'}</th>
-                <th className="py-3 px-4 text-start">{isAr ? 'الانتهاء' : 'EXPIRY'}</th>
-                <th className="py-3 px-5 text-end">{isAr ? 'الحالة' : 'STATUS'}</th>
+              <tr className="desk-table-head">
+                <th scope="col" className="py-3 px-5 text-start">{isAr ? 'العضو' : 'MEMBER'}</th>
+                <th scope="col" className="py-3 px-4 text-start">{isAr ? 'الرقم' : 'ID'}</th>
+                <th scope="col" className="py-3 px-4 text-start">{isAr ? 'الهاتف' : 'PHONE'}</th>
+                <th scope="col" className="py-3 px-4 text-start">{isAr ? 'تاريخ الدخول' : 'ACCESS DATE'}</th>
+                <th scope="col" className="py-3 px-4 text-start">{isAr ? 'وقت الدخول' : 'ACCESS TIME'}</th>
+                <th scope="col" className="py-3 px-4 text-start">{isAr ? 'الانتهاء' : 'EXPIRY'}</th>
+                <th scope="col" className="py-3 px-5 text-end">{isAr ? 'الحالة' : 'STATUS'}</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80 text-sm">
@@ -725,7 +725,7 @@ export const AttendanceModule: React.FC = () => {
                 <tr>
                   <td
                     colSpan={7}
-                    className="py-10 px-5 text-center text-sm text-slate-500 dark:text-slate-400"
+                    className="py-10 px-5 text-center text-sm text-desk-muted"
                   >
                     {searchQuery.trim()
                       ? isAr
@@ -743,7 +743,7 @@ export const AttendanceModule: React.FC = () => {
                     <tr
                       key={ev.id}
                       data-testid="attendance-history-row"
-                      className={`hover:bg-slate-50/80 dark:hover:bg-[#161D29]/60 transition-colors ${
+                      className={`hover:bg-desk-raised transition-colors ${
                         ev.accessResult === 'denied'
                           ? 'bg-rose-50/40 dark:bg-rose-950/15'
                           : ''
@@ -757,7 +757,7 @@ export const AttendanceModule: React.FC = () => {
                             size="thumb"
                           />
                           <div className="min-w-0">
-                            <div className="font-semibold text-slate-900 dark:text-white truncate">
+                            <div className="font-semibold text-desk-ink truncate">
                               {displayName}
                             </div>
                             {ev.accessResult === 'denied' && ev.denialReason && (
@@ -768,22 +768,22 @@ export const AttendanceModule: React.FC = () => {
                           </div>
                         </div>
                       </td>
-                      <td className="py-3 px-4 font-mono text-xs font-semibold text-slate-700 dark:text-slate-300 tabular-nums">
+                      <td className="py-3 px-4 font-mono text-xs font-semibold text-desk-secondary tabular-nums">
                         {ev.memberCode}
                       </td>
                       <td
-                        className="py-3 px-4 font-mono text-xs text-slate-600 dark:text-slate-300 tabular-nums"
+                        className="py-3 px-4 font-mono text-xs text-desk-secondary tabular-nums"
                         dir="ltr"
                       >
                         {ev.phone}
                       </td>
-                      <td className="py-3 px-4 text-xs font-medium text-slate-700 dark:text-slate-300 tabular-nums whitespace-nowrap">
+                      <td className="py-3 px-4 text-xs font-medium text-desk-secondary tabular-nums whitespace-nowrap">
                         {formatDisplayDate(ev.date, isAr)}
                       </td>
                       <td className="py-3 px-4 font-mono text-xs font-semibold text-slate-800 dark:text-slate-200 tabular-nums whitespace-nowrap">
                         {ev.accessTime}
                       </td>
-                      <td className="py-3 px-4 text-xs text-slate-600 dark:text-slate-300 tabular-nums whitespace-nowrap">
+                      <td className="py-3 px-4 text-xs text-desk-secondary tabular-nums whitespace-nowrap">
                         {formatDisplayDate(ev.expiryDate, isAr)}
                       </td>
                       <td className="py-3 px-5 text-end whitespace-nowrap">
@@ -800,7 +800,7 @@ export const AttendanceModule: React.FC = () => {
         {/* Mobile Responsive Card View (< md) */}
         <div className="md:hidden divide-y divide-slate-100 dark:divide-slate-800/80">
           {historyRows.length === 0 ? (
-            <div className="py-8 px-4 text-center text-xs text-slate-500 dark:text-slate-400">
+            <div className="py-8 px-4 text-center text-xs text-desk-muted">
               {searchQuery.trim()
                 ? isAr
                   ? 'لا توجد سجلات مطابقة للبحث.'
@@ -823,10 +823,10 @@ export const AttendanceModule: React.FC = () => {
                     <div className="flex items-center gap-2.5 min-w-0">
                       <MemberPhotoFrame photoUrl={ev.photoUrl} alt={displayName} size="thumb" />
                       <div className="min-w-0">
-                        <div className="text-sm font-semibold text-slate-900 dark:text-white truncate">
+                        <div className="text-sm font-semibold text-desk-ink truncate">
                           {displayName}
                         </div>
-                        <div className="text-[11px] font-mono text-slate-500 dark:text-slate-400 tabular-nums">
+                        <div className="text-[11px] font-mono text-desk-muted tabular-nums">
                           #{ev.memberCode} · <span dir="ltr">{ev.phone}</span>
                         </div>
                       </div>
@@ -838,7 +838,7 @@ export const AttendanceModule: React.FC = () => {
                       {ev.denialReason}
                     </div>
                   )}
-                  <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500 dark:text-slate-400 font-mono tabular-nums pt-1 border-t border-slate-100 dark:border-slate-800/70">
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-desk-muted font-mono tabular-nums pt-1 border-t border-slate-100 dark:border-slate-800/70">
                     <span>
                       {formatDisplayDate(ev.date, isAr)} · {ev.accessTime}
                     </span>

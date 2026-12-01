@@ -208,12 +208,12 @@ export function SupportModule() {
   };
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-6">
       {/* Header + Sub-tabs */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="desk-module-header">
         <div>
-          <h1 className="text-xl font-bold tracking-tight">{t.support.title}</h1>
-          <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">{t.support.subtitle}</p>
+          <h1 className="desk-heading">{t.support.title}</h1>
+          <p className="desk-caption">{t.support.subtitle}</p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
@@ -229,11 +229,8 @@ export function SupportModule() {
                 key={id}
                 type="button"
                 onClick={() => setTab(id)}
-                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-colors ${
-                  tab === id
-                    ? 'bg-white dark:bg-[#1A2230] text-slate-900 dark:text-[#00D9F5] shadow-sm'
-                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-                }`}
+                aria-pressed={tab === id}
+                className="desk-choice"
               >
                 <Icon className="h-3.5 w-3.5" />
                 <span>{label}</span>
@@ -245,7 +242,7 @@ export function SupportModule() {
             type="button"
             data-testid="raise-support-ticket-btn"
             onClick={() => openNewTicketModal('zkteco_hardware')}
-            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#00AEEF] hover:bg-[#00D9F5] text-[#090D14] text-xs font-bold shadow-sm"
+            className="desk-primary text-sm"
           >
             <Plus className="h-4 w-4" />
             <span>{t.support.raiseTicket}</span>
@@ -258,8 +255,8 @@ export function SupportModule() {
         <div className="space-y-4">
           {/* KPI Summary Strip */}
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-            <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-desk-panel p-4">
-              <div className="text-xs text-slate-500 dark:text-slate-400 flex items-center justify-between">
+            <div className="desk-panel p-4">
+              <div className="text-xs text-desk-muted flex items-center justify-between">
                 <span>{t.support.openTickets}</span>
                 <AlertCircle className="h-4 w-4 text-red-500" />
               </div>
@@ -267,8 +264,8 @@ export function SupportModule() {
                 {openCount}
               </div>
             </div>
-            <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-desk-panel p-4">
-              <div className="text-xs text-slate-500 dark:text-slate-400 flex items-center justify-between">
+            <div className="desk-panel p-4">
+              <div className="text-xs text-desk-muted flex items-center justify-between">
                 <span>{t.support.inProgressTickets}</span>
                 <Clock className="h-4 w-4 text-amber-500" />
               </div>
@@ -276,8 +273,8 @@ export function SupportModule() {
                 {inProgressCount}
               </div>
             </div>
-            <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-desk-panel p-4">
-              <div className="text-xs text-slate-500 dark:text-slate-400 flex items-center justify-between">
+            <div className="desk-panel p-4">
+              <div className="text-xs text-desk-muted flex items-center justify-between">
                 <span>{t.support.resolvedTickets}</span>
                 <CheckCircle2 className="h-4 w-4 text-emerald-500" />
               </div>
@@ -285,8 +282,8 @@ export function SupportModule() {
                 {resolvedCount}
               </div>
             </div>
-            <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-desk-panel p-4">
-              <div className="text-xs text-slate-500 dark:text-slate-400 flex items-center justify-between">
+            <div className="desk-panel p-4">
+              <div className="text-xs text-desk-muted flex items-center justify-between">
                 <span>{t.support.slaTarget}</span>
                 <Headphones className="h-4 w-4 text-[#00AEEF]" />
               </div>
@@ -297,7 +294,7 @@ export function SupportModule() {
           </div>
 
           {/* Search & Status Filters */}
-          <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-desk-panel p-4 flex flex-wrap items-center justify-between gap-3">
+          <div className="desk-panel p-4 flex flex-wrap items-center justify-between gap-3">
             <div className="relative flex-1 min-w-[220px]">
               <Search className="h-4 w-4 text-slate-400 absolute start-3.5 top-1/2 -translate-y-1/2" />
               <input
@@ -309,11 +306,11 @@ export function SupportModule() {
                     ? 'ابحث برقم التذكرة (3001...) أو العنوان أو الرقم التسلسلي لجهاز ZKTeco...'
                     : 'Search by Ticket # (3001...), subject, or ZKTeco SN...'
                 }
-                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-[#090D14] ps-10 pe-4 py-2 text-xs focus:outline-none focus:ring-2 focus:ring-[#00D9F5]"
+                className="desk-field w-full ps-10 pe-4"
               />
             </div>
 
-            <div className="flex flex-wrap gap-1 p-1 rounded-xl bg-slate-100 dark:bg-[#090D14]">
+            <div className="desk-choices">
               {(
                 [
                   ['all', t.common.all],
@@ -327,11 +324,8 @@ export function SupportModule() {
                   key={id}
                   type="button"
                   onClick={() => setStatusFilter(id)}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-medium ${
-                    statusFilter === id
-                      ? 'bg-white dark:bg-[#1A2230] text-slate-900 dark:text-[#00D9F5] shadow-sm'
-                      : 'text-slate-500'
-                  }`}
+                  aria-pressed={statusFilter === id}
+                  className="desk-choice"
                 >
                   {label}
                 </button>
@@ -344,7 +338,7 @@ export function SupportModule() {
             {/* Left: Tickets List */}
             <div className="lg:col-span-5 space-y-2.5">
               {filteredTickets.length === 0 ? (
-                <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-desk-panel">
+                <div className="desk-panel">
                   <EmptyState title={t.common.emptyTitle} description={t.common.emptyDesc} />
                 </div>
               ) : (
@@ -358,7 +352,7 @@ export function SupportModule() {
                       className={`w-full text-start rounded-2xl border p-4 transition-colors space-y-2 ${
                         isSelected
                           ? 'border-[#00D9F5] bg-[#00D9F5]/[0.05] dark:bg-[#11161F]'
-                          : 'border-slate-200 dark:border-slate-800 bg-desk-panel hover:border-slate-300 dark:hover:border-slate-700'
+                          : 'border-desk-line bg-desk-panel hover:border-slate-300 dark:hover:border-slate-700'
                       }`}
                     >
                       <div className="flex items-center justify-between gap-2">
@@ -377,10 +371,10 @@ export function SupportModule() {
                           />
                         </div>
                       </div>
-                      <div className="text-xs font-bold text-slate-900 dark:text-white line-clamp-1">
+                      <div className="text-xs font-bold text-desk-ink line-clamp-1">
                         {tkt.subject}
                       </div>
-                      <div className="text-[11px] text-slate-500 dark:text-slate-400 line-clamp-2">
+                      <div className="text-[11px] text-desk-muted line-clamp-2">
                         {tkt.description}
                       </div>
                       <div className="flex items-center justify-between text-[10.5px] text-slate-400 pt-1">
@@ -396,12 +390,12 @@ export function SupportModule() {
             {/* Right: Selected Ticket Details & Thread */}
             <div className="lg:col-span-7">
               {!selectedTicket ? (
-                <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-desk-panel p-8">
+                <div className="desk-panel p-8">
                   <EmptyState title={t.common.emptyTitle} description={t.common.emptyDesc} />
                 </div>
               ) : (
-                <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-desk-panel p-5 space-y-4">
-                  <div className="flex flex-wrap items-start justify-between gap-3 pb-3 border-b border-slate-200 dark:border-slate-800">
+                <div className="desk-panel p-5 space-y-4">
+                  <div className="flex flex-wrap items-start justify-between gap-3 pb-3 border-b border-desk-line">
                     <div>
                       <div className="flex flex-wrap items-center gap-2">
                         <span className="font-mono text-xs font-bold text-[#00AEEF]">
@@ -418,7 +412,7 @@ export function SupportModule() {
                         />
                       </div>
                       <h2 className="text-base font-bold mt-1.5">{selectedTicket.subject}</h2>
-                      <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-1 flex flex-wrap gap-x-3 gap-y-1">
+                      <div className="text-[11px] text-desk-muted mt-1 flex flex-wrap gap-x-3 gap-y-1">
                         <span>{t.support.categories[selectedTicket.category]}</span>
                         {selectedTicket.affectedModule && (
                           <span>· {selectedTicket.affectedModule}</span>
@@ -449,7 +443,7 @@ export function SupportModule() {
                             updateSupportTicketStatus(selectedTicket.id, 'closed');
                             toast.info(`${selectedTicket.ticketNumber} closed`);
                           }}
-                          className="px-2.5 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 text-[11px] font-medium"
+                          className="px-2.5 py-1.5 rounded-lg border border-desk-line text-[11px] font-medium"
                         >
                           {t.support.closeTicket}
                         </button>
@@ -470,7 +464,7 @@ export function SupportModule() {
                       <button
                         type="button"
                         onClick={() => setDeleteTarget(selectedTicket)}
-                        className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 hover:border-red-500 text-red-500"
+                        className="p-1.5 rounded-lg border border-desk-line hover:border-red-500 text-red-500"
                         title={t.common.delete}
                       >
                         <Trash2 className="h-3.5 w-3.5" />
@@ -479,7 +473,7 @@ export function SupportModule() {
                   </div>
 
                   {/* Ticket Body + Context */}
-                  <div className="rounded-xl bg-slate-50 dark:bg-[#090D14] border border-slate-200/80 dark:border-slate-800 p-4 space-y-3">
+                  <div className="rounded-xl bg-desk-nav border border-desk-line p-4 space-y-3">
                     <p className="text-xs leading-relaxed text-slate-700 dark:text-slate-200 whitespace-pre-wrap">
                       {selectedTicket.description}
                     </p>
@@ -487,10 +481,10 @@ export function SupportModule() {
                       <img
                         src={selectedTicket.attachmentUrl}
                         alt="Ticket attachment"
-                        className="max-h-56 rounded-xl border border-slate-300 dark:border-slate-700 object-contain"
+                        className="max-h-56 rounded-xl border border-desk-line object-contain"
                       />
                     )}
-                    <div className="pt-2 border-t border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2 text-[10.5px] text-slate-500">
+                    <div className="pt-2 border-t border-desk-line flex flex-wrap items-center justify-between gap-2 text-[10.5px] text-slate-500">
                       <span>
                         {selectedTicket.contactName} ·{' '}
                         <span className="font-mono">{selectedTicket.contactPhone}</span>
@@ -507,7 +501,7 @@ export function SupportModule() {
                         className={`rounded-xl p-3 border text-xs ${
                           rep.authorRole === 'ragnos_support'
                             ? 'bg-[#00D9F5]/[0.07] border-[#00D9F5]/30'
-                            : 'bg-slate-50 dark:bg-[#090D14] border-slate-200 dark:border-slate-800'
+                            : 'bg-desk-nav border-desk-line'
                         }`}
                       >
                         <div className="flex items-center justify-between gap-2 mb-1">
@@ -539,14 +533,14 @@ export function SupportModule() {
                       setReplyText('');
                       toast.success(language === 'ar' ? 'تم إرسال الرد' : 'Reply added');
                     }}
-                    className="space-y-2 pt-2 border-t border-slate-200 dark:border-slate-800"
+                    className="space-y-2 pt-2 border-t border-desk-line"
                   >
                     <textarea
                       rows={2}
                       value={replyText}
                       onChange={(e) => setReplyText(e.target.value)}
                       placeholder={t.support.replyPlaceholder}
-                      className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-[#090D14] px-3 py-2 text-xs focus:outline-none focus:ring-2 focus:ring-[#00D9F5]"
+                      className="desk-field w-full"
                     />
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <button
@@ -561,14 +555,14 @@ export function SupportModule() {
                           );
                           toast.info(t.support.simulateSupportReply);
                         }}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 text-[11px] font-medium hover:border-[#00D9F5]"
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-desk-line text-[11px] font-medium hover:border-[#00D9F5]"
                       >
                         <Headphones className="h-3.5 w-3.5 text-[#00AEEF]" />
                         <span>{t.support.simulateSupportReply}</span>
                       </button>
                       <button
                         type="submit"
-                        className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-xl bg-[#00AEEF] hover:bg-[#00D9F5] text-[#090D14] text-xs font-bold"
+                        className="desk-primary text-sm"
                       >
                         <Send className="h-3.5 w-3.5" />
                         <span>{t.support.addReply}</span>
@@ -585,7 +579,7 @@ export function SupportModule() {
       {/* TAB 2: About Ragnos GymOS */}
       {tab === 'about_ragnos' && (
         <div className="space-y-5">
-          <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-desk-panel p-6 flex flex-col md:flex-row md:items-center justify-between gap-6">
+          <div className="desk-panel p-6 flex flex-col md:flex-row md:items-center justify-between gap-6">
             <div className="flex items-start gap-4">
               <BrandLogo
                 src={OFFICIAL_LOGO_PATH}
@@ -603,7 +597,7 @@ export function SupportModule() {
                     v2.6.0 · Build July 2026
                   </span>
                 </div>
-                <p className="text-xs text-slate-600 dark:text-slate-300 mt-1.5 max-w-2xl leading-relaxed">
+                <p className="text-xs text-desk-secondary mt-1.5 max-w-2xl leading-relaxed">
                   {t.support.aboutRagnosDesc}
                 </p>
                 <div className="mt-3 flex flex-wrap items-center gap-3 text-[11px] text-slate-500">
@@ -624,7 +618,7 @@ export function SupportModule() {
             <button
               type="button"
               onClick={() => openNewTicketModal('feature_request')}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#00AEEF] text-[#090D14] text-xs font-bold shrink-0"
+              className="desk-primary text-sm shrink-0"
             >
               <MessageSquarePlus className="h-4 w-4" />
               <span>{t.support.raiseTicket}</span>
@@ -665,7 +659,7 @@ export function SupportModule() {
               return (
                 <div
                   key={i}
-                  className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-desk-panel p-5 space-y-2.5"
+                  className="desk-panel p-5 space-y-2.5"
                 >
                   <div className="h-10 w-10 rounded-xl bg-[#00D9F5]/10 border border-[#00D9F5]/25 flex items-center justify-center">
                     <Icon className="h-5 w-5 text-[#00AEEF]" />
@@ -673,7 +667,7 @@ export function SupportModule() {
                   <h3 className="text-sm font-bold">
                     {language === 'ar' ? card.titleAr : card.titleEn}
                   </h3>
-                  <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+                  <p className="text-xs text-desk-secondary leading-relaxed">
                     {language === 'ar' ? card.descAr : card.descEn}
                   </p>
                 </div>
@@ -682,7 +676,7 @@ export function SupportModule() {
           </div>
 
           {/* Support SLA & Channels */}
-          <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-desk-panel p-5 grid grid-cols-1 sm:grid-cols-3 gap-4">
+          <div className="desk-panel p-5 grid grid-cols-1 sm:grid-cols-3 gap-4">
             <div className="flex items-center gap-3">
               <div className="h-10 w-10 rounded-xl bg-emerald-500/10 flex items-center justify-center">
                 <Phone className="h-5 w-5 text-emerald-500" />
@@ -717,13 +711,13 @@ export function SupportModule() {
       {/* TAB 3: About Developers */}
       {tab === 'about_dev' && (
         <div className="space-y-5">
-          <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-desk-panel p-6 space-y-5">
+          <div className="desk-panel p-6 space-y-5">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
                 <h2 className="text-base font-extrabold tracking-tight">
                   {language === 'ar' ? 'فريق هندسة وتطوير نظام راغنوس' : 'Ragnos GymOS Engineering Team'}
                 </h2>
-                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                <p className="text-xs text-desk-muted mt-0.5">
                   {t.support.aboutDevDesc}
                 </p>
               </div>
@@ -741,7 +735,7 @@ export function SupportModule() {
 
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
               {/* Developer 1: Yasir */}
-              <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-[#090D14] p-5 flex items-start gap-4">
+              <div className="rounded-2xl border border-desk-line bg-desk-nav p-5 flex items-start gap-4">
                 <div className="flex size-14 shrink-0 items-center justify-center rounded-xl border border-desk-line bg-desk-raised text-lg font-medium text-desk-ink">
                   YA
                 </div>
@@ -757,7 +751,7 @@ export function SupportModule() {
                       <span>Frontend &amp; ZKTeco Client</span>
                     </span>
                   </div>
-                  <p className="text-xs text-slate-600 dark:text-slate-300 mt-1.5 leading-relaxed">
+                  <p className="text-xs text-desk-secondary mt-1.5 leading-relaxed">
                     {language === 'ar'
                       ? 'متخصص في هندسة واجهات أنظمة إدارة الأندية الرياضية في الكويت، وربط بوابات ZKTeco للتعرف على الوجه (<١ ثانية)، ودعم العربية RTL واستوديو الطباعة الاحترافي.'
                       : 'Systems & UI architect specializing in Kuwait fitness ERP interfaces, ZKTeco biometric gate terminal UX (<1s verification), EN/AR RTL engineering, and A4/80mm Print Studio.'}
@@ -776,7 +770,7 @@ export function SupportModule() {
               </div>
 
               {/* Developer 2: Aaqib */}
-              <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-[#090D14] p-5 flex items-start gap-4">
+              <div className="rounded-2xl border border-desk-line bg-desk-nav p-5 flex items-start gap-4">
                 <div className="flex size-14 shrink-0 items-center justify-center rounded-xl border border-desk-line bg-desk-raised text-lg font-medium text-desk-ink">
                   AQ
                 </div>
@@ -792,7 +786,7 @@ export function SupportModule() {
                       <span>Backend &amp; Database</span>
                     </span>
                   </div>
-                  <p className="text-xs text-slate-600 dark:text-slate-300 mt-1.5 leading-relaxed">
+                  <p className="text-xs text-desk-secondary mt-1.5 leading-relaxed">
                     {language === 'ar'
                       ? 'مسؤول عن تصميم قواعد البيانات (Oracle / SQL)، وخدمات REST API، ومزامنة خادم ZKTeco ADMS لتسجيل الدخول والخروج وتحديث لوحة التحكم، وأمن المصادقة والصلاحيات.'
                       : 'Architects relational database schemas (Oracle / SQL), REST API services, ZKTeco ADMS server push & check-in/check-out telemetry pipelines, and PBKDF2 security/RBAC enforcement.'}
@@ -812,8 +806,8 @@ export function SupportModule() {
             </div>
 
             {/* Tech Stack & Release Highlights */}
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-2 border-t border-slate-200 dark:border-slate-800">
-              <div className="rounded-xl bg-slate-50 dark:bg-[#090D14] border border-slate-200 dark:border-slate-800 p-4 space-y-2.5">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-2 border-t border-desk-line">
+              <div className="rounded-xl bg-desk-nav border border-desk-line p-4 space-y-2.5">
                 <div className="text-xs font-bold flex items-center gap-1.5">
                   <Code2 className="h-4 w-4 text-[#00AEEF]" />
                   <span>
@@ -835,7 +829,7 @@ export function SupportModule() {
                   ].map((tech) => (
                     <span
                       key={tech}
-                      className="px-2.5 py-1 rounded-lg bg-desk-panel border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-200"
+                      className="px-2.5 py-1 rounded-lg bg-desk-panel border border-desk-line text-slate-700 dark:text-slate-200"
                     >
                       {tech}
                     </span>
@@ -843,14 +837,14 @@ export function SupportModule() {
                 </div>
               </div>
 
-              <div className="rounded-xl bg-slate-50 dark:bg-[#090D14] border border-slate-200 dark:border-slate-800 p-4 space-y-2">
+              <div className="rounded-xl bg-desk-nav border border-desk-line p-4 space-y-2">
                 <div className="text-xs font-bold flex items-center gap-1.5">
                   <Cpu className="h-4 w-4 text-emerald-500" />
                   <span>
                     {language === 'ar' ? 'أحدث التحديثات (v2.6.0)' : 'Recent Engineering Releases'}
                   </span>
                 </div>
-                <ul className="space-y-1.5 text-xs text-slate-600 dark:text-slate-300">
+                <ul className="space-y-1.5 text-xs text-desk-secondary">
                   <li>
                     <span className="font-mono text-emerald-500 font-semibold">v2.6.0</span> — ZKTeco
                     SpeedFace/ProFace &lt;1s gate controller, automatic membership verification &amp;
@@ -885,7 +879,8 @@ export function SupportModule() {
               <select
                 value={category}
                 onChange={(e) => setCategory(e.target.value as SupportTicketCategory)}
-                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#090D14] px-3 py-2 text-xs"
+                aria-label={t.support.category}
+                className="desk-field w-full"
               >
                 {(Object.keys(t.support.categories) as SupportTicketCategory[]).map((cat) => (
                   <option key={cat} value={cat}>
@@ -899,7 +894,8 @@ export function SupportModule() {
               <select
                 value={priority}
                 onChange={(e) => setPriority(e.target.value as SupportTicketPriority)}
-                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#090D14] px-3 py-2 text-xs"
+                aria-label={t.support.priority}
+                className="desk-field w-full"
               >
                 {(Object.keys(t.support.priorities) as SupportTicketPriority[]).map((pri) => (
                   <option key={pri} value={pri}>
@@ -922,7 +918,8 @@ export function SupportModule() {
                   ? 'مثال: بوابة ZKTeco الرئيسية لا تفتح عند مسح الوجه'
                   : 'e.g. Men Gate SpeedFace-V5L relay timeout or billing inquiry'
               }
-              className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#090D14] px-3 py-2 text-xs"
+              aria-label={t.support.subject}
+              className="desk-field w-full"
             />
           </div>
 
@@ -933,7 +930,8 @@ export function SupportModule() {
                 type="text"
                 value={affectedModule}
                 onChange={(e) => setAffectedModule(e.target.value)}
-                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#090D14] px-3 py-2 text-xs"
+                aria-label={t.support.affectedModule}
+                className="desk-field w-full"
               />
             </div>
             <div>
@@ -941,7 +939,8 @@ export function SupportModule() {
               <select
                 value={deviceSerial}
                 onChange={(e) => setDeviceSerial(e.target.value)}
-                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#090D14] px-3 py-2 text-xs font-mono"
+                aria-label={t.support.deviceSerial}
+                className="desk-field w-full font-mono"
               >
                 <option value="">— None / Software Only —</option>
                 {zktecoDevices.map((d) => (
@@ -965,7 +964,8 @@ export function SupportModule() {
                   ? 'اشرح المشكلة بالتفصيل، أو رقم العضو أو رسالة الخطأ الظاهرة...'
                   : 'Describe what happened, steps to reproduce, or member/device details...'
               }
-              className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#090D14] px-3 py-2 text-xs"
+              aria-label={t.support.description}
+              className="desk-field w-full"
             />
           </div>
 
@@ -977,7 +977,8 @@ export function SupportModule() {
                 required
                 value={contactName}
                 onChange={(e) => setContactName(e.target.value)}
-                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#090D14] px-3 py-2 text-xs"
+                aria-label={t.support.contactName}
+                className="desk-field w-full"
               />
             </div>
             <div>
@@ -993,7 +994,7 @@ export function SupportModule() {
           </div>
 
           <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-            <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 hover:border-[#00D9F5] text-xs font-medium cursor-pointer">
+            <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-desk-line hover:border-[#00D9F5] text-xs font-medium cursor-pointer">
               <Upload className="h-3.5 w-3.5" />
               <span>{t.support.attachment}</span>
               <input
@@ -1016,14 +1017,14 @@ export function SupportModule() {
             <button
               type="button"
               onClick={() => setTicketModalOpen(false)}
-              className="px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 text-xs"
+              className="desk-control text-sm"
             >
               {t.common.cancel}
             </button>
             <button
               type="submit"
               data-testid="submit-support-ticket-btn"
-              className="px-4 py-1.5 rounded-xl bg-[#00AEEF] hover:bg-[#00D9F5] text-[#090D14] text-xs font-bold"
+              className="desk-primary text-sm"
             >
               {t.support.submitTicket}
             </button>

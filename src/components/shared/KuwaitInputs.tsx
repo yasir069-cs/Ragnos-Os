@@ -3,6 +3,7 @@ import {
   extractKuwaitLocalDigits,
   normalizeCivilIdInput,
 } from '../../lib/gymCalculations';
+import { normalizeDisplayDigits } from '../../lib/branding';
 
 export function KuwaitPhoneInput({
   id,
@@ -24,16 +25,16 @@ export function KuwaitPhoneInput({
   const localDigits = extractKuwaitLocalDigits(value);
 
   const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const nextDigits = extractKuwaitLocalDigits(e.target.value);
+    const nextDigits = extractKuwaitLocalDigits(normalizeDisplayDigits(e.target.value));
     onChange(nextDigits ? `+965 ${nextDigits}` : '');
   };
 
   return (
     <div
       dir="ltr"
-      className={`flex items-center rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#090D14] overflow-hidden focus-within:ring-2 focus-within:ring-[#00D9F5] ${className}`}
+      className={`flex min-h-10 min-w-0 items-stretch overflow-hidden rounded-lg border border-desk-line bg-desk-nav focus-within:border-desk-accent focus-within:ring-2 focus-within:ring-desk-accent/35 ${className}`}
     >
-      <span className="px-2.5 py-2 text-xs font-mono font-semibold bg-slate-100 dark:bg-[#141A24] text-slate-700 dark:text-[#00D9F5] border-r border-slate-200 dark:border-slate-700 select-none shrink-0">
+      <span className="flex shrink-0 select-none items-center border-e border-desk-line bg-desk-raised px-3 font-mono text-xs text-desk-secondary">
         +965
       </span>
       <input
@@ -46,13 +47,13 @@ export function KuwaitPhoneInput({
         placeholder={placeholder}
         value={localDigits}
         onChange={handleChange}
-        className="w-full min-w-0 bg-transparent px-2.5 py-2 text-xs font-mono text-slate-900 dark:text-slate-100 focus:outline-none"
+        className="min-w-0 flex-1 bg-transparent px-3 py-2 font-mono text-sm text-desk-ink outline-none placeholder:text-desk-muted"
       />
       <span
-        className={`pe-2.5 text-[10px] font-mono tabular-nums shrink-0 ${
+        className={`flex shrink-0 items-center pe-3 font-mono text-xs tabular-nums ${
           localDigits.length === 8
             ? 'text-emerald-600 dark:text-emerald-400 font-semibold'
-            : 'text-slate-400'
+            : 'text-desk-muted'
         }`}
       >
         {localDigits.length}/8
@@ -85,29 +86,30 @@ export function CivilIdInput({
   return (
     <div
       dir="ltr"
-      className={`flex items-center rounded-xl border ${
+      className={`flex min-h-10 min-w-0 items-stretch overflow-hidden rounded-lg border ${
         isInvalid
           ? 'border-red-500 dark:border-red-500'
-          : 'border-slate-300 dark:border-slate-700'
-      } bg-white dark:bg-[#090D14] overflow-hidden focus-within:ring-2 focus-within:ring-[#00D9F5] ${className}`}
+          : 'border-desk-line'
+      } bg-desk-nav focus-within:ring-2 focus-within:ring-desk-accent/35 ${className}`}
     >
       <input
         id={id}
         type="text"
         inputMode="numeric"
         maxLength={12}
+        aria-invalid={isInvalid || undefined}
         required={required}
         aria-label={ariaLabel}
         placeholder={placeholder}
         value={digits}
-        onChange={(e) => onChange(normalizeCivilIdInput(e.target.value))}
-        className="w-full min-w-0 bg-transparent px-3 py-2 text-xs font-mono text-slate-900 dark:text-slate-100 focus:outline-none"
+        onChange={(e) => onChange(normalizeCivilIdInput(normalizeDisplayDigits(e.target.value)))}
+        className="min-w-0 flex-1 bg-transparent px-3 py-2 font-mono text-sm text-desk-ink outline-none placeholder:text-desk-muted"
       />
       <span
-        className={`pe-2.5 text-[10px] font-mono tabular-nums shrink-0 ${
+        className={`flex shrink-0 items-center pe-3 font-mono text-xs tabular-nums ${
           digits.length === 12
             ? 'text-emerald-600 dark:text-emerald-400 font-semibold'
-            : 'text-slate-400'
+            : 'text-desk-muted'
         }`}
       >
         {digits.length}/12

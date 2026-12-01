@@ -1,5 +1,5 @@
 import React from 'react';
-import { Sparkles } from 'lucide-react';
+import { Languages } from 'lucide-react';
 import { suggestArabicText } from '../../lib/arabicTransliterate';
 import { useRagnosStore } from '../../stores/useRagnosStore';
 
@@ -17,18 +17,18 @@ export function ArabicSuggestHelper({
   if (!suggestion || suggestion === arabicValue.trim()) return null;
 
   return (
-    <div className="mt-1.5 flex items-center justify-between gap-2 text-[11px]">
+    <div className="mt-2">
       <button
         type="button"
         onClick={() => onApply(suggestion)}
-        className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-[#00AEEF]/40 bg-[#00AEEF]/10 text-[#0077B6] dark:text-[#00D9F5] hover:bg-[#00AEEF]/20 transition-colors"
+        className="desk-control max-w-full flex-wrap justify-start py-1 text-xs"
       >
-        <Sparkles className="h-3 w-3 shrink-0" />
-        <span dir="rtl" className="font-arabic font-medium">
+        <Languages size={16} strokeWidth={1.5} className="shrink-0" aria-hidden="true" />
+        <bdi dir="rtl" lang="ar" className="min-w-0 break-words font-medium">
           {suggestion}
-        </span>
-        <span className="text-[10px] opacity-80">
-          · {language === 'ar' ? 'استخدام المقترح' : 'Use Arabic'}
+        </bdi>
+        <span className="text-desk-muted">
+          {language === 'ar' ? 'استخدام المقترح' : 'Use Arabic'}
         </span>
       </button>
     </div>

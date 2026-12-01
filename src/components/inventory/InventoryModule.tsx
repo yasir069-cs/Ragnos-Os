@@ -151,14 +151,13 @@ export function InventoryModule() {
   };
 
   return (
-    <div className="space-y-5" data-testid="inventory-stock-module">
-      <div className="flex flex-wrap items-center justify-between gap-3">
+    <div className="space-y-6" data-testid="inventory-stock-module">
+      <div className="desk-module-header">
         <div>
-          <h1 className="text-xl font-bold tracking-tight flex items-center gap-2">
-            <Package className="h-5 w-5 text-[#00AEEF]" />
+          <h1 className="desk-heading">
             <span>{t.inventory.title}</span>
           </h1>
-          <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 tabular-nums">
+          <p className="desk-caption tabular-nums">
             {inventory.length} {isAr ? 'صنف' : 'SKUs'} · {totalUnitsOnHand}{' '}
             {isAr ? 'وحدة متوفرة' : 'units on hand'} · {lowStockCount} {t.inventory.lowStock}
           </p>
@@ -169,7 +168,7 @@ export function InventoryModule() {
             type="button"
             onClick={handleExportStockCsv}
             data-testid="export-stock-csv-btn"
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-desk-panel hover:border-[#00D9F5] text-xs font-semibold transition-colors whitespace-nowrap"
+            className="desk-control text-sm whitespace-nowrap"
           >
             <Download className="h-4 w-4 text-[#00AEEF]" />
             <span>{isAr ? 'تصدير الكميات (CSV)' : 'Export Stock CSV'}</span>
@@ -179,7 +178,7 @@ export function InventoryModule() {
             type="button"
             onClick={openAddProduct}
             data-testid="add-inventory-btn"
-            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#00AEEF] hover:bg-[#00D9F5] text-[#090D14] text-xs font-semibold transition-colors whitespace-nowrap"
+            className="desk-primary text-sm whitespace-nowrap"
           >
             <Plus className="h-4 w-4" />
             <span>{t.inventory.addProduct}</span>
@@ -189,24 +188,24 @@ export function InventoryModule() {
 
       {/* Stock Summary Strip (Quantities Only — No Monetary Valuation) */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-        <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-desk-panel p-4">
-          <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+        <div className="desk-panel p-4">
+          <div className="text-sm font-medium text-desk-muted">
             {isAr ? 'إجمالي الأصناف' : 'Total Products (SKUs)'}
           </div>
-          <div className="text-2xl font-extrabold mt-1 tabular-nums text-slate-900 dark:text-white">
+          <div className="text-2xl font-extrabold mt-1 tabular-nums text-desk-ink">
             {inventory.length}
           </div>
         </div>
-        <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-desk-panel p-4">
-          <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+        <div className="desk-panel p-4">
+          <div className="text-sm font-medium text-desk-muted">
             {isAr ? 'إجمالي الكمية المتوفرة' : 'Total Quantity On Hand'}
           </div>
           <div className="text-2xl font-extrabold mt-1 tabular-nums text-[#00AEEF]">
             {totalUnitsOnHand.toLocaleString()}
           </div>
         </div>
-        <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-desk-panel p-4">
-          <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+        <div className="desk-panel p-4">
+          <div className="text-sm font-medium text-desk-muted">
             {isAr ? 'أصناف منخفضة المخزون' : 'Low Stock Alerts'}
           </div>
           <div className="text-2xl font-extrabold mt-1 tabular-nums text-amber-600 dark:text-amber-400">
@@ -216,18 +215,15 @@ export function InventoryModule() {
       </div>
 
       {/* Category & Low Stock Filter */}
-      <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-desk-panel p-4 flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-1 p-1 rounded-xl bg-slate-100 dark:bg-[#090D14]">
+      <div className="desk-panel p-4 flex flex-wrap items-center justify-between gap-3">
+        <div className="desk-choices">
           {CATEGORIES.map((c) => (
             <button
               key={c}
               type="button"
               onClick={() => setCategory(c)}
-              className={`px-3 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap ${
-                category === c
-                  ? 'bg-white dark:bg-[#1A2230] text-slate-900 dark:text-[#00D9F5] shadow-sm'
-                  : 'text-slate-600 dark:text-slate-400'
-              }`}
+              aria-pressed={category === c}
+              className="desk-choice whitespace-nowrap"
             >
               {c === 'ALL' ? t.common.all : c}
             </button>
@@ -239,7 +235,7 @@ export function InventoryModule() {
             type="checkbox"
             checked={lowStockOnly}
             onChange={(e) => setLowStockOnly(e.target.checked)}
-            className="rounded border-slate-300 dark:border-slate-700"
+            className="rounded border-desk-line"
           />
           <span className="inline-flex items-center gap-1 text-amber-600 dark:text-amber-400 font-medium">
             <AlertTriangle className="h-3.5 w-3.5" />
@@ -249,33 +245,33 @@ export function InventoryModule() {
       </div>
 
       {/* Inventory Stock Table (NO Price / Cost / Value columns) */}
-      <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-desk-panel overflow-hidden">
+      <div className="desk-panel overflow-hidden">
         {filtered.length === 0 ? (
           <EmptyState title={t.common.emptyTitle} description={t.common.emptyDesc} />
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-start border-collapse">
               <thead>
-                <tr className="border-b border-slate-200 dark:border-slate-800 text-[11px] font-semibold text-slate-500 dark:text-slate-400 bg-slate-50/70 dark:bg-[#0E1116]">
-                  <th className="py-3 px-4 text-start">{t.inventory.sku}</th>
-                  <th className="py-3 px-4 text-start">{t.billing.description}</th>
-                  <th className="py-3 px-4 text-start">{t.inventory.category}</th>
-                  <th className="py-3 px-4 text-end">{isAr ? 'الكمية المتوفرة' : 'Qty On Hand'}</th>
-                  <th className="py-3 px-4 text-end">{isAr ? 'حد التنبيه' : 'Low Threshold'}</th>
-                  <th className="py-3 px-4 text-start">{t.common.status}</th>
-                  <th className="py-3 px-4 text-start">{t.inventory.batch}</th>
-                  <th className="py-3 px-4 text-start">{t.inventory.expiryDate}</th>
-                  <th className="py-3 px-4 text-end">{t.common.actions}</th>
+                <tr className="desk-table-head">
+                  <th scope="col" className="py-3 px-4 text-start">{t.inventory.sku}</th>
+                  <th scope="col" className="py-3 px-4 text-start">{t.billing.description}</th>
+                  <th scope="col" className="py-3 px-4 text-start">{t.inventory.category}</th>
+                  <th scope="col" className="py-3 px-4 text-end">{isAr ? 'الكمية المتوفرة' : 'Qty On Hand'}</th>
+                  <th scope="col" className="py-3 px-4 text-end">{isAr ? 'حد التنبيه' : 'Low Threshold'}</th>
+                  <th scope="col" className="py-3 px-4 text-start">{t.common.status}</th>
+                  <th scope="col" className="py-3 px-4 text-start">{t.inventory.batch}</th>
+                  <th scope="col" className="py-3 px-4 text-start">{t.inventory.expiryDate}</th>
+                  <th scope="col" className="py-3 px-4 text-end">{t.common.actions}</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-200 dark:divide-slate-800/80 text-xs">
+              <tbody className="divide-y divide-desk-line text-xs">
                 {filtered.map((item) => {
                   const isLow = item.stock <= item.lowStockThreshold;
                   const discontinued = item.isActive === false;
                   return (
                     <tr
                       key={item.id}
-                      className={`hover:bg-slate-50 dark:hover:bg-[#161D29]/70 ${
+                      className={`hover:bg-desk-raised ${
                         discontinued ? 'opacity-65' : ''
                       }`}
                     >
@@ -284,7 +280,7 @@ export function InventoryModule() {
                         <div>{isAr ? item.nameAr : item.nameEn}</div>
                       </td>
                       <td className="py-3 px-4">{item.category}</td>
-                      <td className="py-3 px-4 text-end font-mono font-bold tabular-nums text-slate-900 dark:text-white">
+                      <td className="py-3 px-4 text-end font-mono font-bold tabular-nums text-desk-ink">
                         {item.stock}
                       </td>
                       <td className="py-3 px-4 text-end font-mono tabular-nums text-slate-500">
@@ -312,7 +308,7 @@ export function InventoryModule() {
                               setAdjDelta('5');
                               setAdjReason('Restock');
                             }}
-                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 hover:border-[#00D9F5] text-[11px] font-medium"
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-desk-line hover:border-[#00D9F5] text-[11px] font-medium"
                           >
                             <ArrowUpDown className="h-3 w-3" />
                             <span>{t.inventory.adjustStock}</span>
@@ -323,7 +319,7 @@ export function InventoryModule() {
                             data-testid={`edit-inv-${item.sku}`}
                             aria-label={`${t.inventory.editProduct} ${item.nameEn}`}
                             title={t.inventory.editProduct}
-                            className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 hover:border-[#00D9F5]"
+                            className="p-1.5 rounded-lg border border-desk-line hover:border-[#00D9F5]"
                           >
                             <Edit3 className="h-3.5 w-3.5" />
                           </button>
@@ -371,11 +367,11 @@ export function InventoryModule() {
       </div>
 
       {/* Stock Movement History */}
-      <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-desk-panel overflow-hidden">
-        <div className="px-5 py-3.5 border-b border-slate-200 dark:border-slate-800 text-sm font-semibold">
+      <div className="desk-panel overflow-hidden">
+        <div className="px-5 py-3.5 border-b border-desk-line text-sm font-semibold">
           {t.inventory.history}
         </div>
-        <div className="divide-y divide-slate-200 dark:divide-slate-800 text-xs">
+        <div className="divide-y divide-desk-line text-xs">
           {inventoryAdjustments.map((adj) => (
             <div
               key={adj.id}
@@ -388,7 +384,7 @@ export function InventoryModule() {
                   {isAr ? adj.itemNameAr : adj.itemNameEn}
                 </span>
                 <span className="text-slate-500 mx-2">·</span>
-                <span className="text-slate-500 dark:text-slate-400">{adj.reason}</span>
+                <span className="text-desk-muted">{adj.reason}</span>
                 {adj.cancelled && (
                   <span className="ms-2">
                     <StatusText status="neutral" label={t.common.cancelled} />
@@ -458,7 +454,7 @@ export function InventoryModule() {
                 required
                 value={sku}
                 onChange={(e) => setSku(e.target.value)}
-                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#090D14] px-3 py-2 text-xs font-mono"
+                className="desk-field w-full font-mono"
               />
             </div>
             <div>
@@ -469,7 +465,7 @@ export function InventoryModule() {
                 id="inv-cat"
                 value={prodCat}
                 onChange={(e) => setProdCat(e.target.value as InventoryCategory)}
-                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#090D14] px-3 py-2 text-xs"
+                className="desk-field w-full"
               >
                 <option value="Protein">Protein</option>
                 <option value="Creatine">Creatine</option>
@@ -488,7 +484,7 @@ export function InventoryModule() {
                 required
                 value={nameEn}
                 onChange={(e) => setNameEn(e.target.value)}
-                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#090D14] px-3 py-2 text-xs"
+                className="desk-field w-full"
               />
             </div>
             <div>
@@ -501,7 +497,7 @@ export function InventoryModule() {
                 dir="rtl"
                 value={nameAr}
                 onChange={(e) => setNameAr(e.target.value)}
-                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#090D14] px-3 py-2 text-xs"
+                className="desk-field w-full"
               />
               <ArabicSuggestHelper
                 englishValue={nameEn}
@@ -519,7 +515,7 @@ export function InventoryModule() {
                 min={0}
                 value={stock}
                 onChange={(e) => setStock(e.target.value)}
-                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#090D14] px-3 py-2 text-xs font-mono"
+                className="desk-field w-full font-mono"
               />
             </div>
             <div>
@@ -532,7 +528,7 @@ export function InventoryModule() {
                 min={0}
                 value={lowThreshold}
                 onChange={(e) => setLowThreshold(e.target.value)}
-                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#090D14] px-3 py-2 text-xs font-mono"
+                className="desk-field w-full font-mono"
               />
             </div>
             <div>
@@ -544,7 +540,7 @@ export function InventoryModule() {
                 type="text"
                 value={batchNumber}
                 onChange={(e) => setBatchNumber(e.target.value)}
-                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#090D14] px-3 py-2 text-xs font-mono"
+                className="desk-field w-full font-mono"
               />
             </div>
             <div>
@@ -556,23 +552,23 @@ export function InventoryModule() {
                 type="date"
                 value={expiryDate}
                 onChange={(e) => setExpiryDate(e.target.value)}
-                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#090D14] px-3 py-2 text-xs font-mono"
+                className="desk-field w-full font-mono"
               />
             </div>
           </div>
 
-          <div className="flex justify-end gap-2 pt-3 border-t border-slate-200 dark:border-slate-800">
+          <div className="flex justify-end gap-2 pt-3 border-t border-desk-line">
             <button
               type="button"
               onClick={() => setAddOpen(false)}
-              className="px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-xs"
+              className="desk-control text-sm"
             >
               {t.common.cancel}
             </button>
             <button
               type="submit"
               data-testid="save-inventory-btn"
-              className="px-4 py-2 rounded-xl bg-[#00AEEF] text-[#090D14] text-xs font-semibold"
+              className="desk-primary text-sm"
             >
               {t.common.save}
             </button>
@@ -612,7 +608,7 @@ export function InventoryModule() {
                 type="number"
                 value={adjDelta}
                 onChange={(e) => setAdjDelta(e.target.value)}
-                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#090D14] px-3 py-2 text-xs font-mono"
+                className="desk-field w-full font-mono"
               />
             </div>
             <div>
@@ -624,20 +620,20 @@ export function InventoryModule() {
                 type="text"
                 value={adjReason}
                 onChange={(e) => setAdjReason(e.target.value)}
-                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#090D14] px-3 py-2 text-xs"
+                className="desk-field w-full"
               />
             </div>
             <div className="flex justify-end gap-2">
               <button
                 type="button"
                 onClick={() => setAdjTarget(null)}
-                className="px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 text-xs"
+                className="desk-control text-sm"
               >
                 {t.common.cancel}
               </button>
               <button
                 type="submit"
-                className="inline-flex items-center gap-1 px-4 py-1.5 rounded-xl bg-[#00AEEF] text-[#090D14] text-xs font-semibold"
+                className="desk-primary text-sm"
               >
                 <PackagePlus className="h-3.5 w-3.5" />
                 <span>{t.common.save}</span>
