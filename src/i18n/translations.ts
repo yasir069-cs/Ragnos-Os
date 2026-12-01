@@ -4,7 +4,7 @@ export const translations = {
   en: {
     brandName: 'Ragnos GymOS',
     tagline: 'Gym management for Kuwait',
-    frontendSimulationNote: 'Frontend Simulation · Ready for Future Oracle Database API',
+    demoMode: 'Demo mode · Sample data',
     nav: {
       dashboard: 'Dashboard',
       members: 'Members',
@@ -784,7 +784,7 @@ export const translations = {
   ar: {
     brandName: 'راغنوس جيم أو إس',
     tagline: 'إدارة الأندية الرياضية في الكويت',
-    frontendSimulationNote: 'محاكاة واجهة أمامية · جاهز للربط المستقبلي مع قاعدة بيانات Oracle',
+    demoMode: 'الوضع التجريبي · بيانات نموذجية',
     nav: {
       dashboard: 'لوحة التحكم',
       members: 'الأعضاء',
