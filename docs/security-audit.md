@@ -59,7 +59,7 @@ The branch avoids reading or rewriting earlier demo records in managed mode so c
 
 | Priority | Work still required |
 | --- | --- |
-| High | Locker assignment uses in-process assignment records and idempotency. Complimentary days also rely on an in-process idempotency cache. Persist the operations and idempotency keys in Oracle and test recovery and concurrent access before enabling those workflows in production. |
+| High | The follow-up moves locker booking and complimentary-day retry records to Oracle. Verify migration 12, historical data reconciliation, recovery, and concurrent access on staging. [Duplicate review](duplicate-prevention.md) |
 | High | Some renewal, visitor, training and academy payments span multiple coordinated operations. Move the financial and membership state changes into server-owned Oracle transactions and verify role and record-level access before rollout. |
 | High | Confirm the actual Express deployment, Oracle TLS and grants, backup and restore, secret rotation, database data retention and device network isolation. Review old database provisioning and demo distribution before go-live. |
 | High | Validate the new device credential handoff and receipt stock migration with representative staging records and the installed ZKTeco firmware. Ensure public ingress permits only the intended endpoints. |
@@ -69,7 +69,7 @@ The branch avoids reading or rewriting earlier demo records in managed mode so c
 
 ## Production deployment checklist
 
-1. Provision a private Oracle service and dedicated runtime account. Reconcile existing schema upgrades through 08, apply migrations 09–11 and verify grants on staging. [Oracle setup](../database/README.md)
+1. Provision a private Oracle service and dedicated runtime account. Reconcile existing schema upgrades through 08, apply migrations 09–12 and verify grants on staging. [Oracle setup](../database/README.md)
 2. Establish the site profile and an owner with a unique password. Run `node --import tsx server/security/provisionOwner.ts` with `RAGNOS_OWNER_USERNAME`, `RAGNOS_OWNER_NAME` and `RAGNOS_BOOTSTRAP_PASSWORD` injected for that command only. Review role defaults and configured payment channels before granting staff access.
 3. Set `NODE_ENV=production`, a fresh `SESSION_SECRET`, exact `ALLOWED_ORIGINS`, and the Oracle connection settings. Set `TRUST_PROXY` to the ingress address or private CIDR and have the ingress overwrite forwarded headers. Keep the console and database listener private.
 4. Keep the standalone demo on a separate origin with fixture data. Managed builds use the authenticated Express API. Dev-only iframe behavior is available through `ALLOW_DEV_IFRAME_AUTH=true`.

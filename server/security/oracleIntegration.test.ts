@@ -18,6 +18,13 @@ test('Oracle app account, bind variables, and receipt migration smoke check', {
       assert.equal(row?.VALUE, 42);
       await conn.execute('SELECT inventory_posted FROM receipts WHERE 1 = 0');
       await conn.execute('SELECT role, sections_json FROM role_permissions WHERE 1 = 0');
+      await conn.execute('SELECT id, receipt_id FROM locker_assignments WHERE 1 = 0');
+      await conn.execute('SELECT request_key FROM complimentary_grants WHERE 1 = 0');
+      const guard = await conn.execute<{ INDEX_NAME: string }>(
+        `SELECT index_name FROM all_indexes WHERE owner = SYS_CONTEXT('USERENV', 'CURRENT_SCHEMA')
+           AND uniqueness = 'UNIQUE' AND status = 'VALID' AND index_name = 'UQ_LOCKER_OCCUPIED_MEMBER'`
+      );
+      assert.equal(guard.rows?.[0]?.INDEX_NAME, 'UQ_LOCKER_OCCUPIED_MEMBER');
     });
   } finally {
     await closeOraclePool();

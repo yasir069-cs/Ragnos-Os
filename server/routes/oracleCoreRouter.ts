@@ -1,6 +1,7 @@
 import { asyncHandler } from '../security/asyncHandler.ts';
 import crypto from 'crypto';
 import type { Response, Router } from 'express';
+import type { Receipt } from '../../src/types/ragnos.ts';
 import {
   getKuwaitTodayIso,
   previewMembershipUpgrade,
@@ -43,6 +44,8 @@ import { recordStaffActivity } from '../services/activityLogService.ts';
 import { verifyAndProcessGateScan } from '../services/zktecoVerification.ts';
 import { canUserUsePaymentMethod } from '../../src/lib/modules4to10.ts';
 import { readPaymentMethods } from '../services/paymentMethods.ts';
+import { mapLocker, mapLockerHistory } from '../services/lockerAssignments.ts';
+import { mapReceiptRow, writeReceipt } from '../services/receipts.ts';
 import { aggregateStockItems } from '../services/receiptInventory.ts';
 import { enqueueDoorOpenCommand, isIpAllowedForAdms } from './zktecoAdms.ts';
 import { isProductionRequest } from '../security/runtimeConfig.ts';
@@ -175,6 +178,22 @@ export function mapPlanRow(p: Record<string, unknown>) {
   };
 }
 
+const membershipHistoryRows = `
+  SELECT id, member_id, action, old_plan_id, old_plan_name_en, old_plan_name_ar,
+         new_plan_id, new_plan_name_en, new_plan_name_ar, old_start_date, old_end_date,
+         new_start_date, new_end_date, duration_label_en, duration_label_ar, bonus_days_included,
+         gross_kwd, discount_kwd, net_kwd, receipt_id, receipt_number, performed_by_name,
+         performed_by_role, event_timestamp, note
+    FROM membership_history
+  UNION ALL
+  SELECT request_key, member_id, 'complimentary_days', plan_id, plan_name_en, plan_name_ar,
+         plan_id, NVL(plan_name_en, plan_id), NVL(plan_name_ar, plan_id), start_date, old_end_date,
+         start_date, new_end_date, '+' || TO_CHAR(extra_days) || ' Complimentary Days',
+         '+' || TO_CHAR(extra_days) || ' أيام مجانية', extra_days,
+         0, 0, 0, CAST(NULL AS VARCHAR2(64)), CAST(NULL AS VARCHAR2(64)), granted_by, 'admin',
+         event_timestamp, reason
+    FROM complimentary_grants`;
+
 export function mapMembershipHistoryRow(r: Record<string, unknown>) {
   return {
     id: String(r.ID),
@@ -202,58 +221,6 @@ export function mapMembershipHistoryRow(r: Record<string, unknown>) {
     performedByRole: String(r.PERFORMED_BY_ROLE),
     timestamp: String(r.EVENT_TIMESTAMP),
     note: r.NOTE ? String(r.NOTE) : undefined,
-  };
-}
-
-export function mapReceiptRow(
-  r: Record<string, unknown>,
-  itemsByReceipt: Map<string, unknown[]>
-) {
-  const paidAmt = Number(r.PAID_AMOUNT_KWD);
-  const cashKwd = Number(r.CASH_KWD ?? 0);
-  const knetKwd = Number(r.KNET_KWD ?? 0);
-  const cardKwd = Number(r.CARD_KWD ?? 0);
-  const bankTransferKwd = Number(r.BANK_TRANSFER_KWD ?? 0);
-  const hasBreakdown = cashKwd + knetKwd + cardKwd + bankTransferKwd > 0;
-  return {
-    id: String(r.ID),
-    receiptNumber: String(r.RECEIPT_NUMBER),
-    createdAt: String(r.CREATED_AT),
-    memberId: r.MEMBER_ID ? String(r.MEMBER_ID) : '',
-    visitorId: r.VISITOR_ID ? String(r.VISITOR_ID) : undefined,
-    purpose: r.PURPOSE ? String(r.PURPOSE) : undefined,
-    linkedEntityId: r.LINKED_ENTITY_ID ? String(r.LINKED_ENTITY_ID) : undefined,
-    idempotencyKey: r.IDEMPOTENCY_KEY ? String(r.IDEMPOTENCY_KEY) : undefined,
-    memberNameEn: String(r.MEMBER_NAME_EN),
-    memberNameAr: String(r.MEMBER_NAME_AR),
-    memberCode: String(r.MEMBER_CODE),
-    memberPhone: String(r.MEMBER_PHONE),
-    memberGender: String(r.MEMBER_GENDER),
-    membershipStartDate: r.MEMBERSHIP_START_DATE ? String(r.MEMBERSHIP_START_DATE) : undefined,
-    membershipEndDate: r.MEMBERSHIP_END_DATE ? String(r.MEMBERSHIP_END_DATE) : undefined,
-    items: itemsByReceipt.get(String(r.ID)) || [],
-    subtotalKwd: Number(r.SUBTOTAL_KWD),
-    discountKwd: Number(r.DISCOUNT_KWD),
-    discountReason: r.DISCOUNT_REASON ? String(r.DISCOUNT_REASON) : undefined,
-    approvedBy: r.APPROVED_BY ? String(r.APPROVED_BY) : undefined,
-    remarks: r.REMARKS ? String(r.REMARKS) : undefined,
-    taxRatePercent: Number(r.TAX_RATE_PERCENT),
-    taxAmountKwd: Number(r.TAX_AMOUNT_KWD),
-    lockerDepositKwd: Number(r.LOCKER_DEPOSIT_KWD),
-    grandTotalKwd: Number(r.GRAND_TOTAL_KWD),
-    paidAmountKwd: paidAmt,
-    paymentMethod: (r.PAYMENT_METHOD || 'knet') as string,
-    paymentMethodId: r.PAYMENT_METHOD_ID ? String(r.PAYMENT_METHOD_ID) : undefined,
-    paymentMethodLabelEn: r.PAYMENT_METHOD_LABEL_EN ? String(r.PAYMENT_METHOD_LABEL_EN) : undefined,
-    paymentMethodLabelAr: r.PAYMENT_METHOD_LABEL_AR ? String(r.PAYMENT_METHOD_LABEL_AR) : undefined,
-    paymentBreakdown: hasBreakdown
-      ? { cashKwd, knetKwd, cardKwd, bankTransferKwd }
-      : { cashKwd: 0, knetKwd: paidAmt, cardKwd: 0, bankTransferKwd: 0 },
-    status: String(r.STATUS),
-    format: String(r.FORMAT),
-    createdByRole: String(r.CREATED_BY_ROLE),
-    createdByName: String(r.CREATED_BY_NAME),
-    gymSnapshot: safeJsonParse(r.GYM_SNAPSHOT_JSON, {}),
   };
 }
 
@@ -390,6 +357,7 @@ export function registerOracleCoreRoutes(router: Router): void {
           ptRes,
           ptLogRes,
           lockerRes,
+          lockerHistoryRes,
           acaRes,
           acaEnrRes,
           visRes,
@@ -409,7 +377,7 @@ export function registerOracleCoreRoutes(router: Router): void {
             ? conn.execute<Record<string, unknown>>(`SELECT * FROM members ORDER BY created_at DESC, member_code ASC`)
             : Promise.resolve({ rows: [] as Record<string, unknown>[] }),
           cfg.sections.members
-            ? conn.execute<Record<string, unknown>>(`SELECT * FROM membership_history ORDER BY event_timestamp ASC`)
+            ? conn.execute<Record<string, unknown>>(`SELECT * FROM (${membershipHistoryRows}) ORDER BY event_timestamp ASC`)
             : Promise.resolve({ rows: [] as Record<string, unknown>[] }),
           cfg.sections.attendance
             ? conn.execute<Record<string, unknown>>(`SELECT * FROM attendance_records ORDER BY attendance_date DESC, check_in_time DESC`)
@@ -446,6 +414,9 @@ export function registerOracleCoreRoutes(router: Router): void {
             : Promise.resolve({ rows: [] as Record<string, unknown>[] }),
           cfg.sections.lockers
             ? conn.execute<Record<string, unknown>>(`SELECT * FROM lockers ORDER BY locker_number ASC`)
+            : Promise.resolve({ rows: [] as Record<string, unknown>[] }),
+          cfg.sections.lockers
+            ? conn.execute<Record<string, unknown>>('SELECT * FROM locker_assignments ORDER BY event_timestamp DESC')
             : Promise.resolve({ rows: [] as Record<string, unknown>[] }),
           cfg.sections.academy
             ? conn.execute<Record<string, unknown>>(`SELECT * FROM academy_programs`)
@@ -742,17 +713,8 @@ export function registerOracleCoreRoutes(router: Router): void {
             time: l.SESSION_TIME,
             notes: l.NOTES || '',
           })),
-          lockers: (lockerRes.rows || []).map((l) => ({
-            id: l.ID,
-            lockerNumber: l.LOCKER_NUMBER,
-            gender: l.GENDER,
-            status: l.STATUS,
-            assignedMemberId: l.ASSIGNED_MEMBER_ID || undefined,
-            monthlyFeeKwd: Number(l.MONTHLY_FEE_KWD),
-            depositKwd: Number(l.DEPOSIT_KWD),
-            startDate: l.START_DATE || undefined,
-            endDate: l.END_DATE || undefined,
-          })),
+          lockers: (lockerRes.rows ?? []).map(mapLocker),
+          lockerAssignments: (lockerHistoryRes.rows ?? []).map(mapLockerHistory),
           academyPrograms: (acaRes.rows || []).map((a) => ({
             id: a.ID,
             nameEn: a.NAME_EN,
@@ -1078,7 +1040,7 @@ export function registerOracleCoreRoutes(router: Router): void {
             `SELECT * FROM members ORDER BY created_at DESC, member_code ASC`
           ),
           conn.execute<Record<string, unknown>>(
-            `SELECT * FROM membership_history ORDER BY event_timestamp ASC`
+            `SELECT * FROM (${membershipHistoryRows}) ORDER BY event_timestamp ASC`
           ),
         ]);
         const historyByMember = new Map<string, unknown[]>();
@@ -1170,6 +1132,7 @@ export function registerOracleCoreRoutes(router: Router): void {
         );
         if (Array.isArray(m.planHistory) && m.planHistory.length > 0) {
           for (const h of m.planHistory) {
+            if (h.action === 'complimentary_days') continue;
             await conn.execute(
               `MERGE INTO membership_history dst
                USING (SELECT :id AS id FROM DUAL) src ON (dst.id = src.id)
@@ -1220,7 +1183,15 @@ export function registerOracleCoreRoutes(router: Router): void {
         await conn.commit();
       });
       res.status(201).json({ ok: true, data: sanitizeMemberForRequest(m, req) });
-    } catch {
+    } catch (error) {
+      if (error instanceof Error && error.message.includes('ORA-00001')) {
+        const duplicateCivilId = error.message.toUpperCase().includes('UQ_MEMBERS_CIVIL_ID');
+        res.status(409).json({
+          ok: false, error: duplicateCivilId ? 'DUPLICATE_MEMBER_CIVIL_ID' : 'DUPLICATE_MEMBER_IDENTIFIER',
+          message: duplicateCivilId ? 'This Civil ID is already registered.' : 'A member with this identifier already exists.',
+        });
+        return;
+      }
       res.status(500).json({ ok: false, error: 'MEMBER_SAVE_FAILED' });
     }
   }));
@@ -1320,25 +1291,31 @@ export function registerOracleCoreRoutes(router: Router): void {
         const result = await withConnection(async (conn) => {
           await ensureModules123OracleSchema(conn);
 
-          // Idempotency replay check first
+          const memRes = await conn.execute<Record<string, unknown>>(
+            `SELECT * FROM members WHERE id = :id FOR UPDATE`,
+            { id: req.params.id }
+          );
+          const memRow = memRes.rows?.[0];
+          if (!memRow) return { errorStatus: 404 as const, errorCode: 'MEMBER_NOT_FOUND' };
+
+          // A retry waits for the first request on this member to commit.
           const existingRecRes = await conn.execute<Record<string, unknown>>(
             `SELECT * FROM receipts WHERE idempotency_key = :ikey FETCH FIRST 1 ROWS ONLY`,
             { ikey: body.idempotencyKey }
           );
           const existingRec = existingRecRes.rows?.[0];
           if (existingRec) {
+            if (existingRec.MEMBER_ID !== req.params.id || existingRec.PURPOSE !== 'upgrade') {
+              return { errorStatus: 409 as const, errorCode: 'IDEMPOTENCY_CONFLICT' };
+            }
             const rid = String(existingRec.ID);
-            const [itemRows, memRes, histRes] = await Promise.all([
+            const [itemRows, histRes] = await Promise.all([
               conn.execute<Record<string, unknown>>(
                 `SELECT * FROM receipt_items WHERE receipt_id = :rid`,
                 { rid }
               ),
               conn.execute<Record<string, unknown>>(
-                `SELECT * FROM members WHERE id = :id FETCH FIRST 1 ROWS ONLY`,
-                { id: req.params.id }
-              ),
-              conn.execute<Record<string, unknown>>(
-                `SELECT * FROM membership_history WHERE member_id = :id ORDER BY event_timestamp ASC`,
+                `SELECT * FROM (${membershipHistoryRows}) WHERE member_id = :id ORDER BY event_timestamp ASC`,
                 { id: req.params.id }
               ),
             ]);
@@ -1357,25 +1334,20 @@ export function registerOracleCoreRoutes(router: Router): void {
               ],
             ]);
             const historyList = (histRes.rows || []).map(mapMembershipHistoryRow);
+            const historyEntry = historyList.find((entry) => entry.receiptId === rid);
+            if (historyEntry?.newPlanId !== body.newPlanId) {
+              return { errorStatus: 409 as const, errorCode: 'IDEMPOTENCY_CONFLICT' };
+            }
             return {
               ok: true as const,
               idempotentReplay: true,
               data: {
-                member: memRes.rows?.[0]
-                  ? sanitizeMemberForRequest(mapMemberRow(memRes.rows[0], historyList), req)
-                  : undefined,
+                member: sanitizeMemberForRequest(mapMemberRow(memRow, historyList), req),
                 receipt: mapReceiptRow(existingRec, itemsMap),
-                historyEntry: historyList[historyList.length - 1],
+                historyEntry,
               },
             };
           }
-
-          const memRes = await conn.execute<Record<string, unknown>>(
-            `SELECT * FROM members WHERE id = :id FOR UPDATE`,
-            { id: req.params.id }
-          );
-          const memRow = memRes.rows?.[0];
-          if (!memRow) return { errorStatus: 404 as const, errorCode: 'MEMBER_NOT_FOUND' };
 
           const [planRes, settingsRes, maxNumRes] = await Promise.all([
             conn.execute<Record<string, unknown>>(`SELECT * FROM membership_plans`),
@@ -1650,7 +1622,7 @@ export function registerOracleCoreRoutes(router: Router): void {
               { id: memberObj.id }
             ),
             conn.execute<Record<string, unknown>>(
-              `SELECT * FROM membership_history WHERE member_id = :id ORDER BY event_timestamp ASC`,
+              `SELECT * FROM (${membershipHistoryRows}) WHERE member_id = :id ORDER BY event_timestamp ASC`,
               { id: memberObj.id }
             ),
           ]);
@@ -1809,7 +1781,11 @@ export function registerOracleCoreRoutes(router: Router): void {
           await conn.commit();
         });
         res.status(201).json({ ok: true, count: rows.length });
-      } catch {
+      } catch (error) {
+        if (error instanceof Error && error.message.includes('ORA-00001')) {
+          res.status(409).json({ ok: false, error: 'DUPLICATE_MEMBER_IDENTIFIER', message: 'The import contains an existing member identifier.' });
+          return;
+        }
         res.status(500).json({ ok: false, error: 'MEMBERS_BULK_FAILED' });
       }
     })
@@ -1830,9 +1806,11 @@ export function registerOracleCoreRoutes(router: Router): void {
       const id = req.params.id;
       try {
         await withConnection(async (conn) => {
+          await conn.execute('SELECT id FROM members WHERE id = :id FOR UPDATE', { id });
           await conn.execute(
             `UPDATE lockers
-                SET status = 'available', assigned_member_id = NULL, start_date = NULL, end_date = NULL
+                SET status = 'available', assigned_member_id = NULL, start_date = NULL, end_date = NULL,
+                    plan_id = NULL, plan_name_en = NULL, plan_name_ar = NULL, receipt_id = NULL, receipt_number = NULL
               WHERE assigned_member_id = :id`,
             { id },
             { autoCommit: false }
@@ -2222,92 +2200,17 @@ export function registerOracleCoreRoutes(router: Router): void {
             return { errorStatus: 403 as const, errorCode: 'PAYMENT_METHOD_FORBIDDEN' };
           }
 
-          await conn.execute(
-            `INSERT INTO receipts (
-               id, receipt_number, created_at, member_id, visitor_id, purpose, linked_entity_id, idempotency_key,
-               member_name_en, member_name_ar, member_code, member_phone, member_gender,
-               membership_start_date, membership_end_date,
-               subtotal_kwd, discount_kwd, discount_reason, approved_by, remarks, tax_rate_percent, tax_amount_kwd,
-               locker_deposit_kwd, grand_total_kwd, paid_amount_kwd,
-               payment_method, cash_kwd, knet_kwd, card_kwd, bank_transfer_kwd,
-               status, format, created_by_role, created_by_name, gym_snapshot_json, inventory_posted,
-               payment_method_id, payment_method_label_en, payment_method_label_ar
-             ) VALUES (
-               :id, :receiptNumber, :createdAt, :memberId, :visitorId, :purpose, :linkedEntityId, :idempotencyKey,
-               :memberNameEn, :memberNameAr, :memberCode, :memberPhone, :memberGender,
-               :membershipStartDate, :membershipEndDate,
-               :subtotalKwd, :discountKwd, :discountReason, :approvedBy, :remarks, :taxRatePercent, :taxAmountKwd,
-               :lockerDepositKwd, :grandTotalKwd, :paidAmountKwd,
-               :paymentMethod, :cashKwd, :knetKwd, :cardKwd, :bankTransferKwd,
-               :status, :format, :createdByRole, :createdByName, :gymSnapshotJson, :inventoryPosted,
-               :paymentMethodId, :paymentMethodLabelEn, :paymentMethodLabelAr
-             )`,
-            {
-              id: r.id,
-              receiptNumber: r.receiptNumber,
-              createdAt: r.createdAt,
-              memberId: r.memberId || null,
-              visitorId: r.visitorId || null,
-              purpose: r.purpose || null,
-              linkedEntityId: r.linkedEntityId || null,
-              idempotencyKey: r.idempotencyKey || null,
-              memberNameEn: r.memberNameEn,
-              memberNameAr: r.memberNameAr,
-              memberCode: r.memberCode,
-              memberPhone: r.memberPhone,
-              memberGender: r.memberGender,
-              membershipStartDate: r.membershipStartDate || null,
-              membershipEndDate: r.membershipEndDate || null,
-              subtotalKwd,
-              discountKwd,
-              discountReason,
-              approvedBy,
-              remarks: r.remarks || null,
-              taxRatePercent: liveTaxRate,
-              taxAmountKwd,
-              lockerDepositKwd,
-              grandTotalKwd,
-              paidAmountKwd,
-              paymentMethod: r.paymentMethod,
-              cashKwd: bd.cashKwd,
-              knetKwd: bd.knetKwd,
-              cardKwd: bd.cardKwd,
-              bankTransferKwd: bd.bankTransferKwd,
-              status: r.status,
-              format: r.format,
-              createdByRole: actor.role,
-              createdByName: actor.fullNameEn,
-              gymSnapshotJson: JSON.stringify(r.gymSnapshot || {}),
-              inventoryPosted: stockItems.length > 0 ? 1 : 0,
-              paymentMethodId: selected?.id ?? null,
-              paymentMethodLabelEn: selected?.nameEn ?? null,
-              paymentMethodLabelAr: selected?.nameAr ?? null,
-            },
-            { autoCommit: false }
-          );
-
-          for (const item of resolvedItems) {
-            await conn.execute(
-              `INSERT INTO receipt_items (
-                 id, receipt_id, category, description_en, description_ar,
-                 quantity, unit_price_kwd, inventory_item_id
-               ) VALUES (
-                 :id, :receiptId, :category, :descriptionEn, :descriptionAr,
-                 :quantity, :unitPriceKwd, :inventoryItemId
-               )`,
-              {
-                id: item.id,
-                receiptId: r.id,
-                category: item.category,
-                descriptionEn: item.descriptionEn,
-                descriptionAr: item.descriptionAr,
-                quantity: item.quantity,
-                unitPriceKwd: item.unitPriceKwd,
-                inventoryItemId: item.inventoryItemId || null,
-              },
-              { autoCommit: false }
-            );
-          }
+          await writeReceipt(conn, {
+            ...r, items: resolvedItems as Receipt['items'], subtotalKwd, discountKwd,
+            visitorId: r.visitorId ?? undefined,
+            membershipStartDate: r.membershipStartDate ?? undefined,
+            membershipEndDate: r.membershipEndDate ?? undefined, remarks: r.remarks ?? undefined,
+            discountReason: discountReason ?? undefined, approvedBy: approvedBy ?? undefined,
+            taxRatePercent: liveTaxRate, taxAmountKwd, lockerDepositKwd, grandTotalKwd, paidAmountKwd,
+            paymentBreakdown: bd, paymentMethodId: selected?.id, paymentMethodLabelEn: selected?.nameEn,
+            paymentMethodLabelAr: selected?.nameAr, createdByRole: actor.role, createdByName: actor.fullNameEn,
+            gymSnapshot: r.gymSnapshot ?? {},
+          }, stockItems.length > 0);
 
           for (const [inventoryId, quantity] of stockItems) {
             await conn.execute(

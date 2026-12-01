@@ -565,7 +565,8 @@ export function MembersModule() {
     reader.readAsDataURL(file);
   };
 
-  const handleSaveMember = (e: React.FormEvent) => {
+  const memberSaveInFlight = useRef(false);
+  const handleSaveMember = async (e: React.FormEvent) => {
     e.preventDefault();
     const effectiveStartDate = editingMember ? editingMember.startDate : getKuwaitTodayIso();
     const parsed = memberFormSchema.safeParse({
@@ -597,34 +598,50 @@ export function MembersModule() {
       ? (endDate || editingMember.endDate)
       : (chosenPlan ? calculatePlanPeriod(effectiveStartDate, chosenPlan).endDate : effectiveStartDate);
 
-    if (editingMember) {
-      updateMember(editingMember.id, {
-        ...parsed.data,
-        endDate: resolvedEndDate,
-        referralDetails: referralDetails.trim() || undefined,
-        dob: dob.trim() || undefined,
-        occupation: occupation.trim() || undefined,
-        civilIdPhotoUrl: civilIdPhotoUrl || undefined,
-        photoUrl: photoUrl || undefined,
-      });
-      toast.success(
-        language === 'ar' ? 'تم تحديث بيانات العضو' : `Updated ${parsed.data.fullNameEn}`
-      );
-    } else {
-      addMember({
-        ...parsed.data,
-        endDate: resolvedEndDate,
-        referralDetails: referralDetails.trim() || undefined,
-        dob: dob.trim() || undefined,
-        occupation: occupation.trim() || undefined,
-        civilIdPhotoUrl: civilIdPhotoUrl || undefined,
-        photoUrl: photoUrl || undefined,
-      });
-      toast.success(
-        language === 'ar' ? 'تم تسجيل العضو الجديد' : `Added member ${parsed.data.fullNameEn}`
-      );
+    if (memberSaveInFlight.current) return;
+    memberSaveInFlight.current = true;
+    try {
+      if (editingMember) {
+        const saved = await updateMember(editingMember.id, {
+          ...parsed.data,
+          endDate: resolvedEndDate,
+          referralDetails: referralDetails.trim() || undefined,
+          dob: dob.trim() || undefined,
+          occupation: occupation.trim() || undefined,
+          civilIdPhotoUrl: civilIdPhotoUrl || undefined,
+          photoUrl: photoUrl || undefined,
+        });
+        if (!saved) {
+          setFormErrors({ civilId: language === 'ar' ? 'هذا الرقم المدني مسجل لعضو آخر.' : 'This Civil ID is already registered.' });
+          return;
+        }
+        toast.success(
+          language === 'ar' ? 'تم تحديث بيانات العضو' : `Updated ${parsed.data.fullNameEn}`
+        );
+      } else {
+        const saved = await addMember({
+          ...parsed.data,
+          endDate: resolvedEndDate,
+          referralDetails: referralDetails.trim() || undefined,
+          dob: dob.trim() || undefined,
+          occupation: occupation.trim() || undefined,
+          civilIdPhotoUrl: civilIdPhotoUrl || undefined,
+          photoUrl: photoUrl || undefined,
+        });
+        if (!saved) {
+          setFormErrors({ civilId: language === 'ar' ? 'هذا الرقم المدني مسجل لعضو آخر.' : 'This Civil ID is already registered.' });
+          return;
+        }
+        toast.success(
+          language === 'ar' ? 'تم تسجيل العضو الجديد' : `Added member ${parsed.data.fullNameEn}`
+        );
+      }
+      setFormModalOpen(false);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Member could not be saved.');
+    } finally {
+      memberSaveInFlight.current = false;
     }
-    setFormModalOpen(false);
   };
 
   const filteredMembers = useMemo(() => {
@@ -705,20 +722,28 @@ export function MembersModule() {
     }
   };
 
-  const handleConfirmImport = () => {
+  const handleConfirmImport = async () => {
     if (!importResult || importResult.rows.length === 0) return;
-    const summary = importMembers(
-      importResult.rows.map((r) => r.member),
-      importMode
-    );
-    toast.success(
-      language === 'ar'
-        ? `تم الاستيراد: ${summary.added} جديد · ${summary.updated} محدث · ${summary.skipped} متجاهل`
-        : `Imported ${summary.added} new · Updated ${summary.updated} · Skipped ${summary.skipped}`
-    );
-    setImportModalOpen(false);
-    setImportResult(null);
-    setImportFileName('');
+    if (memberSaveInFlight.current) return;
+    memberSaveInFlight.current = true;
+    try {
+      const summary = await importMembers(
+        importResult.rows.map((r) => r.member),
+        importMode
+      );
+      toast.success(
+        language === 'ar'
+          ? `تم الاستيراد: ${summary.added} جديد · ${summary.updated} محدث · ${summary.skipped} متجاهل`
+          : `Imported ${summary.added} new · Updated ${summary.updated} · Skipped ${summary.skipped}`
+      );
+      setImportModalOpen(false);
+      setImportResult(null);
+      setImportFileName('');
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Member import could not be saved.');
+    } finally {
+      memberSaveInFlight.current = false;
+    }
   };
 
   const handleExportFormat = (fmt: MemberExportFormat) => {

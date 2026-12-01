@@ -5,3 +5,9 @@ export function asyncHandler(handler: RequestHandler): RequestHandler {
     void Promise.resolve().then(() => handler(req, res, next)).catch(next);
   };
 }
+
+export class ApiRouteError extends Error {
+  constructor(public readonly status: number, public readonly code: string, message: string) {
+    super(message);
+  }
+}

@@ -25,6 +25,15 @@ async function startServer() {
           await conn.execute('SELECT inventory_posted, payment_method_id FROM receipts WHERE 1 = 0');
           await conn.execute('SELECT id FROM payment_methods WHERE 1 = 0');
           await conn.execute('SELECT role FROM role_permissions WHERE 1 = 0');
+          await conn.execute('SELECT id FROM locker_assignments WHERE 1 = 0');
+          await conn.execute('SELECT request_key FROM complimentary_grants WHERE 1 = 0');
+          const duplicateGuards = await conn.execute<{ INDEX_NAME: string }>(
+            `SELECT index_name FROM all_indexes
+              WHERE owner = SYS_CONTEXT('USERENV', 'CURRENT_SCHEMA') AND uniqueness = 'UNIQUE' AND status = 'VALID'
+                AND index_name IN ('UQ_LOCKER_OCCUPIED_MEMBER', 'UQ_MEMBERS_CIVIL_ID',
+                  'UQ_INVENTORY_SKU_NORMALIZED', 'UQ_STAFF_OPEN_SHIFT')`
+          );
+          if (duplicateGuards.rows?.length !== 4) throw new Error('Missing duplicate guards.');
         });
       } catch {
         throw new Error('Required Oracle schema migrations have not been verified.');

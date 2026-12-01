@@ -1,9 +1,11 @@
-import { asyncHandler } from '../security/asyncHandler.ts';
-import type { Router } from 'express';
-import { getKuwaitDateTime, getKuwaitTodayIso, roundKwd, shiftIsoDate } from '../../src/lib/gymCalculations.ts';
+import { isProductionRequest } from '../security/runtimeConfig.ts';
+import { ApiRouteError, asyncHandler } from '../security/asyncHandler.ts';
+import type { Response, Router } from 'express';
+import { getKuwaitDateTime, getKuwaitTodayIso } from '../../src/lib/gymCalculations.ts';
 import {
   canGrantComplimentaryDays,
   canUserUsePaymentMethod,
+  findOccupiedLockerForMember,
   generateDefault100Lockers,
   getDefaultPaymentMethodConfigs,
   previewComplimentaryDays,
@@ -14,13 +16,13 @@ import type {
   LockerUnit,
   Member,
   PaymentMethodConfig,
-  Receipt,
 } from '../../src/types/ragnos.ts';
 import { isOracleConnected, withConnection } from '../db/oracle.ts';
 import { recordAuditEvent, requireCsrf } from '../security/auth.ts';
 import { requireAuth, requireRoles, requireSection } from '../security/rbac.ts';
 import {
   activityLogCreateSchema,
+  lockerReleaseSchema,
   complimentaryDaysSchema,
   gateSyncRequestSchema,
   isValidIdParam,
@@ -28,6 +30,10 @@ import {
   lockerPlanSchema,
   paymentMethodConfigSchema,
 } from '../security/schemas.ts';
+import {
+  assertSameBooking, assignOracleLocker, buildLockerAssignment,
+  mapLockerPlan, releaseOracleLocker, validateLockerChange, type LockerAssignmentPayload,
+} from '../services/lockerAssignments.ts';
 import { readPaymentMethods, writePaymentMethod } from '../services/paymentMethods.ts';
 import { queryStaffActivityLogs, recordStaffActivity } from '../services/activityLogService.ts';
 import { executeMemberGateAccessSync } from '../services/zkbioSyncService.ts';
@@ -43,27 +49,25 @@ const fallbackLockers: LockerUnit[] = generateDefault100Lockers();
 const fallbackLockerAssignments: LockerAssignmentRecord[] = [];
 const lockerAssignIdempotencyCache = new Map<
   string,
-  { assignment: LockerAssignmentRecord; receipt: Receipt; locker: LockerUnit }
+  LockerAssignmentPayload
 >();
-const inFlightLockerLocks = new Set<string>();
 
 let fallbackPaymentMethods: PaymentMethodConfig[] = getDefaultPaymentMethodConfigs();
 const referencedPaymentMethodCodes = new Set<string>(['knet', 'cash', 'card', 'bank_transfer']);
 
-const complimentaryIdempotencyCache = new Map<
-  string,
-  {
-    memberId: string;
-    oldEndDate: string;
-    newEndDate: string;
-    extraDays: number;
-    reason: string;
-    revenueImpactKwd: number;
-    gateSyncStatus: 'pending';
-    grantedBy: string;
-    timestamp: string;
-  }
->();
+interface ComplimentaryGrant {
+  memberId: string;
+  oldEndDate: string;
+  newEndDate: string;
+  extraDays: number;
+  reason: string;
+  revenueImpactKwd: number;
+  gateSyncStatus: 'pending';
+  grantedBy: string;
+  timestamp: string;
+}
+
+const complimentaryIdempotencyCache = new Map<string, ComplimentaryGrant>();
 
 async function getServerPaymentMethods(): Promise<PaymentMethodConfig[]> {
   return isOracleConnected() ? withConnection((conn) => readPaymentMethods(conn)) : fallbackPaymentMethods;
@@ -75,8 +79,25 @@ export function resetModules4to10FallbackForTest(): void {
   fallbackLockers.splice(0, fallbackLockers.length, ...fresh);
   fallbackLockerAssignments.length = 0;
   lockerAssignIdempotencyCache.clear();
-  inFlightLockerLocks.clear();
   complimentaryIdempotencyCache.clear();
+}
+
+function sendLockerError(res: Response, error: unknown): void {
+  if (error instanceof ApiRouteError) {
+    res.status(error.status).json({ ok: false, error: error.code, message: error.message });
+    return;
+  }
+  const text = error instanceof Error ? error.message : '';
+  if (text.includes('ORA-00001')) {
+    const duplicateMember = text.toUpperCase().includes('UQ_LOCKER_OCCUPIED_MEMBER');
+    res.status(409).json({
+      ok: false,
+      error: duplicateMember ? 'MEMBER_ALREADY_HAS_LOCKER' : 'LOCKER_ASSIGNMENT_CONFLICT',
+      message: duplicateMember ? 'This member already has an occupied locker.' : 'Another transaction was saved first. Try again.',
+    });
+    return;
+  }
+  res.status(503).json({ ok: false, error: 'LOCKER_SAVE_FAILED', message: 'Locker changes are temporarily unavailable.' });
 }
 
 export function registerModules4to10Routes(router: Router): void {
@@ -84,32 +105,20 @@ export function registerModules4to10Routes(router: Router): void {
    * MODULE 5 — LOCKER PLANS & ATOMIC LOCKER ASSIGNMENT
    * ============================================================================ */
 
-  router.get('/locker-plans', requireAuth, requireSection('lockers'), asyncHandler(async (_req, res) => {
-    if (isOracleConnected()) {
-      try {
-        const rows = await withConnection(async (conn) => {
-          const result = await conn.execute<Record<string, unknown>>(
-            `SELECT * FROM locker_plans ORDER BY duration_days ASC`
-          );
-          return (result.rows || []).map((r): LockerPlan => ({
-            id: String(r.ID),
-            nameEn: String(r.NAME_EN),
-            nameAr: String(r.NAME_AR),
-            durationDays: Number(r.DURATION_DAYS),
-            feeKwd: Number(r.FEE_KWD),
-            depositKwd: Number(r.DEPOSIT_KWD ?? 0),
-            isActive: Number(r.IS_ACTIVE ?? 1) === 1,
-          }));
-        });
-        if (rows.length > 0) {
-          res.json({ ok: true, data: rows });
-          return;
-        }
-      } catch {
-        // fallback below
-      }
+  router.get('/locker-plans', requireAuth, requireSection('lockers'), asyncHandler(async (req, res) => {
+    if (isProductionRequest(req) && !isOracleConnected()) {
+      res.status(503).json({ ok: false, error: 'ORACLE_DISCONNECTED' });
+      return;
     }
-    res.json({ ok: true, data: fallbackLockerPlans });
+    const plans = isOracleConnected()
+      ? await withConnection(async (conn) => {
+          const result = await conn.execute<Record<string, unknown>>(
+            'SELECT * FROM locker_plans ORDER BY duration_days ASC'
+          );
+          return (result.rows ?? []).map(mapLockerPlan);
+        })
+      : fallbackLockerPlans;
+    res.json({ ok: true, data: plans });
   }));
 
   router.post(
@@ -226,226 +235,91 @@ export function registerModules4to10Routes(router: Router): void {
         res.status(400).json({ ok: false, error: 'VALIDATION_ERROR', issues: parsed.error.issues });
         return;
       }
-      const d = parsed.data;
+      const input = parsed.data;
       const actor = req.authUser!;
-
-      const cached = lockerAssignIdempotencyCache.get(d.idempotencyKey);
-      if (cached) {
-        res.status(200).json({ ok: true, idempotentReplay: true, data: cached });
-        return;
-      }
-
-      const methods = await getServerPaymentMethods();
-      const pmConfig = d.paymentMethodConfigId
-        ? methods.find((m) => m.id === d.paymentMethodConfigId)
-        : methods.find((m) => m.channelBucket === d.paymentMethod &&
-            canUserUsePaymentMethod(m, { id: actor.id, role: actor.role }));
-
-      if (!pmConfig || (d.paymentMethod && pmConfig.channelBucket !== d.paymentMethod) ||
-          !canUserUsePaymentMethod(pmConfig, { id: actor.id, role: actor.role })) {
-        await recordStaffActivity({
-          staffUserId: actor.id,
-          staffUsername: actor.username,
-          staffName: actor.fullNameEn,
-          staffNameAr: actor.fullNameAr,
-          staffRole: actor.role,
-          module: 'lockers',
-          action: 'LOCKER_ASSIGNMENT_DENIED',
-          targetType: 'locker',
-          targetId: lockerId,
-          result: 'denied',
-          summary: 'Blocked locker assignment using an unauthorized payment method',
-        });
-        res.status(403).json({
-          ok: false,
-          error: 'PAYMENT_METHOD_NOT_PERMITTED',
-          message: 'Selected payment method is not permitted for your account.',
-        });
-        return;
-      }
-
-      if (inFlightLockerLocks.has(lockerId)) {
-        res.status(409).json({
-          ok: false,
-          error: 'LOCKER_ASSIGNMENT_CONFLICT',
-          message: 'Another staff member is assigning this locker right now.',
-        });
-        return;
-      }
-
-      inFlightLockerLocks.add(lockerId);
       try {
-        const plan = fallbackLockerPlans.find((p) => p.id === d.lockerPlanId);
-        if (!plan || !plan.isActive) {
-          res.status(400).json({ ok: false, error: 'INVALID_LOCKER_PLAN' });
-          return;
-        }
+        let result: { payload: LockerAssignmentPayload; replay: boolean };
+        if (isOracleConnected()) {
+          result = await withConnection((conn) => assignOracleLocker(conn, lockerId, input, actor));
+        } else {
+          if (isProductionRequest(req)) throw new ApiRouteError(503, 'ORACLE_DISCONNECTED', 'Locker service unavailable.');
+          const cached = lockerAssignIdempotencyCache.get(input.idempotencyKey);
+          const locker = fallbackLockers.find((entry) => entry.id === lockerId);
+          if (!locker) throw new ApiRouteError(404, 'LOCKER_NOT_FOUND', 'Locker not found.');
+          if (cached) {
+            assertSameBooking(cached.assignment, cached.receipt, lockerId, input);
+            res.json({ ok: true, idempotentReplay: true, data: { ...cached, locker: { ...locker } } });
+            return;
+          }
 
-        const locker = fallbackLockers.find((l) => l.id === lockerId);
-        if (!locker) {
-          res.status(404).json({ ok: false, error: 'LOCKER_NOT_FOUND' });
-          return;
-        }
-        if (locker.status === 'maintenance') {
-          res.status(409).json({
-            ok: false,
-            error: 'LOCKER_UNDER_MAINTENANCE',
-            message: `Locker ${locker.lockerNumber} is currently under maintenance.`,
+          const existing = findOccupiedLockerForMember(fallbackLockers, input.memberId, lockerId);
+          if (existing) {
+            throw new ApiRouteError(409, 'MEMBER_ALREADY_HAS_LOCKER',
+              `This member already has locker ${existing.lockerNumber}. Release or renew it first.`);
+          }
+          validateLockerChange(locker, input);
+          const plan = fallbackLockerPlans.find((entry) => entry.id === input.lockerPlanId && entry.isActive);
+          if (!plan) throw new ApiRouteError(400, 'INVALID_LOCKER_PLAN', 'Select an active locker plan.');
+          const payload = buildLockerAssignment({
+            input, locker, plan, actor, methods: fallbackPaymentMethods,
+            receiptNumber: String(10051 + fallbackLockerAssignments.length),
           });
-          return;
+          Object.assign(locker, payload.locker);
+          fallbackLockerAssignments.unshift(payload.assignment);
+          lockerAssignIdempotencyCache.set(input.idempotencyKey, payload);
+          const method = fallbackPaymentMethods.find((candidate) => candidate.id === payload.receipt.paymentMethodId);
+          if (method) referencedPaymentMethodCodes.add(method.code);
+          result = { payload, replay: false };
         }
-        if (locker.status === 'occupied') {
-          res.status(409).json({
-            ok: false,
-            error: 'LOCKER_ALREADY_OCCUPIED',
-            message: `Locker ${locker.lockerNumber} is already booked.`,
+
+        if (!result.replay) {
+          const { assignment, receipt } = result.payload;
+          await recordStaffActivity({
+            staffUserId: actor.id, staffUsername: actor.username, staffName: actor.fullNameEn,
+            staffNameAr: actor.fullNameAr, staffRole: actor.role, module: 'lockers',
+            action: input.isRenewal ? 'LOCKER_RENEWED' : 'LOCKER_ASSIGNED', targetType: 'locker',
+            targetId: lockerId, summary: `Locker ${assignment.lockerNumber}, receipt #${receipt.receiptNumber}`,
           });
+        }
+        res.status(result.replay ? 200 : 201).json({ ok: true, idempotentReplay: result.replay, data: result.payload });
+      } catch (error) {
+        sendLockerError(res, error);
+      }
+    })
+  );
+
+  router.post(
+    '/lockers/:id/release', requireAuth, requireCsrf, requireSection('lockers'),
+    asyncHandler(async (req, res) => {
+      const lockerId = req.params.id;
+      const input = lockerReleaseSchema.safeParse(req.body);
+      if (!isValidIdParam(lockerId) || !input.success) {
+        res.status(400).json({ ok: false, error: 'VALIDATION_ERROR' });
+        return;
+      }
+      const { memberId, receiptId } = input.data;
+      try {
+        if (isOracleConnected()) {
+          const data = await withConnection((conn) =>
+            releaseOracleLocker(conn, lockerId, memberId, receiptId, req.authUser!));
+          res.json({ ok: true, data });
           return;
         }
-
-        const feeKwd = roundKwd(plan.feeKwd);
-        const discountKwd = roundKwd(Math.min(feeKwd, Math.max(0, d.discountKwd)));
-        const depositKwd = roundKwd(plan.depositKwd ?? 0);
-        const netPaidKwd = roundKwd(Math.max(0, feeKwd - discountKwd) + depositKwd);
-        const kw = getKuwaitDateTime();
-        const receiptNumber = String(10050 + fallbackLockerAssignments.length + 1);
-        const receiptId = `rec-loc-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
-        const assignmentId = `lasgn-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
-
-        const methodChannel = pmConfig.channelBucket;
-
-        const receipt: Receipt = {
-          id: receiptId,
-          receiptNumber,
-          createdAt: kw.isoTimestamp,
-          memberId: d.memberId,
-          purpose: 'locker_rental',
-          linkedEntityId: locker.id,
-          idempotencyKey: d.idempotencyKey,
-          memberNameEn: d.memberNameEn || 'Member',
-          memberNameAr: d.memberNameAr || d.memberNameEn || 'عضو',
-          memberCode: d.memberCode || d.memberId,
-          memberPhone: d.memberPhone || '+965 00000000',
-          memberGender: d.memberGender || locker.gender,
-          membershipStartDate: d.startDate,
-          membershipEndDate: d.endDate,
-          items: [
-            {
-              id: `li-loc-${Date.now()}`,
-              category: 'locker',
-              descriptionEn: `Locker ${locker.lockerNumber} — ${plan.nameEn} (${d.startDate} to ${d.endDate})`,
-              descriptionAr: `خزانة ${locker.lockerNumber} — ${plan.nameAr} (${d.startDate} إلى ${d.endDate})`,
-              quantity: 1,
-              unitPriceKwd: feeKwd,
-            },
-          ],
-          subtotalKwd: feeKwd,
-          discountKwd,
-          remarks: d.remarks || undefined,
-          taxRatePercent: 0,
-          taxAmountKwd: 0,
-          lockerDepositKwd: depositKwd,
-          grandTotalKwd: netPaidKwd,
-          paidAmountKwd: netPaidKwd,
-          paymentMethod: d.paymentMethod,
-          paymentMethodId: pmConfig?.id,
-          paymentMethodLabelEn: pmConfig?.nameEn,
-          paymentMethodLabelAr: pmConfig?.nameAr,
-          paymentBreakdown: d.paymentBreakdown ?? {
-            cashKwd: methodChannel === 'cash' ? netPaidKwd : 0,
-            knetKwd: methodChannel === 'knet' ? netPaidKwd : 0,
-            cardKwd: methodChannel === 'card' ? netPaidKwd : 0,
-            bankTransferKwd: methodChannel === 'bank_transfer' ? netPaidKwd : 0,
-          },
-          status: 'PAID',
-          format: 'A4',
-          createdByRole: actor.role,
-          createdByName: actor.fullNameEn,
-          gymSnapshot: {
-            gymNameEn: 'Ragnos GymOS',
-            gymNameAr: 'راجنوس جيم أو إس',
-            taglineEn: 'Kuwait Athletic Club',
-            taglineAr: 'نادي الكويت الرياضي',
-            logoUrl: '',
-            addressEn: 'Kuwait City, Kuwait',
-            addressAr: 'مدينة الكويت، الكويت',
-            phone: '+965 22220000',
-            email: 'info@ragnos.kw',
-            website: 'https://ragnos.kw',
-            crNumber: 'KW-CR-2026',
-            termsEn: 'Locker rental is non-transferable and subject to club policy.',
-            termsAr: 'إيجار الخزانة شخصي وغير قابل للتحويل ويخضع لسياسة النادي.',
-            signatureName: actor.fullNameEn,
-            stampLabel: 'OFFICIAL RECEIPT',
-            showStamp: true,
-            receiptFooterEn: 'Thank you for training with us.',
-            receiptFooterAr: 'شكراً لتدربك معنا.',
-          },
-        };
-
-        const assignment: LockerAssignmentRecord = {
-          id: assignmentId,
-          lockerId: locker.id,
-          lockerNumber: locker.lockerNumber,
-          zone: locker.zone || 'Men Section',
-          gender: 'men',
-          memberId: d.memberId,
-          memberCode: receipt.memberCode,
-          memberNameEn: receipt.memberNameEn,
-          memberNameAr: receipt.memberNameAr,
-          planId: plan.id,
-          planNameEn: plan.nameEn,
-          planNameAr: plan.nameAr,
-          startDate: d.startDate,
-          endDate: d.endDate,
-          feeKwd,
-          discountKwd,
-          paidKwd: netPaidKwd,
-          paymentMethodLabelEn: pmConfig?.nameEn ?? d.paymentMethod.toUpperCase(),
-          paymentMethodLabelAr: pmConfig?.nameAr ?? d.paymentMethod.toUpperCase(),
-          receiptId: receipt.id,
-          receiptNumber: receipt.receiptNumber,
-          action: 'assigned',
-          performedByName: actor.fullNameEn,
-          performedByRole: actor.role,
-          timestamp: kw.isoTimestamp,
-        };
-
-        locker.status = 'occupied';
-        locker.assignedMemberId = d.memberId;
-        locker.planId = plan.id;
-        locker.planNameEn = plan.nameEn;
-        locker.planNameAr = plan.nameAr;
-        locker.startDate = d.startDate;
-        locker.endDate = d.endDate;
-        locker.receiptId = receipt.id;
-        locker.receiptNumber = receipt.receiptNumber;
-
-        fallbackLockerAssignments.unshift(assignment);
-        if (pmConfig?.code) referencedPaymentMethodCodes.add(pmConfig.code);
-
-        const payload = { assignment, receipt, locker: { ...locker } };
-        lockerAssignIdempotencyCache.set(d.idempotencyKey, payload);
-
-        await recordStaffActivity({
-          staffUserId: actor.id,
-          staffUsername: actor.username,
-          staffName: actor.fullNameEn,
-          staffNameAr: actor.fullNameAr,
-          staffRole: actor.role,
-          module: 'lockers',
-          action: 'LOCKER_ASSIGNED',
-          targetType: 'locker',
-          targetId: locker.id,
-          targetLabel: `${locker.lockerNumber} -> ${receipt.memberNameEn} (${receipt.memberCode})`,
-          summary: `Assigned ${locker.lockerNumber} (${plan.nameEn}, ${d.startDate} to ${d.endDate}), receipt #${receipt.receiptNumber}, paid KD ${netPaidKwd.toFixed(3)}`,
-          beforeSummary: 'Status: available',
-          afterSummary: `Status: occupied (${d.startDate} to ${d.endDate})`,
-        });
-
-        res.status(201).json({ ok: true, idempotentReplay: false, data: payload });
-      } finally {
-        inFlightLockerLocks.delete(lockerId);
+        if (isProductionRequest(req)) throw new ApiRouteError(503, 'ORACLE_DISCONNECTED', 'Locker service unavailable.');
+        const locker = fallbackLockers.find((entry) => entry.id === lockerId);
+        if (!locker) throw new ApiRouteError(404, 'LOCKER_NOT_FOUND', 'Locker not found.');
+        if (locker.status !== 'available') {
+          if (locker.status !== 'occupied' || locker.assignedMemberId !== memberId || (locker.receiptId ?? null) !== receiptId) {
+            throw new ApiRouteError(409, 'LOCKER_CHANGED', 'The locker booking changed. Refresh and try again.');
+          }
+          Object.assign(locker, {
+            status: 'available', assignedMemberId: undefined, planId: undefined, planNameEn: undefined,
+            planNameAr: undefined, startDate: undefined, endDate: undefined, receiptId: undefined, receiptNumber: undefined,
+          });
+        }
+        res.json({ ok: true, data: { locker } });
+      } catch (error) {
+        sendLockerError(res, error);
       }
     })
   );
@@ -623,72 +497,102 @@ export function registerModules4to10Routes(router: Router): void {
       return;
     }
     const d = parsed.data;
-
-    const existingGrant = complimentaryIdempotencyCache.get(d.idempotencyKey);
-    if (existingGrant) {
-      res.status(200).json({ ok: true, idempotentReplay: true, data: existingGrant });
-      return;
-    }
-
-    const todayIso = getKuwaitTodayIso();
-    let currentEndDate = d.currentEndDate || todayIso;
-
-    if (isOracleConnected()) {
-      try {
-        await withConnection(async (conn) => {
-          const mRes = await conn.execute<Record<string, unknown>>(
-            `SELECT end_date FROM members WHERE id = :id FOR UPDATE`,
-            { id: memberId }
-          );
-          const row = mRes.rows?.[0];
-          if (row?.END_DATE) {
-            currentEndDate = String(row.END_DATE);
-          }
-          const nextEnd = shiftIsoDate(currentEndDate, d.extraDays);
-          await conn.execute(
-            `UPDATE members
-                SET end_date = :nextEnd,
-                    gate_sync_pending = 1,
-                    gate_sync_status = 'pending',
-                    gate_sync_version = NVL(gate_sync_version, 0) + 1
-              WHERE id = :id`,
-            { nextEnd, id: memberId },
-            { autoCommit: true }
-          );
-        });
-      } catch {
-        // fallback below
+    const makeGrant = (endDate: string, status: Member['status']): ComplimentaryGrant => {
+      const preview = previewComplimentaryDays({
+        actorRole: actor.role, member: { id: memberId, endDate, status } as Member,
+        days: d.extraDays, reason: d.reason,
+      });
+      if (!preview.ok || !preview.oldEndDate || !preview.newEndDate) {
+        throw new ApiRouteError(400, preview.errorCode ?? 'INVALID_COMPLIMENTARY_DAYS', 'Complimentary days cannot be added.');
       }
-    }
+      return {
+        memberId, oldEndDate: preview.oldEndDate, newEndDate: preview.newEndDate, extraDays: d.extraDays,
+        reason: d.reason, revenueImpactKwd: 0, gateSyncStatus: 'pending', grantedBy: actor.fullNameEn,
+        timestamp: new Date().toISOString(),
+      };
+    };
+    const checkReplay = (grant: ComplimentaryGrant): ComplimentaryGrant => {
+      if (grant.memberId !== memberId || grant.extraDays !== d.extraDays || grant.reason !== d.reason) {
+        throw new ApiRouteError(409, 'IDEMPOTENCY_CONFLICT', 'This request key belongs to a different extension.');
+      }
+      return grant;
+    };
 
-    const preview = previewComplimentaryDays({
-      actorRole: actor.role,
-      member: {
-        id: memberId,
-        endDate: currentEndDate,
-        status: 'active',
-      } as Member,
-      days: d.extraDays,
-      reason: d.reason,
-    });
-    if (!preview.ok || !preview.oldEndDate || !preview.newEndDate) {
-      res.status(400).json({ ok: false, error: preview.errorCode || 'INVALID_COMPLIMENTARY_DAYS' });
+    let record: ComplimentaryGrant;
+    try {
+      if (isOracleConnected()) {
+        const result = await withConnection(async (conn) => {
+          const mRes = await conn.execute<{
+            END_DATE: string; STATUS: Member['status']; PLAN_ID: string; START_DATE: string;
+          }>('SELECT end_date, status, plan_id, start_date FROM members WHERE id = :id FOR UPDATE', { id: memberId });
+          const member = mRes.rows?.[0];
+          if (!member) throw new ApiRouteError(404, 'MEMBER_NOT_FOUND', 'Member not found.');
+          const grantRows = await conn.execute<Record<string, unknown>>(
+            'SELECT * FROM complimentary_grants WHERE request_key = :key', { key: d.idempotencyKey }
+          );
+          const existing = grantRows.rows?.[0];
+          if (existing) {
+            const grant = checkReplay({
+              memberId: String(existing.MEMBER_ID), oldEndDate: String(existing.OLD_END_DATE),
+              newEndDate: String(existing.NEW_END_DATE), extraDays: Number(existing.EXTRA_DAYS),
+              reason: String(existing.REASON), revenueImpactKwd: 0, gateSyncStatus: 'pending',
+              grantedBy: String(existing.GRANTED_BY), timestamp: String(existing.EVENT_TIMESTAMP),
+            });
+            return { grant, replay: true };
+          }
+          if (d.currentEndDate !== member.END_DATE) {
+            throw new ApiRouteError(409, 'MEMBER_EXPIRY_CHANGED', 'Membership expiry changed. Refresh before granting days.');
+          }
+          const grant = makeGrant(member.END_DATE, member.STATUS);
+          const status = member.STATUS === 'frozen' ? 'frozen' : grant.newEndDate >= getKuwaitTodayIso() ? 'active' : 'expired';
+          await conn.execute(
+            `UPDATE members SET end_date = :endDate, status = :status, gate_sync_pending = 1,
+               gate_sync_status = 'pending', gate_sync_version = NVL(gate_sync_version, 0) + 1 WHERE id = :id`,
+            { endDate: grant.newEndDate, status, id: memberId }
+          );
+          const plan = (await conn.execute<{ NAME_EN: string; NAME_AR: string }>(
+            'SELECT name_en, name_ar FROM membership_plans WHERE id = :id', { id: member.PLAN_ID }
+          )).rows?.[0];
+          await conn.execute(
+            `INSERT INTO complimentary_grants (
+               request_key, member_id, old_end_date, new_end_date, extra_days, reason, granted_by, event_timestamp,
+               plan_id, start_date, plan_name_en, plan_name_ar
+             ) VALUES (:key, :id, :oldEndDate, :newEndDate, :extraDays, :reason, :grantedBy, :timestamp,
+               :planId, :startDate, :nameEn, :nameAr)`,
+            {
+              key: d.idempotencyKey, id: memberId, oldEndDate: grant.oldEndDate, newEndDate: grant.newEndDate,
+              extraDays: grant.extraDays, reason: grant.reason, grantedBy: grant.grantedBy, timestamp: grant.timestamp,
+              planId: member.PLAN_ID, startDate: member.START_DATE, nameEn: plan?.NAME_EN ?? null, nameAr: plan?.NAME_AR ?? null,
+            }
+          );
+          await conn.commit();
+          return { grant, replay: false };
+        });
+        if (result.replay) {
+          res.json({ ok: true, idempotentReplay: true, data: result.grant });
+          return;
+        }
+        record = result.grant;
+      } else {
+        if (isProductionRequest(req)) throw new ApiRouteError(503, 'ORACLE_DISCONNECTED', 'Membership service unavailable.');
+        const existing = complimentaryIdempotencyCache.get(d.idempotencyKey);
+        if (existing) {
+          res.json({ ok: true, idempotentReplay: true, data: checkReplay(existing) });
+          return;
+        }
+        record = makeGrant(d.currentEndDate ?? getKuwaitTodayIso(), 'active');
+        complimentaryIdempotencyCache.set(d.idempotencyKey, record);
+      }
+    } catch (error) {
+      if (error instanceof ApiRouteError) {
+        res.status(error.status).json({ ok: false, error: error.code, message: error.message });
+      } else if (error instanceof Error && error.message.includes('ORA-00001')) {
+        res.status(409).json({ ok: false, error: 'IDEMPOTENCY_CONFLICT' });
+      } else {
+        res.status(503).json({ ok: false, error: 'COMPLIMENTARY_GRANT_FAILED' });
+      }
       return;
     }
-
-    const kw = getKuwaitDateTime();
-    const record = {
-      memberId,
-      oldEndDate: preview.oldEndDate,
-      newEndDate: preview.newEndDate,
-      extraDays: d.extraDays,
-      reason: d.reason,
-      revenueImpactKwd: 0,
-      gateSyncStatus: 'pending' as const,
-      grantedBy: actor.fullNameEn,
-      timestamp: kw.isoTimestamp,
-    };
-    complimentaryIdempotencyCache.set(d.idempotencyKey, record);
 
     await recordStaffActivity({
       staffUserId: actor.id,
@@ -702,8 +606,8 @@ export function registerModules4to10Routes(router: Router): void {
       targetId: memberId,
       targetLabel: d.memberNameEn ? `${d.memberNameEn} (${d.memberCode || memberId})` : memberId,
       summary: `Granted +${d.extraDays} complimentary days (KD 0.000). Reason: ${d.reason}`,
-      beforeSummary: `Expiry: ${preview.oldEndDate}`,
-      afterSummary: `Expiry: ${preview.newEndDate} (Gate sync queued)`,
+      beforeSummary: `Expiry: ${record.oldEndDate}`,
+      afterSummary: `Expiry: ${record.newEndDate}`,
     });
 
     res.status(201).json({ ok: true, idempotentReplay: false, data: record });

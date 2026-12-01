@@ -266,7 +266,11 @@ export function registerOracleOperationsRoutes(router: Router): void {
           );
         });
         res.status(201).json({ ok: true, data: sa });
-      } catch {
+      } catch (error) {
+        if (error instanceof Error && error.message.toUpperCase().includes('UQ_STAFF_OPEN_SHIFT')) {
+          res.status(409).json({ ok: false, error: 'STAFF_ALREADY_CLOCKED_IN', message: 'This staff member is already clocked in.' });
+          return;
+        }
         res.status(500).json({ ok: false, error: 'STAFF_ATTENDANCE_SAVE_FAILED' });
       }
     })
@@ -376,7 +380,11 @@ export function registerOracleOperationsRoutes(router: Router): void {
           );
         });
         res.status(201).json({ ok: true, data: i });
-      } catch {
+      } catch (error) {
+        if (error instanceof Error && error.message.includes('ORA-00001')) {
+          res.status(409).json({ ok: false, error: 'DUPLICATE_SKU', message: 'This SKU already exists.' });
+          return;
+        }
         res.status(500).json({ ok: false, error: 'INVENTORY_SAVE_FAILED' });
       }
     })
@@ -680,38 +688,42 @@ export function registerOracleOperationsRoutes(router: Router): void {
       }
       if (!ensureOracleAvailable(res)) return;
       const l = parsed.data;
+      if (l.status === 'occupied' || l.assignedMemberId) {
+        res.status(409).json({ ok: false, error: 'LOCKER_ASSIGNMENT_REQUIRED', message: 'Use the locker assignment form.' });
+        return;
+      }
       try {
-        await withConnection(async (conn) => {
-          await conn.execute(
+        const saved = await withConnection(async (conn) => {
+          const result = await conn.execute(
             `MERGE INTO lockers dst
              USING (SELECT :id AS id FROM DUAL) src ON (dst.id = src.id)
              WHEN MATCHED THEN UPDATE SET
                locker_number = :lockerNumber, gender = :gender, status = :status,
-               assigned_member_id = :assignedMemberId, monthly_fee_kwd = :monthlyFeeKwd,
-               deposit_kwd = :depositKwd, start_date = :startDate, end_date = :endDate
+               monthly_fee_kwd = :monthlyFeeKwd, deposit_kwd = :depositKwd, zone_name = :zone
+               WHERE dst.status <> 'occupied'
              WHEN NOT MATCHED THEN INSERT (
-               id, locker_number, gender, status, assigned_member_id,
-               monthly_fee_kwd, deposit_kwd, start_date, end_date
+               id, locker_number, gender, status, monthly_fee_kwd, deposit_kwd, zone_name
              ) VALUES (
-               :id, :lockerNumber, :gender, :status, :assignedMemberId,
-               :monthlyFeeKwd, :depositKwd, :startDate, :endDate
+               :id, :lockerNumber, :gender, :status, :monthlyFeeKwd, :depositKwd, :zone
              )`,
             {
-              id: l.id,
-              lockerNumber: l.lockerNumber,
-              gender: l.gender,
-              status: l.status,
-              assignedMemberId: l.assignedMemberId || null,
-              monthlyFeeKwd: l.monthlyFeeKwd,
-              depositKwd: l.depositKwd,
-              startDate: l.startDate || null,
-              endDate: l.endDate || null,
+              id: l.id, lockerNumber: l.lockerNumber.toUpperCase(), gender: l.gender, status: l.status,
+              monthlyFeeKwd: l.monthlyFeeKwd, depositKwd: l.depositKwd, zone: l.zone ?? null,
             },
             { autoCommit: true }
           );
+          return result.rowsAffected === 1;
         });
+        if (!saved) {
+          res.status(409).json({ ok: false, error: 'LOCKER_ALREADY_OCCUPIED', message: 'Release the current booking first.' });
+          return;
+        }
         res.status(201).json({ ok: true, data: l });
-      } catch {
+      } catch (error) {
+        if (error instanceof Error && error.message.includes('ORA-00001')) {
+          res.status(409).json({ ok: false, error: 'DUPLICATE_LOCKER_NUMBER', message: 'This locker number already exists.' });
+          return;
+        }
         res.status(500).json({ ok: false, error: 'LOCKER_SAVE_FAILED' });
       }
     })
@@ -729,35 +741,43 @@ export function registerOracleOperationsRoutes(router: Router): void {
         return;
       }
       if (!ensureOracleAvailable(res)) return;
-      const rows = parsed.data.lockers;
+      const byNumber = new Map(parsed.data.lockers.map((locker) => [locker.lockerNumber.toUpperCase(), locker]));
       try {
-        await withConnection(async (conn) => {
-          for (const l of rows) {
-            await conn.execute(
-              `MERGE INTO lockers dst
-               USING (SELECT :lockerNumber AS locker_number FROM DUAL) src
-                  ON (UPPER(dst.locker_number) = UPPER(src.locker_number))
-               WHEN NOT MATCHED THEN INSERT (
-                 id, locker_number, gender, status, assigned_member_id,
-                 monthly_fee_kwd, deposit_kwd, start_date, end_date
-               ) VALUES (
-                 :id, :lockerNumber, :gender, :status, NULL,
-                 :monthlyFeeKwd, :depositKwd, NULL, NULL
-               )`,
-              {
-                id: l.id,
-                lockerNumber: l.lockerNumber,
-                gender: l.gender,
-                status: l.status || 'available',
-                monthlyFeeKwd: l.monthlyFeeKwd,
-                depositKwd: l.depositKwd,
-              },
-              { autoCommit: false }
-            );
+        const added = await withConnection(async (conn) => {
+          const inserted = [];
+          for (const lockerNumber of [...byNumber.keys()].sort()) {
+            const locker = byNumber.get(lockerNumber)!;
+            const status = locker.status === 'maintenance' ? 'maintenance' : 'available';
+            try {
+              const result = await conn.execute(
+                `MERGE INTO lockers dst
+                 USING (SELECT :lockerNumber AS locker_number FROM DUAL) src
+                    ON (UPPER(dst.locker_number) = src.locker_number)
+                 WHEN NOT MATCHED THEN INSERT (id, locker_number, gender, status, zone_name, monthly_fee_kwd, deposit_kwd)
+                 VALUES (:id, :lockerNumber, :gender, :status, :zone, :monthlyFeeKwd, :depositKwd)`,
+                {
+                  id: locker.id, lockerNumber, gender: locker.gender, status, zone: locker.zone ?? null,
+                  monthlyFeeKwd: locker.monthlyFeeKwd, depositKwd: locker.depositKwd,
+                }
+              );
+              if (result.rowsAffected === 1) {
+                inserted.push({
+                  id: locker.id, lockerNumber, gender: locker.gender, status, zone: locker.zone,
+                  monthlyFeeKwd: locker.monthlyFeeKwd, depositKwd: locker.depositKwd,
+                });
+              }
+            } catch (error) {
+              if (!(error instanceof Error) || !error.message.includes('ORA-00001')) throw error;
+              const existing = await conn.execute(
+                'SELECT id FROM lockers WHERE UPPER(locker_number) = :lockerNumber', { lockerNumber }
+              );
+              if (!existing.rows?.length) throw error;
+            }
           }
           await conn.commit();
+          return inserted;
         });
-        res.status(201).json({ ok: true, count: rows.length });
+        res.status(201).json({ ok: true, count: added.length, data: added });
       } catch {
         res.status(500).json({ ok: false, error: 'LOCKERS_BULK_FAILED' });
       }
@@ -777,13 +797,17 @@ export function registerOracleOperationsRoutes(router: Router): void {
       }
       if (!ensureOracleAvailable(res)) return;
       try {
-        await withConnection(async (conn) => {
-          await conn.execute(
-            `DELETE FROM lockers WHERE id = :id`,
+        const removed = await withConnection(async (conn) => {
+          return conn.execute(
+            `DELETE FROM lockers WHERE id = :id AND status <> 'occupied'`,
             { id: req.params.id },
             { autoCommit: true }
           );
         });
+        if (removed.rowsAffected !== 1) {
+          res.status(409).json({ ok: false, error: 'LOCKER_NOT_REMOVED', message: 'Release the current booking before deleting this locker.' });
+          return;
+        }
         res.json({ ok: true });
       } catch {
         res.status(500).json({ ok: false, error: 'LOCKER_DELETE_FAILED' });
@@ -862,7 +886,7 @@ export function registerOracleOperationsRoutes(router: Router): void {
             { pid: a.id },
             { autoCommit: false }
           );
-          for (const mid of a.enrolledMemberIds) {
+          for (const mid of new Set(a.enrolledMemberIds)) {
             await conn.execute(
               `INSERT INTO academy_enrollments (program_id, member_id) VALUES (:pid, :mid)`,
               { pid: a.id, mid },

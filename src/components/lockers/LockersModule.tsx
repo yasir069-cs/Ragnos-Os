@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import {
   CheckCircle2,
   ClipboardList,
@@ -28,7 +28,7 @@ import {
   searchMembersByQuery,
   validatePaymentBreakdown,
 } from '../../lib/gymCalculations';
-import { calculateLockerPlanEndDate } from '../../lib/modules4to10';
+import { calculateLockerPlanEndDate, findOccupiedLockerForMember } from '../../lib/modules4to10';
 import { useRagnosStore } from '../../stores/useRagnosStore';
 import type {
   GenderSection,
@@ -98,6 +98,8 @@ export function LockersModule() {
     getDefaultPaymentBreakdown('knet', 0)
   );
   const [lockerRemarks, setLockerRemarks] = useState('');
+  const assignmentInFlight = useRef(false);
+  const assignmentKey = useRef('');
   const [isAssigning, setIsAssigning] = useState(false);
 
   // Occupied / Maintenance Locker Detail Modal
@@ -167,9 +169,12 @@ export function LockersModule() {
   const maintenanceCount = lockers.filter((l) => l.status === 'maintenance').length;
 
   const assignableMembers = useMemo(() => {
-    const list = assignTarget ? members.filter((m) => m.gender === assignTarget.gender) : members;
+    const list = members.filter((member) => {
+      if (isRenewalMode) return member.id === assignTarget?.assignedMemberId;
+      return member.gender === assignTarget?.gender && !findOccupiedLockerForMember(lockers, member.id);
+    });
     return searchMembersByQuery(list, memberSearch);
-  }, [members, assignTarget, memberSearch]);
+  }, [members, lockers, assignTarget, isRenewalMode, memberSearch]);
 
   const bulkPreview = useMemo(
     () =>
@@ -191,7 +196,9 @@ export function LockersModule() {
     const today = getKuwaitTodayIso();
     const baseStart = renewal && locker.endDate && locker.endDate >= today ? locker.endDate : today;
     const duration = defaultPlan?.durationDays ?? 30;
-    const compatible = members.filter((m) => m.gender === locker.gender);
+    const compatible = members.filter((member) => member.gender === locker.gender &&
+      !findOccupiedLockerForMember(lockers, member.id));
+    assignmentKey.current = crypto.randomUUID();
 
     setAssignTarget(locker);
     setIsRenewalMode(renewal);
@@ -199,7 +206,7 @@ export function LockersModule() {
     setSelectedMemberId(
       renewal && locker.assignedMemberId
         ? locker.assignedMemberId
-        : compatible[0]?.id ?? members[0]?.id ?? ''
+        : compatible[0]?.id ?? ''
     );
     setSelectedPlanId(defaultPlan?.id ?? '');
     setStartDate(baseStart);
@@ -241,8 +248,16 @@ export function LockersModule() {
 
   const handleConfirmAssignment = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (assignmentInFlight.current) return;
     if (!assignTarget || !selectedMemberId || !selectedPlan) {
       toast.error(isAr ? 'اختر العضو وخطة الخزانة.' : 'Select a member and a locker plan.');
+      return;
+    }
+    const otherLocker = findOccupiedLockerForMember(lockers, selectedMemberId, assignTarget.id);
+    if (otherLocker) {
+      toast.error(isAr
+        ? `العضو لديه بالفعل الخزانة ${otherLocker.lockerNumber}. أخلها أو جدّدها أولاً.`
+        : `This member already has locker ${otherLocker.lockerNumber}. Release or renew it first.`);
       return;
     }
     if (!hasPermittedMethod || !selectedPaymentMethod) {
@@ -261,6 +276,7 @@ export function LockersModule() {
       }
     }
 
+    assignmentInFlight.current = true;
     setIsAssigning(true);
     try {
       const res = await assignLockerWithPlanReceipt({
@@ -279,6 +295,7 @@ export function LockersModule() {
           : getDefaultPaymentBreakdown(selectedPaymentMethod.channelBucket, netPayableKwd),
         format: settings.defaultReceiptFormat,
         isRenewal: isRenewalMode,
+        idempotencyKey: assignmentKey.current,
         remarks: lockerRemarks.trim() || undefined,
       });
 
@@ -297,6 +314,7 @@ export function LockersModule() {
         setPreviewReceipt(res.receipt);
       }
     } finally {
+      assignmentInFlight.current = false;
       setIsAssigning(false);
     }
   };
@@ -351,24 +369,28 @@ export function LockersModule() {
     setPlanModalOpen(false);
   };
 
-  const handleAddSingleLocker = (e: React.FormEvent) => {
+  const handleAddSingleLocker = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!newNumber.trim()) return;
-    addLocker({
+    const result = await addLocker({
       lockerNumber: newNumber.trim(),
       gender: 'men',
       zone: 'Men Section',
       monthlyFeeKwd: Number(newFee) || 5,
       depositKwd: Number(newDeposit) || 0,
     });
+    if (!result.ok) {
+      toast.error(result.error ?? (isAr ? 'تعذر حفظ الخزانة' : 'Locker could not be saved.'));
+      return;
+    }
     toast.success(t.lockers.addLocker);
     setAddOpen(false);
     setNewNumber('');
   };
 
-  const handleBulkSave = (e: React.FormEvent) => {
+  const handleBulkSave = async (e: React.FormEvent) => {
     e.preventDefault();
-    const res = addLockersBulk({
+    const res = await addLockersBulk({
       prefix: bulkPrefix,
       startIndex: Number(bulkStartIndex),
       endIndex: Number(bulkEndIndex),
@@ -378,7 +400,7 @@ export function LockersModule() {
       depositKwd: Number(bulkDeposit) || 0,
     });
     if (res.error) {
-      toast.error(t.lockers.bulkInvalidRange);
+      toast.error(res.error);
       return;
     }
     toast.success(`${res.addedCount} ${t.lockers.bulkAddedMsg}`);
@@ -816,11 +838,9 @@ export function LockersModule() {
                 onChange={(e) => {
                   const val = e.target.value;
                   setMemberSearch(val);
-                  const genderList = assignTarget
-                    ? members.filter((m) => m.gender === assignTarget.gender)
-                    : members;
-                  const first = searchMembersByQuery(genderList, val)[0];
-                  if (first) setSelectedMemberId(first.id);
+                  const eligible = members.filter((member) => member.gender === assignTarget?.gender &&
+                    !findOccupiedLockerForMember(lockers, member.id));
+                  setSelectedMemberId(searchMembersByQuery(eligible, val)[0]?.id ?? '');
                 }}
                 data-testid="locker-member-search"
                 placeholder={t.lockers.quickMemberSearch}
@@ -1111,8 +1131,13 @@ export function LockersModule() {
 
               <button
                 type="button"
-                onClick={() => {
-                  toggleLockerMaintenance(activeDetailLocker.id);
+                disabled={activeDetailLocker.status === 'occupied'}
+                onClick={async () => {
+                  const result = await toggleLockerMaintenance(activeDetailLocker.id);
+                  if (!result.ok) {
+                    toast.error(result.error ?? (isAr ? 'تعذر تحديث الخزانة' : 'Locker change could not be saved.'));
+                    return;
+                  }
                   toast.info(
                     activeDetailLocker.status === 'maintenance'
                       ? isAr
@@ -1471,10 +1496,11 @@ export function LockersModule() {
       <ConfirmModal
         open={Boolean(confirmReleaseTarget)}
         onClose={() => setConfirmReleaseTarget(null)}
-        onConfirm={() => {
+        onConfirm={async () => {
           if (!confirmReleaseTarget) return;
-          releaseLocker(confirmReleaseTarget.id);
-          toast.info(`${t.lockers.cancelBooking}: ${confirmReleaseTarget.lockerNumber}`);
+          const result = await releaseLocker(confirmReleaseTarget);
+          if (result.ok) toast.info(`${t.lockers.cancelBooking} · ${confirmReleaseTarget.lockerNumber}`);
+          else toast.error(result.error ?? (isAr ? 'تعذر إخلاء الخزانة' : 'Locker release could not be saved.'));
         }}
         title={t.common.confirmCancelTitle}
         description={t.common.confirmCancelDesc}

@@ -312,6 +312,10 @@ export function PersonalTrainingModule() {
         format: settings.defaultReceiptFormat,
         remarks: ptRemarks.trim() || undefined,
       });
+      if (!created) {
+        toast.error(language === 'ar' ? 'هذه الباقة مسجلة بالفعل لهذا العميل والمدرب.' : 'This client already has this package with the trainer for that date.');
+        return;
+      }
       toast.success(
         `${t.personalTraining.assignPt} · ${created.receipt.receiptNumber}`
       );

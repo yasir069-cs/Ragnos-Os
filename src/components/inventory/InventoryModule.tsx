@@ -109,7 +109,7 @@ export function InventoryModule() {
     setAddOpen(true);
   };
 
-  const handleSaveProduct = (e: React.FormEvent) => {
+  const handleSaveProduct = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!sku.trim() || !nameEn.trim()) {
       toast.error(
@@ -127,13 +127,14 @@ export function InventoryModule() {
       batchNumber: batchNumber.trim(),
       expiryDate,
     };
-    if (editingItem) {
-      updateInventoryItem(editingItem.id, payload);
-      toast.success(t.inventory.editProduct);
-    } else {
-      addInventoryItem(payload);
-      toast.success(t.inventory.addProduct);
+    const result = editingItem
+      ? await updateInventoryItem(editingItem.id, payload)
+      : await addInventoryItem(payload);
+    if (!result.ok) {
+      toast.error(result.error ?? (isAr ? 'تعذر حفظ المنتج' : 'Product could not be saved.'));
+      return;
     }
+    toast.success(editingItem ? t.inventory.editProduct : t.inventory.addProduct);
     setAddOpen(false);
     setEditingItem(null);
   };

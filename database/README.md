@@ -25,6 +25,7 @@ Use the Oracle 26ai Free pluggable database for local testing. Use a designated 
    @database/09_security_receipt_inventory.sql
    @database/10_role_defaults.sql
    @database/11_payment_method_defaults.sql
+   @database/12_duplicate_guards.sql
    ```
 
    Migration 07 targets older installations. The current base schema already includes its objects. Migration 08 is a one-time upgrade. Compare the schema objects and constraints with the migration history before applying any missing script to an existing service.
@@ -35,6 +36,6 @@ Use the Oracle 26ai Free pluggable database for local testing. Use a designated 
 
 ## Existing databases and production
 
-Back up the database first and verify restore on staging. Reconcile unapplied older upgrades with the installed schema. Run 09 to add the receipt inventory marker, 10 to insert missing role defaults, and 11 to initialize payment channels if the table is empty. The existing role and payment configurations take precedence. Review the role and payment policies before making the system available to staff.
+Back up the database first and verify restore on staging. Reconcile unapplied older upgrades with the installed schema. Run 09 to add the receipt inventory marker, 10 to insert missing role defaults, and 11 to initialize payment channels if the table is empty. The existing role and payment configurations take precedence. Run 12 in staging and review its duplicate preflight before rollout. It adds unique guards and the complimentary day request ledger, and initializes default locker plans only if the table is empty. Resolve conflicting active records through staff review before retrying the migration. [Duplicate review](../docs/duplicate-prevention.md) Review the role and payment policies before making the system available to staff.
 
 Provide site information and provision a unique owner through the one-time command documented in the security audit. Use a private Oracle connection, TLS ingress, and a runtime account with operation-level grants. Stage the receipt, payment, role, and ZKTeco workflows before rollout. [Security audit and deployment checklist](../docs/security-audit.md)

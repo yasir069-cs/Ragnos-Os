@@ -96,6 +96,7 @@ export interface OracleBootstrapPayload {
   personalTraining?: PersonalTrainingAssignment[];
   ptLogs?: PtSessionLog[];
   lockers?: LockerUnit[];
+  lockerAssignments?: LockerAssignmentRecord[];
   academyPrograms?: AcademyProgram[];
   dailyVisitors?: DailyVisitor[];
   supportTickets?: SupportTicket[];
@@ -490,9 +491,9 @@ export async function verifyZktecoGateViaOracle(payload: {
 
 export const oracleSync = {
   saveMember: (m: Member) =>
-    void apiJson(FUTURE_ORACLE_ENDPOINTS.members, { method: 'POST', body: JSON.stringify(m) }),
+    apiJsonStrict<Member>(FUTURE_ORACLE_ENDPOINTS.members, { method: 'POST', body: JSON.stringify(m) }),
   saveMembersBulk: (members: Member[]) =>
-    void apiJson(`${FUTURE_ORACLE_ENDPOINTS.members}/bulk`, {
+    apiJsonStrict<unknown>(`${FUTURE_ORACLE_ENDPOINTS.members}/bulk`, {
       method: 'POST',
       body: JSON.stringify({ members }),
     }),
@@ -539,7 +540,7 @@ export const oracleSync = {
     void apiJson(`${FUTURE_ORACLE_ENDPOINTS.staff}/${encodeURIComponent(id)}`, { method: 'DELETE' }),
 
   saveStaffAttendance: (sa: StaffAttendanceRecord) =>
-    void apiJson(FUTURE_ORACLE_ENDPOINTS.staffAttendance, {
+    apiJsonStrict<StaffAttendanceRecord>(FUTURE_ORACLE_ENDPOINTS.staffAttendance, {
       method: 'POST',
       body: JSON.stringify(sa),
     }),
@@ -549,7 +550,7 @@ export const oracleSync = {
     }),
 
   saveInventoryItem: (i: InventoryItem) =>
-    void apiJson(FUTURE_ORACLE_ENDPOINTS.inventory, { method: 'POST', body: JSON.stringify(i) }),
+    apiJsonStrict<InventoryItem>(FUTURE_ORACLE_ENDPOINTS.inventory, { method: 'POST', body: JSON.stringify(i) }),
   deleteInventoryItem: (id: string) =>
     void apiJson(`${FUTURE_ORACLE_ENDPOINTS.inventory}/${encodeURIComponent(id)}`, {
       method: 'DELETE',
@@ -578,9 +579,11 @@ export const oracleSync = {
     }),
 
   saveLocker: (l: LockerUnit) =>
-    void apiJson(FUTURE_ORACLE_ENDPOINTS.lockers, { method: 'POST', body: JSON.stringify(l) }),
+    apiJsonStrict<LockerUnit>(FUTURE_ORACLE_ENDPOINTS.lockers, {
+      method: 'POST', body: JSON.stringify(l),
+    }),
   saveLockersBulk: (lockers: LockerUnit[]) =>
-    void apiJson(`${FUTURE_ORACLE_ENDPOINTS.lockers}/bulk`, {
+    apiJsonStrict<LockerUnit[]>(`${FUTURE_ORACLE_ENDPOINTS.lockers}/bulk`, {
       method: 'POST',
       body: JSON.stringify({ lockers }),
     }),
@@ -655,6 +658,8 @@ export const oracleSync = {
       paymentMethodConfigId?: string;
       paymentMethod?: PaymentMethod;
       paymentBreakdown?: PaymentBreakdown;
+      isRenewal?: boolean;
+      format?: ReceiptFormat;
       idempotencyKey: string;
       remarks?: string;
     }
@@ -662,6 +667,12 @@ export const oracleSync = {
     apiJsonStrict<{ assignment: LockerAssignmentRecord; receipt: Receipt; locker: LockerUnit }>(
       `${FUTURE_ORACLE_ENDPOINTS.lockers}/${encodeURIComponent(lockerId)}/assign`,
       { method: 'POST', body: JSON.stringify(payload) }
+    ),
+
+  releaseLocker: (lockerId: string, memberId: string, receiptId: string | null) =>
+    apiJsonStrict<{ locker: LockerUnit; assignment?: LockerAssignmentRecord }>(
+      `${FUTURE_ORACLE_ENDPOINTS.lockers}/${encodeURIComponent(lockerId)}/release`,
+      { method: 'POST', body: JSON.stringify({ memberId, receiptId }) }
     ),
 
   fetchPaymentMethods: () =>
