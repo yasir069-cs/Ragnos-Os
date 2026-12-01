@@ -85,6 +85,7 @@ import {
   fetchOracleBootstrap,
   oracleSync,
   saveReceiptStrictViaOracle,
+  standaloneDemoBuild,
   upgradeMemberViaOracle,
   verifyZktecoGateViaOracle,
 } from '../lib/services/ragnosService';
@@ -144,12 +145,11 @@ import type {
   ZktecoGateEvent,
 } from '../types/ragnos';
 
-const buildEnv = (import.meta as ImportMeta & { env?: { DEV?: boolean; VITE_DEMO_MODE?: string } }).env;
-const allowStandaloneDemo = buildEnv?.DEV === true || buildEnv?.VITE_DEMO_MODE === 'true' || typeof window === 'undefined';
+const allowStandaloneDemo = standaloneDemoBuild || import.meta.env?.DEV === true || typeof window === 'undefined';
 const PREFERENCES_KEY = 'ragnos_preferences_v1';
 let authGeneration = 0;
 
-const STORAGE_KEY = 'ragnos_gymos_frontend_state_v1';
+const STORAGE_KEY = standaloneDemoBuild ? 'ragnos_demo_state_v1' : 'ragnos_gymos_frontend_state_v1';
 
 export interface AuthSession {
   authenticated: boolean;
@@ -353,7 +353,7 @@ function isHttpRuntime(): boolean {
   );
 }
 
-const STANDALONE_AUTH_STORAGE_KEY = 'ragnos_standalone_auth_v1';
+const STANDALONE_AUTH_STORAGE_KEY = standaloneDemoBuild ? 'ragnos_demo_auth_v1' : 'ragnos_standalone_auth_v1';
 const STANDALONE_SESSION_TTL_MS = 24 * 60 * 60 * 1000;
 
 interface StandaloneAuthStored {
@@ -1510,13 +1510,14 @@ function saveFromState(state: RagnosStore) {
 export const useRagnosStore = create<RagnosStore>((set, get) => ({
   ...loadInitialState(),
   isSimulatingLoad: false,
-  oracleMode: 'checking',
-  backendMode: isHttpRuntime() ? 'checking' : 'standalone',
+  oracleMode: standaloneDemoBuild ? 'local-store-fallback' : 'checking',
+  backendMode: !standaloneDemoBuild && isHttpRuntime() ? 'checking' : 'standalone',
   pendingBillingIntent: null,
   attendanceFeedStatus: 'live',
   attendanceLastSyncAt: getKuwaitDateTime().timeHm,
 
   hydrateFromOracle: async (options) => {
+    if (standaloneDemoBuild) return;
     const generation = authGeneration;
     const health = await checkOracleHealth();
     if (generation !== authGeneration) return;
@@ -6638,8 +6639,8 @@ export async function reloadAndMigratePersistedStore(): Promise<void> {
   const reloaded = loadInitialState();
   useRagnosStore.setState({
     ...reloaded,
-    oracleMode: isHttpRuntime() ? 'checking' : 'local-store-fallback',
-    backendMode: isHttpRuntime() ? 'checking' : 'standalone',
+    oracleMode: !standaloneDemoBuild && isHttpRuntime() ? 'checking' : 'local-store-fallback',
+    backendMode: !standaloneDemoBuild && isHttpRuntime() ? 'checking' : 'standalone',
   });
   await ensureLegacyUsersMigrated();
 }

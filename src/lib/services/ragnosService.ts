@@ -35,6 +35,8 @@ import type {
 } from '../../types/ragnos';
 import type { MembershipUpgradePreview } from '../gymCalculations';
 
+export const standaloneDemoBuild = import.meta.env?.VITE_DEMO_MODE === 'true';
+
 export const FUTURE_ORACLE_ENDPOINTS = {
   baseUrl: '/api/oracle/v1',
   health: '/health',
@@ -216,7 +218,7 @@ export interface AuthApiResult<T> {
 }
 
 async function authJson<T>(path: string, init?: RequestInit): Promise<AuthApiResult<T>> {
-  if (typeof window === 'undefined' || typeof fetch !== 'function') {
+  if (standaloneDemoBuild || typeof window === 'undefined' || typeof fetch !== 'function') {
     return { status: 0, data: null, backendResponded: false };
   }
   try {
@@ -329,7 +331,7 @@ export const authApi = {
 };
 
 async function apiJson<T>(path: string, init?: RequestInit): Promise<T | null> {
-  if (typeof window === 'undefined' || typeof fetch !== 'function') return null;
+  if (standaloneDemoBuild || typeof window === 'undefined' || typeof fetch !== 'function') return null;
   try {
     const res = await fetch(`${FUTURE_ORACLE_ENDPOINTS.baseUrl}${path}`, {
       credentials: 'include',
@@ -354,7 +356,7 @@ export interface StrictApiResult<T> {
 }
 
 async function apiJsonStrict<T>(path: string, init?: RequestInit): Promise<StrictApiResult<T>> {
-  if (typeof window === 'undefined' || typeof fetch !== 'function') {
+  if (standaloneDemoBuild || typeof window === 'undefined' || typeof fetch !== 'function') {
     return { ok: false, status: 0, error: 'NO_FETCH' };
   }
   try {
@@ -393,7 +395,7 @@ async function apiJsonStrict<T>(path: string, init?: RequestInit): Promise<Stric
 }
 
 export async function checkOracleHealth(): Promise<OracleHealthResponse | null> {
-  if (typeof window === 'undefined' || typeof fetch !== 'function') return null;
+  if (standaloneDemoBuild || typeof window === 'undefined' || typeof fetch !== 'function') return null;
   try {
     const res = await fetch(`${FUTURE_ORACLE_ENDPOINTS.baseUrl}${FUTURE_ORACLE_ENDPOINTS.health}`, {
       credentials: 'include',
@@ -772,7 +774,7 @@ export const oracleSync = {
 };
 
 export function subscribeGateStream(onEvent: () => void): () => void {
-  if (typeof window === 'undefined' || typeof EventSource === 'undefined') {
+  if (standaloneDemoBuild || typeof window === 'undefined' || typeof EventSource === 'undefined') {
     return () => {};
   }
   const source = new EventSource(
