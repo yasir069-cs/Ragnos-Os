@@ -165,7 +165,7 @@ export const AttendanceModule: React.FC = () => {
   };
 
   const gymTitle = isAr ? settings.gymNameAr : settings.gymNameEn;
-  const branchLabel = isAr ? 'نادي الرجال' : "MEN'S GYM";
+  const branchLabel = isAr ? 'نادي الرجال' : "Men's gym";
 
   const renderStatusTag = (ev: EnrichedAttendanceEvent) => {
     if (ev.accessResult === 'denied') {
@@ -213,11 +213,11 @@ export const AttendanceModule: React.FC = () => {
   return (
     <div className="space-y-5" data-testid="attendance-overview-module">
       {/* Top Slate-Teal Command Bar */}
-      <header className="rounded-xl bg-gradient-to-r from-[#162934] via-[#1C3340] to-[#172C38] text-white px-4 sm:px-6 py-4 border border-[#2C4B5C]/80 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
-        <div className="flex flex-col sm:flex-row sm:items-center gap-3.5 sm:gap-6 min-w-0">
+      <header className="desk-panel px-4 py-4 sm:px-6 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
+        <div className="flex flex-col sm:flex-row sm:items-center gap-4 sm:gap-6 min-w-0">
           {/* Gym Brand Block */}
           <div className="flex items-center gap-3 min-w-0">
-            <div className="w-11 h-11 rounded-xl bg-white/10 border border-white/15 flex items-center justify-center shrink-0 overflow-hidden">
+            <div className="w-11 h-11 rounded-lg bg-desk-raised border border-desk-line flex items-center justify-center shrink-0 overflow-hidden">
               {settings.logoUrl ? (
                 <img
                   src={settings.logoUrl}
@@ -225,27 +225,27 @@ export const AttendanceModule: React.FC = () => {
                   className="w-8 h-8 object-contain"
                 />
               ) : (
-                <Dumbbell className="w-5 h-5 text-[#00D9F5]" />
+                <Dumbbell className="w-4 h-4 text-desk-muted" />
               )}
             </div>
             <div className="min-w-0">
-              <div className="text-sm font-extrabold tracking-wide uppercase truncate text-white">
+              <div className="truncate text-sm font-medium">
                 {gymTitle}
               </div>
-              <div className="text-[11px] font-mono font-bold tracking-widest uppercase text-teal-300/90 truncate">
+              <div className="truncate text-xs text-desk-muted">
                 {branchLabel}
               </div>
             </div>
           </div>
 
-          <div className="hidden sm:block h-9 w-px bg-white/15 shrink-0" />
+          <div className="hidden sm:block h-9 w-px bg-desk-line shrink-0" />
 
           {/* Attendance Overview Title */}
           <div className="min-w-0">
-            <h1 className="text-lg sm:text-xl font-bold tracking-tight text-white leading-tight">
-              {isAr ? 'نظرة عامة على الحضور' : 'Attendance Overview'}
+            <h1 className="text-xl font-medium leading-tight sm:text-2xl">
+              {isAr ? 'نظرة عامة على الحضور' : 'Attendance overview'}
             </h1>
-            <p className="text-xs text-slate-300 mt-0.5">
+            <p className="mt-1 text-sm text-desk-secondary">
               {isAr ? 'مراقبة دخول الأعضاء المباشرة' : 'Live member access monitoring'}
             </p>
           </div>
@@ -254,43 +254,43 @@ export const AttendanceModule: React.FC = () => {
         {/* Right Telemetry Cluster: Kuwait Date/Time, Feed Status, Last Sync & Refresh */}
         <div className="flex flex-wrap items-center gap-3 sm:gap-4 lg:justify-end">
           <div className="text-start lg:text-end">
-            <div className="text-[11px] text-slate-300 font-medium">
+            <div className="text-xs text-desk-muted">
               {formatKuwaitHeaderDate(clockNow, isAr)}
             </div>
-            <div className="text-lg font-extrabold font-mono tracking-tight tabular-nums text-white leading-tight">
+            <div className="font-mono text-lg font-medium leading-tight tabular-nums" dir="ltr">
               {kuwaitNow.timeHm}
             </div>
           </div>
 
-          <div className="hidden sm:block h-8 w-px bg-white/15 shrink-0" />
+          <div className="hidden sm:block h-8 w-px bg-desk-line shrink-0" />
 
           <div className="flex flex-col items-start sm:items-end">
             {attendanceFeedStatus === 'live' ? (
               <span
                 data-testid="attendance-feed-status"
-                className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md text-[11px] font-mono font-bold uppercase tracking-wider bg-emerald-500/20 text-emerald-300 border border-emerald-400/35"
+                className="inline-flex items-center gap-1.5 text-xs font-medium text-emerald-700 dark:text-emerald-400"
               >
                 <Wifi className="w-3.5 h-3.5 shrink-0" />
-                {isAr ? 'مباشر' : 'LIVE'}
+                {isAr ? 'مباشر' : 'Live'}
               </span>
             ) : attendanceFeedStatus === 'delayed' ? (
               <span
                 data-testid="attendance-feed-status"
-                className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md text-[11px] font-mono font-bold uppercase tracking-wider bg-amber-500/20 text-amber-200 border border-amber-400/40"
+                className="inline-flex items-center gap-1.5 text-xs font-medium text-amber-700 dark:text-amber-400"
               >
                 <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
-                {isAr ? 'متأخر' : 'DELAYED'}
+                {isAr ? 'متأخر' : 'Delayed'}
               </span>
             ) : (
               <span
                 data-testid="attendance-feed-status"
-                className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md text-[11px] font-mono font-bold uppercase tracking-wider bg-rose-500/25 text-rose-200 border border-rose-400/40"
+                className="inline-flex items-center gap-1.5 text-xs font-medium text-rose-700 dark:text-rose-400"
               >
                 <WifiOff className="w-3.5 h-3.5 shrink-0" />
-                {isAr ? 'غير متصل' : 'OFFLINE'}
+                {isAr ? 'غير متصل' : 'Offline'}
               </span>
             )}
-            <span className="text-[11px] font-mono text-slate-300 mt-1 tabular-nums">
+            <span className="mt-1 text-xs tabular-nums text-desk-muted">
               {isAr ? `مزامنة ${attendanceLastSyncAt}` : `Synced ${attendanceLastSyncAt}`}
             </span>
           </div>
@@ -299,7 +299,7 @@ export const AttendanceModule: React.FC = () => {
             type="button"
             onClick={handleRefresh}
             disabled={isRefreshing}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-white/10 hover:bg-white/20 active:bg-white/25 border border-white/20 text-xs font-semibold text-white transition-colors disabled:opacity-60 whitespace-nowrap"
+            className="desk-control whitespace-nowrap text-sm disabled:opacity-60"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${isRefreshing ? 'animate-spin' : ''}`} />
             <span>{isAr ? 'تحديث' : 'Refresh'}</span>
@@ -348,7 +348,7 @@ export const AttendanceModule: React.FC = () => {
           {/* TODAY */}
           <div
             data-testid="kpi-attendance-today"
-            className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11161F] p-5 flex flex-col justify-between"
+            className="rounded-xl border border-slate-200 dark:border-slate-800 bg-desk-panel p-5 flex flex-col justify-between"
           >
             <div>
               <div className="flex items-center justify-between gap-2">
@@ -391,7 +391,7 @@ export const AttendanceModule: React.FC = () => {
           {/* PREVIOUS DAY */}
           <div
             data-testid="kpi-attendance-prev"
-            className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11161F] p-5 flex flex-col justify-between"
+            className="rounded-xl border border-slate-200 dark:border-slate-800 bg-desk-panel p-5 flex flex-col justify-between"
           >
             <div>
               <div className="flex items-center justify-between gap-2">
@@ -416,7 +416,7 @@ export const AttendanceModule: React.FC = () => {
           {/* TOTAL GATE SCANS */}
           <div
             data-testid="kpi-attendance-total-scans"
-            className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11161F] p-5 flex flex-col justify-between"
+            className="rounded-xl border border-slate-200 dark:border-slate-800 bg-desk-panel p-5 flex flex-col justify-between"
           >
             <div>
               <div className="flex items-center justify-between gap-2">
@@ -439,7 +439,7 @@ export const AttendanceModule: React.FC = () => {
             <div className="mt-4 space-y-1.5">
               <div className="h-1.5 w-full rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
                 <div
-                  className="h-full rounded-full bg-emerald-500 transition-all"
+                  className="h-full rounded-full bg-emerald-500"
                   style={{ width: `${passRatePct}%` }}
                 />
               </div>
@@ -465,7 +465,7 @@ export const AttendanceModule: React.FC = () => {
           {/* DENIED ATTEMPTS */}
           <div
             data-testid="kpi-attendance-denied"
-            className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11161F] p-5 flex flex-col justify-between"
+            className="rounded-xl border border-slate-200 dark:border-slate-800 bg-desk-panel p-5 flex flex-col justify-between"
           >
             <div>
               <div className="flex items-center justify-between gap-2">
@@ -543,7 +543,7 @@ export const AttendanceModule: React.FC = () => {
         </div>
 
         {latestFourCards.length === 0 ? (
-          <div className="rounded-xl border border-dashed border-slate-300 dark:border-slate-700 bg-white dark:bg-[#11161F] py-12 text-center text-sm text-slate-500 dark:text-slate-400">
+          <div className="rounded-xl border border-dashed border-slate-300 dark:border-slate-700 bg-desk-panel py-12 text-center text-sm text-slate-500 dark:text-slate-400">
             {isAr
               ? 'لا توجد عمليات دخول مسجلة بعد.'
               : 'No gate access events recorded yet.'}
@@ -560,7 +560,7 @@ export const AttendanceModule: React.FC = () => {
                 <article
                   key={ev.id}
                   data-testid="latest-access-card"
-                  className={`rounded-xl border bg-white dark:bg-[#11161F] overflow-hidden flex flex-col border-t-2 ${
+                  className={`rounded-xl border bg-desk-panel overflow-hidden flex flex-col border-t-2 ${
                     isDenied
                       ? 'border-rose-200 dark:border-rose-900/60 border-t-rose-500'
                       : 'border-slate-200 dark:border-slate-800 border-t-emerald-500'
@@ -635,7 +635,7 @@ export const AttendanceModule: React.FC = () => {
       </section>
 
       {/* Section 3: Find Member Search */}
-      <section className="rounded-xl bg-white dark:bg-[#11161F] border border-slate-200 dark:border-slate-800 p-4 sm:p-5">
+      <section className="rounded-xl bg-desk-panel border border-slate-200 dark:border-slate-800 p-4 sm:p-5">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-3">
           <div>
             <h2 className="text-sm font-bold text-slate-900 dark:text-white">
@@ -689,7 +689,7 @@ export const AttendanceModule: React.FC = () => {
       </section>
 
       {/* Section 4: Attendance History — Latest 50 Transactions (Strictly Read-Only) */}
-      <section className="rounded-xl bg-white dark:bg-[#11161F] border border-slate-200 dark:border-slate-800 overflow-hidden">
+      <section className="rounded-xl bg-desk-panel border border-slate-200 dark:border-slate-800 overflow-hidden">
         <div className="px-4 sm:px-5 py-3.5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3">
           <div>
             <h2 className="text-sm font-bold text-slate-900 dark:text-white">

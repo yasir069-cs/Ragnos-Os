@@ -361,7 +361,7 @@ export function PersonalTrainingModule() {
       {/* Official Rate Cards Grid (Matching Gym PT, Below 16Y & Swimming Private Posters) */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
         {/* Gym PT Adult */}
-        <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11161F] p-4">
+        <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-desk-panel p-4">
           <div className="flex items-center justify-between gap-2 pb-3 border-b border-slate-200 dark:border-slate-800">
             <div>
               <h2 className="text-sm font-bold">
@@ -411,7 +411,7 @@ export function PersonalTrainingModule() {
         </div>
 
         {/* Gym PT Below 16Y */}
-        <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11161F] p-4">
+        <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-desk-panel p-4">
           <div className="flex items-center justify-between gap-2 pb-3 border-b border-slate-200 dark:border-slate-800">
             <div>
               <h2 className="text-sm font-bold">
@@ -451,7 +451,7 @@ export function PersonalTrainingModule() {
         </div>
 
         {/* Swimming Pool Private Training */}
-        <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11161F] p-4">
+        <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-desk-panel p-4">
           <div className="flex items-center justify-between gap-2 pb-3 border-b border-slate-200 dark:border-slate-800">
             <div>
               <h2 className="text-sm font-bold">
@@ -493,7 +493,7 @@ export function PersonalTrainingModule() {
 
       {/* Active PT Packages */}
       {personalTraining.length === 0 ? (
-        <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11161F]">
+        <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-desk-panel">
           <EmptyState title={t.common.emptyTitle} description={t.common.emptyDesc} />
         </div>
       ) : (
@@ -515,7 +515,7 @@ export function PersonalTrainingModule() {
             return (
               <div
                 key={pt.id}
-                className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11161F] p-5 flex flex-col justify-between gap-4"
+                className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-desk-panel p-5 flex flex-col justify-between gap-4"
               >
                 <div>
                   <div className="flex items-start justify-between gap-2">
@@ -571,7 +571,7 @@ export function PersonalTrainingModule() {
                     </div>
                     <div className="h-2 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
                       <div
-                        className="h-full rounded-full bg-[#00D9F5] transition-all"
+                        className="h-full rounded-full bg-desk-fill"
                         style={{ width: `${pct}%` }}
                       />
                     </div>
@@ -665,7 +665,7 @@ export function PersonalTrainingModule() {
       )}
 
       {/* Recent PT Session Logs */}
-      <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11161F] overflow-hidden">
+      <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-desk-panel overflow-hidden">
         <div className="px-5 py-3.5 border-b border-slate-200 dark:border-slate-800 text-sm font-semibold">
           {t.personalTraining.recentSessions}
         </div>

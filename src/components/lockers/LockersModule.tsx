@@ -467,7 +467,7 @@ export function LockersModule() {
       {activeTab === 'map' && (
         <div className="space-y-4">
           {/* Legend + Filters */}
-          <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11161F] p-4 space-y-3">
+          <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-desk-panel p-4 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-3">
               {/* Zone / Status Filters */}
               <div className="flex flex-wrap items-center gap-2">
@@ -559,7 +559,7 @@ export function LockersModule() {
 
           {/* 100-Box Visual Map Grid */}
           {filteredLockers.length === 0 ? (
-            <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11161F]">
+            <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-desk-panel">
               <EmptyState title={t.common.emptyTitle} description={t.common.emptyDesc} />
             </div>
           ) : (
@@ -605,7 +605,7 @@ export function LockersModule() {
                         setDetailTarget(locker);
                       }
                     }}
-                    className={`rounded-xl border-2 p-2.5 text-start transition-all flex flex-col justify-between min-h-[82px] focus:outline-none focus:ring-2 focus:ring-[#00D9F5] ${styleClass}`}
+                    className={`rounded-xl border-2 p-3 text-start transition-colors flex flex-col justify-between min-h-[84px] focus:outline-none focus:ring-2 focus:ring-[#00D9F5] ${styleClass}`}
                   >
                     <div className="flex items-center justify-between gap-1">
                       <span className="font-mono font-extrabold text-xs tracking-tight">
@@ -665,7 +665,7 @@ export function LockersModule() {
             {lockerPlans.map((plan) => (
               <div
                 key={plan.id}
-                className={`rounded-2xl border p-5 bg-white dark:bg-[#11161F] flex flex-col justify-between gap-4 ${
+                className={`rounded-2xl border p-5 bg-desk-panel flex flex-col justify-between gap-4 ${
                   plan.isActive
                     ? 'border-slate-200 dark:border-slate-800'
                     : 'border-slate-200/60 dark:border-slate-800/60 opacity-65'
@@ -733,7 +733,7 @@ export function LockersModule() {
 
       {/* TAB 3: ASSIGNMENT HISTORY */}
       {activeTab === 'history' && (
-        <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11161F] overflow-hidden">
+        <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-desk-panel overflow-hidden">
           {lockerAssignments.length === 0 ? (
             <EmptyState title={t.common.emptyTitle} description={t.common.emptyDesc} />
           ) : (

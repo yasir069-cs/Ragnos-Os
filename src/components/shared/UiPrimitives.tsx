@@ -55,11 +55,11 @@ export function StatusText({
   label: string;
 }) {
   const styles = {
-    success: 'text-emerald-600 dark:text-emerald-400',
-    warning: 'text-amber-600 dark:text-amber-400',
+    success: 'text-emerald-700 dark:text-emerald-400',
+    warning: 'text-amber-700 dark:text-amber-400',
     danger: 'text-red-600 dark:text-red-400',
     neutral: 'text-slate-500 dark:text-slate-400',
-    gold: 'text-[#B58918] dark:text-[#D4AF37]',
+    gold: 'text-[#805d0d] dark:text-[#D4AF37]',
   }[status];
 
   const Icon =
@@ -72,8 +72,8 @@ export function StatusText({
           : null;
 
   return (
-    <span className={`inline-flex items-center gap-1.5 text-xs font-semibold whitespace-nowrap ${styles}`}>
-      {Icon && <Icon className="h-3.5 w-3.5 shrink-0" />}
+    <span className={`inline-flex items-center gap-2 text-xs font-medium whitespace-nowrap ${styles}`}>
+      {Icon && <Icon size={16} strokeWidth={1.5} className="shrink-0" />}
       <span>{label}</span>
     </span>
   );
@@ -81,7 +81,7 @@ export function StatusText({
 
 export function TableSkeleton({ rows = 5, cols = 5 }: { rows?: number; cols?: number }) {
   return (
-    <div className="divide-y divide-slate-200 dark:divide-slate-800/80 animate-pulse" aria-busy="true">
+    <div className="divide-y divide-slate-200 dark:divide-slate-800/80 motion-safe:animate-pulse" aria-busy="true">
       {Array.from({ length: rows }).map((_, rIdx) => (
         <div key={rIdx} className="flex items-center gap-4 px-5 py-3.5">
           {Array.from({ length: cols }).map((__, cIdx) => (
@@ -125,8 +125,8 @@ export function RestrictedState({
   description: string;
 }) {
   return (
-    <div className="rounded-2xl border border-amber-200 dark:border-amber-900/50 bg-white dark:bg-[#11161F] p-10 text-center max-w-xl mx-auto my-8">
-      <div className="mx-auto h-12 w-12 rounded-2xl bg-amber-50 dark:bg-amber-950/50 text-amber-600 dark:text-amber-400 flex items-center justify-center mb-4 border border-amber-200 dark:border-amber-800/60">
+    <div className="rounded-2xl border border-amber-200 dark:border-amber-900/50 bg-desk-panel p-10 text-center max-w-xl mx-auto my-8">
+      <div className="mx-auto h-12 w-12 rounded-2xl bg-amber-50 dark:bg-amber-950/50 text-amber-700 dark:text-amber-400 flex items-center justify-center mb-4 border border-amber-200 dark:border-amber-800/60">
         <ShieldAlert className="h-6 w-6" />
       </div>
       <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">{title}</h2>
@@ -163,13 +163,13 @@ export function ModalDialog({
 
   return (
     <div
-      className="print-overlay fixed inset-0 z-50 flex items-center justify-center p-2.5 sm:p-4 bg-black/60 backdrop-blur-[2px] overflow-y-auto"
+      className="print-overlay fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/65 overflow-y-auto"
       role="dialog"
       aria-modal="true"
       aria-label={title}
     >
       <div
-        className={`print-dialog w-full ${maxWidth} rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11161F] text-slate-900 dark:text-slate-100 shadow-2xl my-auto max-h-[92vh] sm:max-h-[90vh] flex flex-col`}
+        className={`print-dialog w-full ${maxWidth} rounded-2xl border border-slate-200 dark:border-slate-800 bg-desk-panel text-desk-ink shadow-lg dark:shadow-none my-auto max-h-[92vh] sm:max-h-[90vh] flex flex-col`}
       >
         <div className="no-print flex items-start justify-between gap-3 sm:gap-4 px-4 sm:px-6 py-3.5 sm:py-4 border-b border-slate-200 dark:border-slate-800 shrink-0">
           <div className="min-w-0">
@@ -221,7 +221,7 @@ export function ConfirmModal({
       ? 'bg-red-600 hover:bg-red-700 text-white'
       : tone === 'warning'
         ? 'bg-amber-500 hover:bg-amber-600 text-[#090D14]'
-        : 'bg-[#00AEEF] hover:bg-[#00D9F5] text-[#090D14]';
+        : 'bg-desk-fill hover:bg-desk-fill/90 text-desk-on-fill';
 
   return (
     <ModalDialog open={open} onClose={onClose} title={title} maxWidth="max-w-md">

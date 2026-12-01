@@ -229,7 +229,7 @@ export function PlansModule() {
           return (
             <div
               key={p.id}
-              className={`rounded-2xl border bg-white dark:bg-[#11161F] p-5 flex flex-col justify-between transition-opacity ${
+              className={`rounded-2xl border bg-desk-panel p-5 flex flex-col justify-between transition-opacity ${
                 p.isVip
                   ? 'border-[#D4AF37]/60'
                   : isMaleOffer

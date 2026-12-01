@@ -4,18 +4,16 @@ import {
   EyeOff,
   Globe,
   Loader2,
-  Lock,
   MapPin,
   Moon,
-  ShieldCheck,
   Sun,
-  User,
 } from 'lucide-react';
 import { toast } from 'sonner';
-import { OFFICIAL_LOGO_PATH } from '../../data/mockData';
+import { initialGymSettings } from '../../data/mockData';
 import { getTranslations } from '../../i18n/translations';
 import {
   extractBranchLocationBadge,
+  normalizeDisplayDigits,
   resolveGymDisplayName,
 } from '../../lib/branding';
 import { useRagnosStore } from '../../stores/useRagnosStore';
@@ -24,6 +22,7 @@ import { BrandLogo } from '../shared/BrandLogo';
 export function LoginScreen() {
   const { language, toggleLanguage, theme, toggleTheme, login, settings } = useRagnosStore();
   const t = getTranslations(language);
+  const isAr = language === 'ar';
 
   const [username, setUsername] = useState('admin@ragnos.kw');
   const [password, setPassword] = useState('');
@@ -66,169 +65,101 @@ export function LoginScreen() {
     }
   };
 
-  return (
-    <div className="min-h-screen flex flex-col bg-[#F4F5F7] dark:bg-[#090D14] text-slate-900 dark:text-slate-100 transition-colors">
-      {/* Executive Header Bar */}
-      <header className="flex items-center justify-between gap-2 px-3.5 sm:px-8 py-3 sm:py-3.5 border-b border-slate-200 dark:border-slate-800/80 bg-white/95 dark:bg-[#0E1116]/95 backdrop-blur transition-colors">
-        <div className="flex items-center gap-2.5 sm:gap-3 min-w-0 flex-1">
-          <BrandLogo
-            src={settings.logoUrl}
-            alt={gymName}
-            backdrop={settings.logoBackdrop}
-            className="h-9 w-14 sm:w-16 rounded-lg"
-            imgClassName="p-1"
-          />
-          <div className="min-w-0">
-            <div className="font-bold tracking-tight text-xs sm:text-sm text-slate-900 dark:text-white truncate">
-              {gymName}
-            </div>
-            <div className="text-[10.5px] sm:text-[11px] text-slate-500 dark:text-slate-400 truncate">
-              {t.login.poweredBy}
-            </div>
-          </div>
-        </div>
+  const hours = (isAr ? settings.operatingHoursAr : settings.operatingHoursEn)?.trim()
+    || (isAr ? 'النادي 24 ساعة · المسبح 5:00 ص – 2:00 ص' : 'Gym 24 hours · Pool 5:00 AM – 2:00 AM');
+  const tagline = (isAr ? settings.taglineAr : settings.taglineEn)?.trim();
+  const defaultTagline = isAr ? initialGymSettings.taglineAr : initialGymSettings.taglineEn;
+  const clubDetails = [
+    { label: isAr ? 'ساعات العمل' : 'Hours', value: hours },
+    { label: isAr ? 'هاتف وواتساب النادي' : 'Club phone / WhatsApp', value: settings.phone, ltr: true },
+    { label: 'Instagram', value: settings.instagram, ltr: true },
+    { label: isAr ? 'العملة' : 'Currency', value: isAr ? 'دينار كويتي (3 خانات عشرية)' : 'KWD (3 decimal places)' },
+    { label: t.billing.crNo, value: settings.crNumber, ltr: true },
+  ];
 
-        <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-          <button
-            type="button"
-            onClick={toggleLanguage}
-            className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#141A24] text-xs font-medium text-slate-700 dark:text-slate-200 hover:border-[#00AEEF] transition-colors whitespace-nowrap"
-          >
-            <Globe className="h-3.5 w-3.5 text-[#00AEEF]" />
-            <span>{language === 'en' ? t.common.arabic : t.common.english}</span>
-          </button>
-          <button
-            type="button"
-            onClick={toggleTheme}
-            aria-label={theme === 'dark' ? t.common.lightMode : t.common.darkMode}
-            data-testid="login-theme-toggle"
-            className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#141A24] text-xs font-medium text-slate-700 dark:text-slate-200 hover:border-[#00AEEF] transition-colors whitespace-nowrap"
-          >
-            {theme === 'dark' ? (
-              <>
-                <Sun className="h-3.5 w-3.5 text-amber-400" />
-                <span className="hidden sm:inline">{t.common.lightMode}</span>
-              </>
-            ) : (
-              <>
-                <Moon className="h-3.5 w-3.5 text-[#00AEEF]" />
-                <span className="hidden sm:inline">{t.common.darkMode}</span>
-              </>
-            )}
-          </button>
+  return (
+    <div className="desk-ui min-h-dvh flex flex-col bg-desk-page text-desk-ink">
+      <header className="border-b border-desk-line bg-desk-nav px-4 sm:px-8">
+        <div className="mx-auto flex min-h-16 max-w-[1440px] items-center justify-between gap-3">
+          <div className="min-w-0">
+            <div className="text-base font-semibold"><bdi>{t.brandName}</bdi></div>
+            <div className="truncate text-xs text-desk-muted">{gymName}</div>
+          </div>
+
+          <div className="flex shrink-0 items-center gap-2">
+            <button type="button" onClick={toggleLanguage} className="desk-control text-sm">
+              <Globe size={16} strokeWidth={1.5} aria-hidden="true" />
+              <span lang={isAr ? 'en' : 'ar'}>{isAr ? t.common.english : t.common.arabic}</span>
+            </button>
+            <button
+              type="button"
+              onClick={toggleTheme}
+              aria-label={theme === 'dark' ? t.common.lightMode : t.common.darkMode}
+              data-testid="login-theme-toggle"
+              className="desk-control w-9 px-0"
+            >
+              {theme === 'dark'
+                ? <Sun size={16} strokeWidth={1.5} aria-hidden="true" />
+                : <Moon size={16} strokeWidth={1.5} aria-hidden="true" />}
+            </button>
+          </div>
         </div>
       </header>
 
-      {/* Main Auth Container */}
-      <main className="flex-1 flex items-center justify-center p-3 sm:p-8">
-        <div className="w-full max-w-5xl 2xl:max-w-6xl grid grid-cols-1 lg:grid-cols-12 rounded-2xl overflow-hidden border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0E1116] shadow-2xl transition-colors">
-          {/* Left Club & Software Brand Panel */}
-          <div className="order-2 lg:order-1 lg:col-span-5 bg-slate-100 dark:bg-[#0B0F17] text-slate-900 dark:text-white p-5 sm:p-9 flex flex-col justify-between border-t lg:border-t-0 lg:border-e border-slate-200 dark:border-slate-800 transition-colors">
-            <div>
-              {/* Official Club Logo Showcase */}
-              <BrandLogo
-                src={settings.logoUrl}
-                alt={gymName}
-                backdrop={settings.logoBackdrop}
-                className="w-full h-28 rounded-2xl shadow-lg"
-                imgClassName="p-3"
-                initialsClassName="text-2xl"
-              />
+      <main className="flex flex-1 items-center justify-center p-4 sm:p-8">
+        <div className="desk-panel grid w-full max-w-[960px] overflow-hidden rounded-2xl md:grid-cols-[1fr_1.08fr]">
+          <section
+            aria-labelledby="login-club-name"
+            className="order-2 border-t border-desk-line bg-desk-nav p-6 sm:p-8 md:order-1 md:border-e md:border-t-0 lg:p-10"
+          >
+            <BrandLogo
+              src={settings.logoUrl}
+              alt={gymName}
+              backdrop={settings.logoBackdrop}
+              className="h-16 w-28 rounded-lg"
+              imgClassName="p-0"
+              initialsClassName="text-xl"
+            />
+            <p className="mt-6 flex items-center gap-2 text-sm text-desk-muted">
+              <MapPin size={16} strokeWidth={1.5} aria-hidden="true" />
+              <bdi>{branchBadge}</bdi>
+            </p>
+            <h2 id="login-club-name" className="mt-2 text-2xl font-medium leading-tight break-words">
+              <bdi>{gymName}</bdi>
+            </h2>
+            <p className="mt-2 text-sm leading-relaxed text-desk-secondary">
+              <bdi>{normalizeDisplayDigits(gymAddress)}</bdi>
+            </p>
+            {tagline && tagline !== hours && tagline !== defaultTagline && (
+              <p className="mt-2 text-sm leading-relaxed text-desk-secondary"><bdi>{normalizeDisplayDigits(tagline)}</bdi></p>
+            )}
 
-              <div className="mt-6">
-                <div className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-[#FF6B2C]">
-                  <MapPin className="h-3.5 w-3.5 shrink-0" />
-                  <span>{branchBadge}</span>
+            <dl className="mt-6 divide-y divide-desk-line border-y border-desk-line text-sm">
+              {clubDetails.filter(({ value }) => Boolean(value)).map(({ label, value, ltr }) => (
+                <div key={label} className="grid grid-cols-[auto_1fr] items-baseline gap-3 py-2">
+                  <dt className="text-desk-muted">{label}</dt>
+                  <dd className="min-w-0 text-end text-desk-secondary break-words">
+                    <bdi dir={ltr ? 'ltr' : 'auto'} className={ltr ? 'font-mono text-xs tabular-nums' : undefined}>
+                      {normalizeDisplayDigits(value ?? '')}
+                    </bdi>
+                  </dd>
                 </div>
-                <h1 className="mt-1.5 text-2xl font-bold tracking-tight text-slate-900 dark:text-white break-words">
-                  {gymName}
-                </h1>
-                <p className="mt-1 text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
-                  {gymAddress}
-                </p>
-              </div>
+              ))}
+            </dl>
+            <p className="mt-4 text-xs leading-relaxed text-desk-muted">{t.login.demoHint}</p>
+          </section>
 
-              {/* Powered by Ragnos GymOS Software Strip */}
-              <div className="mt-6 rounded-xl border border-slate-200 dark:border-slate-800 bg-white/80 dark:bg-[#11161F] p-3.5 flex items-center gap-3">
-                <img
-                  src={OFFICIAL_LOGO_PATH}
-                  alt="Ragnos GymOS"
-                  className="h-11 w-16 rounded-lg object-contain bg-[#0B0F17] p-0.5 border border-slate-700 shrink-0"
-                />
-                <div className="min-w-0">
-                  <div className="text-xs font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
-                    <span>{t.brandName}</span>
-                    <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-[#00D9F5]/15 text-[#00AEEF]">
-                      v4.0
-                    </span>
-                  </div>
-                  <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate mt-0.5">
-                    {language === 'ar' ? settings.taglineAr : settings.taglineEn}
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            {/* Structured Branch & Terminal Metadata */}
-            <div className="mt-8 pt-5 border-t border-slate-200 dark:border-slate-800 space-y-2.5 text-xs text-slate-500 dark:text-slate-400">
-              <div className="flex items-center justify-between gap-2">
-                <span>{language === 'ar' ? 'ساعات العمل' : 'Hours'}</span>
-                <span className="text-slate-900 dark:text-slate-200 font-medium text-end">
-                  {language === 'ar'
-                    ? settings.operatingHoursAr || 'النادي ٢٤ ساعة · المسبح ٥ ص – ٢ ص'
-                    : settings.operatingHoursEn || 'Gym 24 Hours · Pool 5am – 2am'}
-                </span>
-              </div>
-              <div className="flex items-center justify-between">
-                <span>{language === 'ar' ? 'هاتف وواتساب النادي' : 'Club / WhatsApp'}</span>
-                <span className="font-mono text-slate-900 dark:text-slate-200" dir="ltr">
-                  {settings.phone}
-                </span>
-              </div>
-              {settings.instagram && (
-                <div className="flex items-center justify-between">
-                  <span>Instagram</span>
-                  <span className="font-mono text-[#0077B6] dark:text-[#00D9F5]" dir="ltr">
-                    {settings.instagram}
-                  </span>
-                </div>
-              )}
-              <div className="flex items-center justify-between">
-                <span>{language === 'ar' ? 'العملة المعتمدة' : 'Currency'}</span>
-                <span className="text-slate-900 dark:text-slate-200 font-medium">
-                  {language === 'ar' ? 'دينار كويتي (٣ خانات عشرية)' : 'KWD (3 Decimals)'}
-                </span>
-              </div>
-              <div className="flex items-center justify-between">
-                <span>{t.billing.crNo}</span>
-                <span className="font-mono text-slate-900 dark:text-slate-200">
-                  {settings.crNumber}
-                </span>
-              </div>
-              <div className="pt-2 text-[11px] text-[#0077B6] dark:text-cyan-300/90 flex items-center gap-1.5">
-                <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-[#00AEEF] dark:text-[#00D9F5]" />
-                <span>{t.login.demoHint}</span>
-              </div>
-            </div>
-          </div>
-
-          {/* Right Authentication Panel */}
-          <div className="order-1 lg:order-2 lg:col-span-7 p-5 sm:p-10 flex flex-col justify-center bg-white dark:bg-[#0E1116] transition-colors">
-            <div className="flex items-center justify-between gap-2">
-              <div>
-                <h2 className="text-xl font-bold tracking-tight text-slate-900 dark:text-white">
-                  {t.login.title}
-                </h2>
-                <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-                  {gymName} · {t.login.subtitle}
-                </p>
-              </div>
-            </div>
+          <section
+            aria-labelledby="login-title"
+            className="order-1 flex min-w-0 flex-col justify-center p-6 sm:p-8 md:order-2 lg:p-12"
+          >
+            <h1 id="login-title" className="text-3xl font-medium leading-tight">{t.login.title}</h1>
+            <p className="mt-2 text-sm leading-relaxed text-desk-secondary">{t.login.subtitle}</p>
 
             {errorMsg && (
               <div
                 role="alert"
-                className="mt-4 rounded-xl border border-red-200 dark:border-red-900/60 bg-red-50 dark:bg-red-950/40 px-4 py-3 text-xs text-red-700 dark:text-red-300"
+                className="mt-4 rounded-lg border border-red-600/30 bg-red-500/10 px-4 py-3 text-sm text-red-700 dark:text-red-300"
               >
                 {errorMsg}
               </div>
@@ -236,75 +167,64 @@ export function LoginScreen() {
 
             <form onSubmit={handleSubmit} className="mt-6 space-y-4">
               <div>
-                <label
-                  htmlFor="login-username"
-                  className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5"
-                >
+                <label htmlFor="login-username" className="mb-2 block text-sm font-medium">
                   {t.login.username}
                 </label>
-                <div className="relative">
-                  <User className="h-4 w-4 text-slate-400 absolute start-3.5 top-1/2 -translate-y-1/2" />
-                  <input
-                    id="login-username"
-                    type="text"
-                    value={username}
-                    onChange={(e) => setUsername(e.target.value)}
-                    placeholder="admin@ragnos.kw"
-                    className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50/50 dark:bg-[#141A24] ps-10 pe-3.5 py-2.5 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-[#00D9F5]"
-                  />
-                </div>
+                <input
+                  id="login-username"
+                  type="text"
+                  autoComplete="username"
+                  autoCapitalize="none"
+                  spellCheck={false}
+                  dir="ltr"
+                  value={username}
+                  onChange={(e) => setUsername(e.target.value)}
+                  className="min-h-11 w-full rounded-lg border border-desk-line bg-desk-page px-3 text-sm rtl:text-right"
+                />
               </div>
 
               <div>
-                <label
-                  htmlFor="login-password"
-                  className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5"
-                >
+                <label htmlFor="login-password" className="mb-2 block text-sm font-medium">
                   {t.login.password}
                 </label>
                 <div className="relative">
-                  <Lock className="h-4 w-4 text-slate-400 absolute start-3.5 top-1/2 -translate-y-1/2" />
                   <input
                     id="login-password"
                     type={showPassword ? 'text' : 'password'}
+                    autoComplete="current-password"
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
-                    placeholder="••••••••"
-                    className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50/50 dark:bg-[#141A24] ps-10 pe-10 py-2.5 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-[#00D9F5]"
+                    className="min-h-11 w-full rounded-lg border border-desk-line bg-desk-page ps-3 pe-12 text-sm"
                   />
                   <button
                     type="button"
-                    onClick={() => setShowPassword((v) => !v)}
-                    aria-label={showPassword ? 'Hide password' : 'Show password'}
-                    className="absolute inset-y-0 end-0 px-3 flex items-center text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
+                    onClick={() => setShowPassword((visible) => !visible)}
+                    aria-label={showPassword ? t.login.hidePassword : t.login.showPassword}
+                    className="absolute inset-y-1 end-1 flex w-9 items-center justify-center rounded-md text-desk-muted transition-colors hover:bg-desk-raised hover:text-desk-ink"
                   >
-                    {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                    {showPassword
+                      ? <EyeOff size={16} strokeWidth={1.5} aria-hidden="true" />
+                      : <Eye size={16} strokeWidth={1.5} aria-hidden="true" />}
                   </button>
                 </div>
               </div>
 
-              <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
-                <label className="inline-flex items-center gap-2 text-xs text-slate-600 dark:text-slate-400 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={rememberMe}
-                    onChange={(e) => setRememberMe(e.target.checked)}
-                    className="rounded border-slate-300 dark:border-slate-700 text-[#00AEEF] focus:ring-[#00D9F5]"
-                  />
-                  <span>{t.login.rememberMe}</span>
-                </label>
-              </div>
+              <label className="flex min-h-8 items-center gap-2 text-sm text-desk-secondary">
+                <input
+                  type="checkbox"
+                  checked={rememberMe}
+                  onChange={(e) => setRememberMe(e.target.checked)}
+                  className="size-4 rounded accent-desk-fill"
+                />
+                <span>{t.login.rememberMe}</span>
+              </label>
 
-              <button
-                type="submit"
-                disabled={loading}
-                className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-[#00AEEF] hover:bg-[#00D9F5] text-[#090D14] font-semibold text-sm py-2.5 px-4 transition-colors disabled:opacity-60 shadow-sm"
-              >
-                {loading && <Loader2 className="h-4 w-4 animate-spin" />}
-                <span>{loading ? t.login.signingIn : t.login.signIn}</span>
+              <button type="submit" disabled={loading} className="desk-primary min-h-11 w-full text-sm">
+                {loading && <Loader2 size={16} strokeWidth={1.5} className="animate-spin" aria-hidden="true" />}
+                {loading ? t.login.signingIn : t.login.signIn}
               </button>
             </form>
-          </div>
+          </section>
         </div>
       </main>
     </div>
