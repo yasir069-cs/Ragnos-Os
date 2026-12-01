@@ -501,7 +501,7 @@ export function ReportsModule() {
           <button
             type="button"
             onClick={handleExportCsv}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#11161F] text-xs font-medium hover:border-[#00D9F5] whitespace-nowrap"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-desk-panel text-xs font-medium hover:border-[#00D9F5] whitespace-nowrap"
           >
             <Download className="h-3.5 w-3.5 text-[#16A34A]" />
             <span>{t.common.exportCsv}</span>
@@ -519,7 +519,7 @@ export function ReportsModule() {
       </div>
 
       {/* Report Selector & Date Range */}
-      <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11161F] p-4 space-y-3 no-print">
+      <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-desk-panel p-4 space-y-3 no-print">
         <div className="flex flex-wrap gap-1.5">
           {reportTabs.map((tab) => (
             <button
@@ -582,7 +582,7 @@ export function ReportsModule() {
       {/* Inline Report Body */}
       <div className={`${pdfPreviewOpen ? 'no-print' : 'print-area'} space-y-4`}>
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-          <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11161F] p-5 flex flex-col justify-center">
+          <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-desk-panel p-5 flex flex-col justify-center">
             <div className="text-xs text-slate-500 dark:text-slate-400">
               {activeReportLabel}
             </div>
@@ -628,7 +628,7 @@ export function ReportsModule() {
             )}
           </div>
 
-          <div className="lg:col-span-2 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11161F] p-5 no-print">
+          <div className="lg:col-span-2 rounded-2xl border border-slate-200 dark:border-slate-800 bg-desk-panel p-5 no-print">
             <div className="h-44">
               <ResponsiveContainer width="100%" height="100%">
                 <BarChart data={reportData.chart}>
@@ -660,7 +660,7 @@ export function ReportsModule() {
             className="grid grid-cols-1 lg:grid-cols-2 gap-4"
           >
             {/* Payment Channel Transparency */}
-            <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11161F] p-4 space-y-2.5 text-slate-900 dark:text-slate-100">
+            <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-desk-panel p-4 space-y-2.5 text-slate-900 dark:text-slate-100">
               <div className="flex items-center justify-between text-xs font-bold text-slate-900 dark:text-white">
                 <span>{t.reports.revenueChannels}</span>
                 <span className="font-mono text-[#00AEEF]">
@@ -692,7 +692,7 @@ export function ReportsModule() {
             </div>
 
             {/* Sources of Income (Gross / Discount / Net) */}
-            <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11161F] p-4 space-y-2.5 text-slate-900 dark:text-slate-100">
+            <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-desk-panel p-4 space-y-2.5 text-slate-900 dark:text-slate-100">
               <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-bold text-slate-900 dark:text-white">
                 <span>{t.reports.incomeSourcesTitle}</span>
                 <span className="font-mono text-slate-500 dark:text-slate-400">
@@ -779,7 +779,7 @@ export function ReportsModule() {
             data-testid="locker-report-summary"
             className="grid grid-cols-2 sm:grid-cols-5 gap-3"
           >
-            <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11161F] p-4">
+            <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-desk-panel p-4">
               <div className="text-[11px] text-slate-500">
                 {language === 'ar' ? 'إجمالي الخزائن' : 'Total Lockers'}
               </div>
@@ -787,7 +787,7 @@ export function ReportsModule() {
                 {lockerReport.totalLockers}
               </div>
             </div>
-            <div className="rounded-2xl border border-red-200 dark:border-red-900/50 bg-white dark:bg-[#11161F] p-4">
+            <div className="rounded-2xl border border-red-200 dark:border-red-900/50 bg-desk-panel p-4">
               <div className="text-[11px] text-slate-500">
                 {language === 'ar' ? 'محجوزة / نسبة الإشغال' : 'Occupied · Occupancy'}
               </div>
@@ -795,7 +795,7 @@ export function ReportsModule() {
                 {lockerReport.occupiedCount} ({lockerReport.occupancyRatePercent}%)
               </div>
             </div>
-            <div className="rounded-2xl border border-emerald-200 dark:border-emerald-900/50 bg-white dark:bg-[#11161F] p-4">
+            <div className="rounded-2xl border border-emerald-200 dark:border-emerald-900/50 bg-desk-panel p-4">
               <div className="text-[11px] text-slate-500">
                 {language === 'ar' ? 'متاحة' : 'Available'}
               </div>
@@ -803,7 +803,7 @@ export function ReportsModule() {
                 {lockerReport.availableCount}
               </div>
             </div>
-            <div className="rounded-2xl border border-orange-200 dark:border-orange-900/50 bg-white dark:bg-[#11161F] p-4">
+            <div className="rounded-2xl border border-orange-200 dark:border-orange-900/50 bg-desk-panel p-4">
               <div className="text-[11px] text-slate-500">
                 {language === 'ar' ? 'صيانة' : 'Maintenance'}
               </div>
@@ -811,7 +811,7 @@ export function ReportsModule() {
                 {lockerReport.maintenanceCount}
               </div>
             </div>
-            <div className="rounded-2xl border border-[#00AEEF]/40 bg-white dark:bg-[#11161F] p-4">
+            <div className="rounded-2xl border border-[#00AEEF]/40 bg-desk-panel p-4">
               <div className="text-[11px] text-slate-500">
                 {language === 'ar'
                   ? 'تحصيلات إيجار الخزائن (متطابق مع الإيرادات)'
@@ -827,7 +827,7 @@ export function ReportsModule() {
           </div>
         )}
 
-        <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11161F] overflow-hidden">
+        <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-desk-panel overflow-hidden">
           <div className="overflow-x-auto">
             <table className="w-full text-start border-collapse">
               <thead>

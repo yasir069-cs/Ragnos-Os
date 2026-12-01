@@ -501,7 +501,7 @@ export function DailyVisitorsModule() {
           return (
             <div
               key={planId}
-              className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11161F] p-3.5 flex items-center justify-between gap-2"
+              className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-desk-panel p-3.5 flex items-center justify-between gap-2"
             >
               <div className="min-w-0">
                 <div className="text-xs font-bold text-slate-900 dark:text-white truncate">
@@ -524,7 +524,7 @@ export function DailyVisitorsModule() {
       </div>
 
       {/* Visitors Table */}
-      <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11161F] overflow-hidden">
+      <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-desk-panel overflow-hidden">
         {dailyVisitors.length === 0 ? (
           <EmptyState title={t.common.emptyTitle} description={t.common.emptyDesc} />
         ) : (

@@ -339,7 +339,7 @@ export function AcademyModule() {
 
       {/* Weekly Captain Timetable */}
       {timetableRows.length > 0 && (
-        <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11161F] overflow-hidden">
+        <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-desk-panel overflow-hidden">
           <div className="px-5 py-3.5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
             <h2 className="text-sm font-bold">
               {language === 'ar'
@@ -427,7 +427,7 @@ export function AcademyModule() {
             <div
               key={prog.id}
               data-testid={`academy-card-${prog.id}`}
-              className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11161F] p-5 flex flex-col justify-between gap-4"
+              className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-desk-panel p-5 flex flex-col justify-between gap-4"
             >
               <div>
                 <div className="flex items-start justify-between gap-2">
@@ -769,7 +769,7 @@ export function AcademyModule() {
                   data-testid="academy-initial-member-select"
                   value={initialMemberId}
                   onChange={(e) => setInitialMemberId(e.target.value)}
-                  className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#11161F] px-3 py-2 text-xs"
+                  className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-desk-panel px-3 py-2 text-xs"
                 >
                   <option value="">{t.academy.noInitialMember}</option>
                   {members
@@ -824,7 +824,7 @@ export function AcademyModule() {
                     value={academyRemarks}
                     onChange={(e) => setAcademyRemarks(e.target.value)}
                     placeholder={t.billing.remarksPlaceholder}
-                    className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#11161F] px-3 py-2 text-xs focus:outline-none focus:ring-2 focus:ring-[#00D9F5]"
+                    className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-desk-panel px-3 py-2 text-xs focus:outline-none focus:ring-2 focus:ring-[#00D9F5]"
                   />
                 </div>
               </div>
@@ -924,7 +924,7 @@ export function AcademyModule() {
                       value={rosterRemarks}
                       onChange={(e) => setRosterRemarks(e.target.value)}
                       placeholder={t.billing.remarksPlaceholder}
-                      className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#11161F] px-3 py-2 text-xs focus:outline-none focus:ring-2 focus:ring-[#00D9F5]"
+                      className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-desk-panel px-3 py-2 text-xs focus:outline-none focus:ring-2 focus:ring-[#00D9F5]"
                     />
                   </div>
                 </div>

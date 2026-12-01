@@ -2,22 +2,16 @@ import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   ArrowRight,
-  CalendarClock,
   ClipboardCheck,
   Clock,
-  CreditCard,
   Dumbbell,
   GraduationCap,
-  History,
   Lock,
   MapPin,
   Package,
   Phone,
   Plus,
-  TrendingDown,
-  TrendingUp,
   UserPlus,
-  UserX,
 } from 'lucide-react';
 import {
   Area,
@@ -25,6 +19,7 @@ import {
   Bar,
   BarChart,
   CartesianGrid,
+  Cell,
   Line,
   LineChart,
   ResponsiveContainer,
@@ -34,12 +29,12 @@ import {
 } from 'recharts';
 import { toast } from 'sonner';
 import {
-  attendance7DaysSeries,
+  initialGymSettings,
   membershipGrowthSeries,
   revenue7DaysSeries,
 } from '../../data/mockData';
 import { getTranslations } from '../../i18n/translations';
-import { resolveGymDisplayName } from '../../lib/branding';
+import { normalizeDisplayDigits, resolveGymDisplayName } from '../../lib/branding';
 import {
   formatKwd,
   getKuwaitTimeFromTimestamp,
@@ -50,13 +45,11 @@ import {
 } from '../../lib/gymCalculations';
 import { canRoleAccessSection, useRagnosStore } from '../../stores/useRagnosStore';
 import type { NavSection } from '../../types/ragnos';
-import { BrandLogo } from '../shared/BrandLogo';
 import { StatusText } from '../shared/UiPrimitives';
 
 export function DashboardModule() {
   const {
     language,
-    theme,
     auth,
     settings,
     members,
@@ -75,14 +68,18 @@ export function DashboardModule() {
   const isAr = language === 'ar';
 
   const gymName = resolveGymDisplayName(settings, language);
-  const branchSubtitle = isAr ? 'نادي الرجال' : "MEN'S GYM";
+  const configuredBranch = (isAr ? settings.branchNameAr : settings.branchNameEn)?.trim();
+  const branchSubtitle = configuredBranch && configuredBranch !== "MEN'S GYM"
+    ? configuredBranch
+    : (isAr ? 'نادي الرجال' : "Men's gym");
   const liveLocation =
     (isAr ? settings.addressAr : settings.addressEn)?.trim() ||
     (isAr ? 'الكويت' : 'Kuwait');
   const liveHours =
     (isAr ? settings.operatingHoursAr : settings.operatingHoursEn)?.trim() ||
-    (isAr ? 'النادي ٢٤ ساعة · المسبح ٥ ص – ٢ ص' : 'Gym 24 Hours · Pool 5:00 AM – 2:00 AM');
+    (isAr ? 'النادي 24 ساعة · المسبح 5 ص – 2 ص' : 'Gym 24 hours · Pool 5:00 AM – 2:00 AM');
   const liveTagline = (isAr ? settings.taglineAr : settings.taglineEn)?.trim();
+  const defaultTagline = isAr ? initialGymSettings.taglineAr : initialGymSettings.taglineEn;
 
   const canBilling = canRoleAccessSection(auth.role, 'billing', rolePermissions);
   const canRevenue = Boolean(rolePermissions[auth.role]?.canViewRevenue) && canBilling;
@@ -118,7 +115,17 @@ export function DashboardModule() {
   }, []);
 
   const todayIso = useMemo(() => getKuwaitTodayIso(), [dayTick]);
-  const yesterdayIso = useMemo(() => shiftIsoDate(todayIso, -1), [todayIso]);
+  const attendanceByDate = useMemo(() => {
+    const dates = Array.from({ length: 7 }, (_, index) => shiftIsoDate(todayIso, index - 6));
+    const visitorsByDate = new Map(dates.map((date) => [date, new Set<string>()]));
+    for (const entry of attendance) {
+      if (entry.status !== 'cancelled' && entry.accessResult !== 'denied') {
+        visitorsByDate.get(entry.date)?.add(entry.memberId);
+      }
+    }
+    return dates.map((date) => ({ date, count: visitorsByDate.get(date)?.size ?? 0 }));
+  }, [attendance, todayIso]);
+  const yesterdayIso = attendanceByDate[5].date;
 
   const metrics = useMemo(() => {
     const totalMembers = members.length;
@@ -129,16 +136,8 @@ export function DashboardModule() {
     const activeRate = Math.round((activeMembers / Math.max(1, totalMembers)) * 100);
     const expiredRate = Math.round((expiredMembers / Math.max(1, totalMembers)) * 100);
 
-    const activeTodayAttendance = attendance.filter(
-      (a) => a.date === todayIso && a.status !== 'cancelled' && a.accessResult !== 'denied'
-    );
-    const activeYesterdayAttendance = attendance.filter(
-      (a) => a.date === yesterdayIso && a.status !== 'cancelled' && a.accessResult !== 'denied'
-    );
-    const todayUniqueIds = new Set(activeTodayAttendance.map((a) => a.memberId));
-    const yesterdayUniqueIds = new Set(activeYesterdayAttendance.map((a) => a.memberId));
-    const todayAttendance = todayUniqueIds.size;
-    const yesterdayAttendance = yesterdayUniqueIds.size;
+    const todayAttendance = attendanceByDate[6].count;
+    const yesterdayAttendance = attendanceByDate[5].count;
     const attendanceDelta = todayAttendance - yesterdayAttendance;
     const attendanceDeltaPct =
       yesterdayAttendance > 0
@@ -148,8 +147,6 @@ export function DashboardModule() {
     const todayTransactions = receipts.filter((r) =>
       isTimestampInKuwaitDay(r.createdAt, todayIso)
     );
-    const paidReceipts = receipts.filter((r) => r.status === 'PAID');
-    const monthlyRevenue = paidReceipts.reduce((sum, r) => sum + r.paidAmountKwd, 0);
     const todayRevenue = todayTransactions
       .filter((r) => r.status === 'PAID')
       .reduce((sum, r) => sum + r.paidAmountKwd, 0);
@@ -201,8 +198,6 @@ export function DashboardModule() {
       attendanceDelta,
       attendanceDeltaPct,
       todayTransactions,
-      paidReceipts,
-      monthlyRevenue,
       todayRevenue,
       occupiedLockers,
       totalLockers,
@@ -218,35 +213,43 @@ export function DashboardModule() {
     };
   }, [
     members,
-    attendance,
+    attendanceByDate,
     receipts,
     lockers,
     personalTraining,
     academyPrograms,
     inventory,
     todayIso,
-    yesterdayIso,
   ]);
 
-  const liveAttendanceSeries = useMemo(() => {
-    if (attendance7DaysSeries.length === 0) return attendance7DaysSeries;
-    return attendance7DaysSeries.map((entry, idx) =>
-      idx === attendance7DaysSeries.length - 1
-        ? { ...entry, men: metrics.todayAttendance }
-        : entry
-    );
-  }, [metrics.todayAttendance]);
+  const attendanceSeries = useMemo(() => {
+    const formatter = new Intl.DateTimeFormat(isAr ? 'ar-KW' : 'en-GB', {
+      day: 'numeric',
+      month: 'short',
+      numberingSystem: 'latn',
+      timeZone: 'UTC',
+    });
+    return attendanceByDate.map((entry) => ({
+      ...entry,
+      day: formatter.format(new Date(entry.date)),
+    }));
+  }, [attendanceByDate, isAr]);
 
-  const gridStroke = theme === 'dark' ? '#1E293B' : '#E2E8F0';
-  const tickFill = theme === 'dark' ? '#94A3B8' : '#64748B';
+  const tick = { fontSize: isAr ? 13 : 12, fill: 'var(--desk-muted)' };
+  const tooltipStyle = {
+    backgroundColor: 'var(--desk-panel)',
+    borderColor: 'var(--desk-line)',
+    borderRadius: 8,
+    color: 'var(--desk-ink)',
+    fontSize: 13,
+  };
 
   const pulseTiles: Array<{
     id: string;
     label: string;
     value: string;
     sub: string;
-    icon: React.ComponentType<{ className?: string }>;
-    accent: string;
+    icon: React.ComponentType<{ className?: string; size?: number; strokeWidth?: number }>;
     section: NavSection;
     allowed: boolean;
     alert?: boolean;
@@ -259,7 +262,6 @@ export function DashboardModule() {
         ? `${Math.max(0, metrics.totalLockers - metrics.occupiedLockers)} متاحة الآن`
         : `${Math.max(0, metrics.totalLockers - metrics.occupiedLockers)} available`,
       icon: Lock,
-      accent: 'text-[#00AEEF] bg-[#00AEEF]/10',
       section: 'lockers',
       allowed: canLockers,
     },
@@ -271,7 +273,6 @@ export function DashboardModule() {
         ? `${metrics.ptSessionsRemaining} جلسة متبقية`
         : `${metrics.ptSessionsRemaining} sessions left`,
       icon: Dumbbell,
-      accent: 'text-[#FF6B2C] bg-[#FF6B2C]/10',
       section: 'personal_training',
       allowed: canPt,
     },
@@ -283,7 +284,6 @@ export function DashboardModule() {
         ? `${metrics.activeProgramsCount} برامج نشطة`
         : `${metrics.activeProgramsCount} active programs`,
       icon: GraduationCap,
-      accent: 'text-emerald-600 dark:text-emerald-400 bg-emerald-500/10',
       section: 'academy',
       allowed: canAcademy,
     },
@@ -295,265 +295,139 @@ export function DashboardModule() {
         ? `من أصل ${metrics.activeProductsCount} منتج`
         : `of ${metrics.activeProductsCount} active SKUs`,
       icon: metrics.lowStockCount > 0 ? AlertTriangle : Package,
-      accent:
-        metrics.lowStockCount > 0
-          ? 'text-amber-600 dark:text-amber-400 bg-amber-500/10'
-          : 'text-slate-600 dark:text-slate-300 bg-slate-500/10',
       section: 'inventory',
       allowed: canInventory,
       alert: metrics.lowStockCount > 0,
     },
   ];
 
+  const attendanceChange = metrics.attendanceDelta > 0
+    ? `+${metrics.attendanceDelta}`
+    : String(metrics.attendanceDelta);
+  const attendanceChangePercent = metrics.attendanceDeltaPct === null
+    ? ''
+    : ` (${metrics.attendanceDeltaPct > 0 ? '+' : ''}${metrics.attendanceDeltaPct}%)`;
+
+  const stats = [
+    {
+      id: 'kpi-todays-attendance',
+      label: t.dashboard.todayAttendance,
+      value: metrics.todayAttendance,
+      detail: (
+        <>
+          <bdi
+            dir="ltr"
+            className={metrics.attendanceDelta > 0
+              ? 'text-emerald-700 dark:text-emerald-400'
+              : metrics.attendanceDelta < 0
+                ? 'text-rose-700 dark:text-rose-400'
+                : undefined}
+          >
+            {attendanceChange}{attendanceChangePercent}
+          </bdi>{' '}
+          {isAr ? 'مقارنة بأمس' : 'vs yesterday'}
+        </>
+      ),
+    },
+    {
+      id: 'kpi-yesterdays-attendance',
+      label: t.dashboard.yesterdayAttendance,
+      value: metrics.yesterdayAttendance,
+      detail: <time dateTime={yesterdayIso} dir="ltr">{yesterdayIso}</time>,
+    },
+    {
+      id: 'kpi-active-members',
+      label: t.dashboard.activeMembers,
+      value: metrics.activeMembers,
+      rate: metrics.activeRate,
+      detail: <>{metrics.totalMembers} {t.dashboard.totalMembers.toLowerCase()} · {metrics.frozenMembers} {t.common.frozen.toLowerCase()}</>,
+    },
+    {
+      id: 'kpi-expired-members',
+      label: t.dashboard.expiredMembers,
+      value: metrics.expiredMembers,
+      rate: metrics.expiredRate,
+      detail: <>{metrics.expiringMembers.length} {t.dashboard.expiringSoon.toLowerCase()} · {metrics.cancelledMembers} {t.common.cancelled.toLowerCase()}</>,
+    },
+  ];
+
   return (
-    <div className="space-y-5">
-      {/* Executive Command Header — Single Elevation */}
-      <section className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11161F] p-5">
-        <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-4">
-          <div className="flex items-start sm:items-center gap-4 min-w-0">
-            <BrandLogo
-              src={settings.logoUrl}
-              alt={gymName}
-              backdrop={settings.logoBackdrop}
-              className="h-14 w-20 sm:h-16 sm:w-24 rounded-xl shrink-0"
-              imgClassName="p-1.5"
-              initialsClassName="text-lg"
-            />
-            <div className="min-w-0 flex-1 space-y-1">
-              <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
-                <h1
-                  data-testid="dashboard-gym-heading"
-                  className="text-lg sm:text-2xl font-extrabold tracking-tight text-slate-950 dark:text-white break-words"
-                >
-                  {gymName}
-                </h1>
-                <span className="text-slate-300 dark:text-slate-700">·</span>
-                <span className="text-xs font-mono font-bold uppercase tracking-wider text-[#0077B6] dark:text-[#00D9F5]">
-                  {branchSubtitle}
-                </span>
-              </div>
-
-              {liveTagline && (
-                <p className="text-xs text-slate-500 dark:text-slate-400">{liveTagline}</p>
-              )}
-
-              <div className="flex flex-wrap items-center gap-x-4 gap-y-1 pt-0.5 text-xs text-slate-600 dark:text-slate-300">
-                <span
-                  data-testid="dashboard-gym-location"
-                  className="inline-flex items-center gap-1.5 font-medium"
-                >
-                  <MapPin className="h-3.5 w-3.5 text-[#FF6B2C] shrink-0" />
-                  <span>{liveLocation}</span>
-                </span>
-                <span className="inline-flex items-center gap-1.5 text-slate-500 dark:text-slate-400">
-                  <Clock className="h-3.5 w-3.5 text-[#00AEEF] shrink-0" />
-                  <span>{liveHours}</span>
-                </span>
-                {settings.phone && (
-                  <span
-                    className="inline-flex items-center gap-1.5 font-mono tabular-nums text-slate-500 dark:text-slate-400"
-                    dir="ltr"
-                  >
-                    <Phone className="h-3 w-3 text-emerald-500 shrink-0" />
-                    <span>{settings.phone}</span>
-                  </span>
-                )}
-              </div>
-            </div>
+    <div className="space-y-6">
+      <section className="flex flex-col gap-4 border-b border-desk-line pb-5 xl:flex-row xl:items-end xl:justify-between">
+        <div className="min-w-0 space-y-2">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-desk-muted">
+            <time
+              dateTime={todayIso}
+              className="inline-flex items-center gap-2 rounded-md border border-desk-line bg-desk-panel px-2 py-1"
+            >
+              <Clock size={16} strokeWidth={1.5} aria-hidden="true" />
+              {isAr ? 'تاريخ الكويت' : 'Kuwait date'}
+              <bdi dir="ltr" className="font-mono text-xs tabular-nums">{todayIso}</bdi>
+            </time>
+            <bdi>{branchSubtitle}</bdi>
           </div>
-
-          {/* Primary Desk Actions */}
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
-            {canAttendance && (
-              <button
-                type="button"
-                onClick={() => setActiveSection('attendance')}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#090D14] text-xs font-semibold text-slate-700 dark:text-slate-200 hover:border-[#00AEEF] hover:text-[#00AEEF] transition-colors whitespace-nowrap"
-              >
-                <ClipboardCheck className="h-3.5 w-3.5 text-[#00AEEF]" />
-                <span>{t.dashboard.checkInNow}</span>
-              </button>
-            )}
-            {canMembers && (
-              <button
-                type="button"
-                onClick={() => setActiveSection('members')}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#090D14] text-xs font-semibold text-slate-700 dark:text-slate-200 hover:border-[#FF6B2C] hover:text-[#FF6B2C] transition-colors whitespace-nowrap"
-              >
-                <UserPlus className="h-3.5 w-3.5 text-[#FF6B2C]" />
-                <span>{t.dashboard.admitMember}</span>
-              </button>
-            )}
-            {canBilling && (
-              <button
-                type="button"
-                onClick={() => setActiveSection('billing')}
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#00AEEF] hover:bg-[#00D9F5] text-[#090D14] text-xs font-bold transition-colors whitespace-nowrap"
-              >
-                <Plus className="h-4 w-4" />
-                <span>{t.dashboard.newReceipt}</span>
-              </button>
+          <h1 data-testid="dashboard-gym-heading" className="text-3xl font-medium leading-tight break-words sm:text-4xl">
+            <bdi>{gymName}</bdi>
+          </h1>
+          {liveTagline && liveTagline !== liveHours && liveTagline !== defaultTagline && (
+            <p className="text-sm text-desk-secondary"><bdi>{normalizeDisplayDigits(liveTagline)}</bdi></p>
+          )}
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm text-desk-muted">
+            <span data-testid="dashboard-gym-location" className="inline-flex items-center gap-2">
+              <MapPin size={16} strokeWidth={1.5} className="shrink-0" />
+              <bdi>{normalizeDisplayDigits(liveLocation)}</bdi>
+            </span>
+            <span className="inline-flex items-center gap-2">
+              <Clock size={16} strokeWidth={1.5} className="shrink-0" />
+              <bdi>{normalizeDisplayDigits(liveHours)}</bdi>
+            </span>
+            {settings.phone && (
+              <span className="inline-flex items-center gap-2">
+                <Phone size={16} strokeWidth={1.5} className="shrink-0" />
+                <bdi dir="ltr" className="font-mono text-xs tabular-nums">{settings.phone}</bdi>
+              </span>
             )}
           </div>
+        </div>
+
+        <div className="flex shrink-0 flex-wrap items-center gap-2">
+          {canAttendance && (
+            <button type="button" onClick={() => setActiveSection('attendance')} className="desk-control text-sm">
+              <ClipboardCheck size={16} strokeWidth={1.5} />
+              {t.dashboard.checkInNow}
+            </button>
+          )}
+          {canMembers && (
+            <button type="button" onClick={() => setActiveSection('members')} className="desk-control text-sm">
+              <UserPlus size={16} strokeWidth={1.5} />
+              {t.dashboard.admitMember}
+            </button>
+          )}
+          {canBilling && (
+            <button type="button" onClick={() => setActiveSection('billing')} className="desk-primary text-sm">
+              <Plus size={16} strokeWidth={1.5} />
+              {t.dashboard.newReceipt}
+            </button>
+          )}
         </div>
       </section>
 
-      {/* 4 Primary KPI Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
-        {/* Today's Attendance */}
-        <div
-          data-testid="kpi-todays-attendance"
-          className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11161F] p-5 flex flex-col justify-between"
-        >
-          <div>
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-                {t.dashboard.todayAttendance}
-              </span>
-              <span className="h-8 w-8 rounded-lg bg-[#00AEEF]/10 text-[#00AEEF] flex items-center justify-center">
-                <ClipboardCheck className="h-4 w-4" />
-              </span>
+      <div className="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">
+        {stats.map(({ id, label, value, rate, detail }) => (
+          <div key={id} data-testid={id} className="desk-panel flex flex-col p-4 sm:p-5">
+            <div className="min-h-10 text-sm font-medium text-desk-secondary sm:min-h-0">{label}</div>
+            <div className="mt-2 flex flex-wrap items-baseline gap-x-3 gap-y-1">
+              <span className="font-mono text-3xl font-medium tabular-nums">{value}</span>
+              {rate !== undefined && (
+                <bdi dir="ltr" className="font-mono text-xs tabular-nums text-desk-muted">{rate}%</bdi>
+              )}
             </div>
-            <div className="mt-3 flex items-baseline gap-2.5">
-              <span className="text-3xl font-extrabold font-mono tabular-nums text-slate-950 dark:text-white">
-                {metrics.todayAttendance}
-              </span>
-              <span
-                className={`inline-flex items-center gap-1 text-xs font-mono font-semibold tabular-nums ${
-                  metrics.attendanceDelta >= 0
-                    ? 'text-emerald-600 dark:text-emerald-400'
-                    : 'text-rose-600 dark:text-rose-400'
-                }`}
-              >
-                {metrics.attendanceDelta >= 0 ? (
-                  <TrendingUp className="h-3.5 w-3.5" />
-                ) : (
-                  <TrendingDown className="h-3.5 w-3.5" />
-                )}
-                {metrics.attendanceDelta >= 0
-                  ? `+${metrics.attendanceDelta}`
-                  : metrics.attendanceDelta}
-                {metrics.attendanceDeltaPct !== null
-                  ? ` (${metrics.attendanceDeltaPct >= 0 ? `+${metrics.attendanceDeltaPct}%` : `${metrics.attendanceDeltaPct}%`})`
-                  : ''}
-              </span>
-            </div>
+            <div className="mt-auto pt-3 text-xs leading-relaxed text-desk-muted">{detail}</div>
           </div>
-          <div className="mt-4 pt-3 border-t border-slate-100 dark:border-slate-800/80 flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
-            <span>{isAr ? 'أعضاء فريدون اليوم' : 'Unique check-ins today'}</span>
-            <span className="font-mono">{todayIso}</span>
-          </div>
-        </div>
-
-        {/* Yesterday's Attendance */}
-        <div
-          data-testid="kpi-yesterdays-attendance"
-          className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11161F] p-5 flex flex-col justify-between"
-        >
-          <div>
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-                {t.dashboard.yesterdayAttendance}
-              </span>
-              <span className="h-8 w-8 rounded-lg bg-[#FF6B2C]/10 text-[#FF6B2C] flex items-center justify-center">
-                <History className="h-4 w-4" />
-              </span>
-            </div>
-            <div className="mt-3 text-3xl font-extrabold font-mono tabular-nums text-slate-950 dark:text-white">
-              {metrics.yesterdayAttendance}
-            </div>
-          </div>
-          <div className="mt-4 pt-3 border-t border-slate-100 dark:border-slate-800/80 flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
-            <span>{t.attendance.checkedInStatus}</span>
-            <span className="font-mono">{yesterdayIso}</span>
-          </div>
-        </div>
-
-        {/* Active Members */}
-        <div
-          data-testid="kpi-active-members"
-          className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11161F] p-5 flex flex-col justify-between"
-        >
-          <div>
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-                {t.dashboard.activeMembers}
-              </span>
-              <span className="h-8 w-8 rounded-lg bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 flex items-center justify-center">
-                <TrendingUp className="h-4 w-4" />
-              </span>
-            </div>
-            <div className="mt-3 flex items-baseline gap-2">
-              <span className="text-3xl font-extrabold font-mono tabular-nums text-emerald-600 dark:text-emerald-400">
-                {metrics.activeMembers}
-              </span>
-              <span className="text-xs font-bold font-mono tabular-nums text-emerald-600 dark:text-emerald-400">
-                {metrics.activeRate}%
-              </span>
-            </div>
-          </div>
-          <div className="mt-4 space-y-1.5">
-            <div className="h-1.5 w-full rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
-              <div
-                className="h-full rounded-full bg-emerald-500 transition-all"
-                style={{ width: `${metrics.activeRate}%` }}
-              />
-            </div>
-            <div className="flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
-              <span>
-                {metrics.totalMembers} {t.dashboard.totalMembers}
-              </span>
-              <span>
-                {metrics.frozenMembers} {t.common.frozen}
-              </span>
-            </div>
-          </div>
-        </div>
-
-        {/* Expired Members */}
-        <div
-          data-testid="kpi-expired-members"
-          className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11161F] p-5 flex flex-col justify-between"
-        >
-          <div>
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-                {t.dashboard.expiredMembers}
-              </span>
-              <span className="h-8 w-8 rounded-lg bg-rose-500/10 text-rose-600 dark:text-rose-400 flex items-center justify-center">
-                <UserX className="h-4 w-4" />
-              </span>
-            </div>
-            <div className="mt-3 flex items-baseline gap-2">
-              <span className="text-3xl font-extrabold font-mono tabular-nums text-rose-600 dark:text-rose-400">
-                {metrics.expiredMembers}
-              </span>
-              <span className="text-xs font-bold font-mono tabular-nums text-rose-600 dark:text-rose-400">
-                {metrics.expiredRate}%
-              </span>
-            </div>
-          </div>
-          <div className="mt-4 space-y-1.5">
-            <div className="h-1.5 w-full rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
-              <div
-                className="h-full rounded-full bg-rose-500 transition-all"
-                style={{ width: `${metrics.expiredRate}%` }}
-              />
-            </div>
-            <div className="flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
-              <span>
-                {metrics.expiringMembers.length} {t.dashboard.expiringSoon}
-              </span>
-              <span className="capitalize">
-                {metrics.cancelledMembers} {t.common.cancelled.toLowerCase()}
-              </span>
-            </div>
-          </div>
-        </div>
+        ))}
       </div>
 
-      {/* Live Club Operations Strip */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+      <div className="desk-panel grid grid-cols-2 gap-px overflow-hidden bg-desk-line lg:grid-cols-4">
         {pulseTiles.map((tile) => {
           const Icon = tile.icon;
           return (
@@ -561,193 +435,117 @@ export function DashboardModule() {
               key={tile.id}
               type="button"
               disabled={!tile.allowed}
-              onClick={() => tile.allowed && setActiveSection(tile.section)}
-              className={`text-start rounded-xl border p-4 bg-white dark:bg-[#11161F] transition-colors flex items-center gap-3.5 ${
-                tile.alert
-                  ? 'border-amber-300 dark:border-amber-700/70'
-                  : 'border-slate-200 dark:border-slate-800'
-              } ${
-                tile.allowed
-                  ? 'hover:border-[#00AEEF] cursor-pointer'
-                  : 'opacity-70 cursor-default'
-              }`}
+              onClick={() => setActiveSection(tile.section)}
+              className="flex min-w-0 items-start gap-2 bg-desk-panel p-3 text-start transition-colors hover:bg-desk-raised focus-visible:-outline-offset-2 disabled:hover:bg-desk-panel sm:gap-3 sm:p-4"
             >
-              <div
-                className={`h-10 w-10 rounded-lg flex items-center justify-center shrink-0 ${tile.accent}`}
-              >
-                <Icon className="h-4 w-4" />
-              </div>
-              <div className="min-w-0 flex-1">
-                <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
-                  {tile.label}
-                </div>
-                <div className="text-lg font-extrabold font-mono tabular-nums text-slate-950 dark:text-white leading-tight mt-0.5">
-                  {tile.value}
-                </div>
-                <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate mt-0.5">
-                  {tile.sub}
-                </div>
-              </div>
+              <Icon size={16} strokeWidth={1.5} className={`mt-1 shrink-0 ${tile.alert ? 'text-amber-700 dark:text-amber-400' : 'text-desk-muted'}`} />
+              <span className="min-w-0">
+                <span className="block text-xs leading-relaxed text-desk-secondary sm:text-sm">{tile.label}</span>
+                <bdi dir="ltr" className="mt-1 block font-mono text-lg font-medium tabular-nums rtl:text-right">{tile.value}</bdi>
+                <span className="block text-xs leading-relaxed text-desk-muted">{tile.sub}</span>
+              </span>
             </button>
           );
         })}
       </div>
 
-      {/* Analytics Charts Grid (Men's Gym Only) */}
-      <div className={`grid grid-cols-1 ${canRevenue ? 'lg:grid-cols-3' : 'lg:grid-cols-2'} gap-4`}>
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
         {canRevenue && (
-          <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11161F] p-5">
-            <div className="flex items-center justify-between gap-2 mb-4">
-              <h2 className="text-sm font-bold text-slate-900 dark:text-white">
-                {t.dashboard.revenue7Days}
-              </h2>
-              <span className="text-xs font-bold font-mono tabular-nums text-[#00AEEF]">
-                {formatKwd(metrics.weekRevenueTotal, language)}
-              </span>
+          <section className="desk-panel flex flex-col p-4 sm:p-5 lg:row-span-2">
+            <div className="flex flex-wrap items-start justify-between gap-2">
+              <div>
+                <h2 className="text-base font-medium">{t.dashboard.revenue7Days}</h2>
+                <bdi className="mt-2 block font-mono text-2xl font-medium tabular-nums text-desk-accent">
+                  {formatKwd(metrics.weekRevenueTotal, language)}
+                </bdi>
+              </div>
+              <span className="text-xs text-desk-muted">{t.dashboard.sampleData}</span>
             </div>
-            <div className="h-52">
-              <ResponsiveContainer width="100%" height="100%">
-                <AreaChart data={revenue7DaysSeries}>
-                  <defs>
-                    <linearGradient id="stretchCyanGrad" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="5%" stopColor="#00D9F5" stopOpacity={0.32} />
-                      <stop offset="95%" stopColor="#00D9F5" stopOpacity={0} />
-                    </linearGradient>
-                  </defs>
-                  <CartesianGrid strokeDasharray="3 3" stroke={gridStroke} />
-                  <XAxis
-                    dataKey={isAr ? 'dayAr' : 'day'}
-                    tick={{ fontSize: 11, fill: tickFill }}
-                    axisLine={false}
-                    tickLine={false}
-                  />
-                  <YAxis
-                    tick={{ fontSize: 11, fill: tickFill }}
-                    axisLine={false}
-                    tickLine={false}
-                  />
+            <div dir="ltr" className="mt-4 min-h-60 flex-1 lg:min-h-72">
+              <ResponsiveContainer width="100%" height="100%" minHeight={240}>
+                <AreaChart data={revenue7DaysSeries} margin={{ top: 12, right: 12, bottom: 4, left: 0 }}>
+                  <CartesianGrid vertical={false} stroke="var(--desk-line)" />
+                  <XAxis dataKey={isAr ? 'dayAr' : 'day'} tickFormatter={normalizeDisplayDigits} tick={tick} tickMargin={8} axisLine={false} tickLine={false} reversed={isAr} />
+                  <YAxis width={36} tick={tick} axisLine={false} tickLine={false} orientation={isAr ? 'right' : 'left'} />
                   <Tooltip
-                    formatter={(val) => [
-                      formatKwd(Number(val ?? 0), language),
-                      t.dashboard.monthlyRevenue,
-                    ]}
-                    contentStyle={{
-                      backgroundColor: theme === 'dark' ? '#0E1116' : '#FFFFFF',
-                      borderColor: gridStroke,
-                      borderRadius: '10px',
-                      fontSize: '12px',
-                    }}
+                    labelFormatter={(label) => normalizeDisplayDigits(String(label))}
+                    formatter={(val) => [formatKwd(Number(val ?? 0), language), t.dashboard.revenue]}
+                    contentStyle={tooltipStyle}
+                    labelStyle={{ color: 'var(--desk-ink)' }}
+                    itemStyle={{ color: 'var(--desk-ink)' }}
                   />
-                  <Area
-                    type="monotone"
-                    dataKey="revenue"
-                    stroke="#00AEEF"
-                    strokeWidth={2.25}
-                    fill="url(#stretchCyanGrad)"
-                  />
+                  <Area type="monotone" dataKey="revenue" stroke="var(--desk-accent)" strokeWidth={2} fill="var(--desk-accent)" fillOpacity={0.12} isAnimationActive={false} />
                 </AreaChart>
               </ResponsiveContainer>
             </div>
-          </div>
+          </section>
         )}
 
-        {/* 7-Day Gym Attendance (Men's Gym) */}
-        <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11161F] p-5">
-          <div className="flex items-center justify-between gap-2 mb-4">
-            <h2 className="text-sm font-bold text-slate-900 dark:text-white">
-              {t.dashboard.attendanceTrend}
-            </h2>
-            <span className="text-[11px] font-mono font-semibold text-[#0077B6] dark:text-[#00D9F5]">
-              {t.common.men}
-            </span>
+        <section className="desk-panel p-4 sm:p-5">
+          <div className="mb-3 flex items-baseline justify-between gap-2">
+            <h2 className="text-base font-medium">{t.dashboard.attendanceTrend}</h2>
+            <span className="text-xs text-desk-muted">{t.common.men}</span>
           </div>
-          <div className="h-52">
+          <div dir="ltr" className={canRevenue ? 'h-36' : 'h-64'}>
             <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={liveAttendanceSeries}>
-                <CartesianGrid strokeDasharray="3 3" stroke={gridStroke} />
+              <BarChart data={attendanceSeries} margin={{ top: 4, right: 8, bottom: 0, left: 0 }}>
+                <CartesianGrid vertical={false} stroke="var(--desk-line)" />
                 <XAxis
-                  dataKey={isAr ? 'dayAr' : 'day'}
-                  tick={{ fontSize: 11, fill: tickFill }}
+                  dataKey="day"
+                  tick={tick}
+                  tickMargin={8}
                   axisLine={false}
                   tickLine={false}
+                  reversed={isAr}
+                  minTickGap={14}
                 />
-                <YAxis
-                  tick={{ fontSize: 11, fill: tickFill }}
-                  axisLine={false}
-                  tickLine={false}
-                />
+                <YAxis width={26} allowDecimals={false} tick={tick} axisLine={false} tickLine={false} orientation={isAr ? 'right' : 'left'} />
                 <Tooltip
-                  contentStyle={{
-                    backgroundColor: theme === 'dark' ? '#0E1116' : '#FFFFFF',
-                    borderColor: gridStroke,
-                    borderRadius: '10px',
-                    fontSize: '12px',
-                  }}
+                  contentStyle={tooltipStyle}
+                  labelStyle={{ color: 'var(--desk-ink)' }}
+                  itemStyle={{ color: 'var(--desk-ink)' }}
                 />
-                <Bar dataKey="men" name={t.common.men} fill="#00AEEF" radius={[4, 4, 0, 0]} />
+                <Bar dataKey="count" name={t.dashboard.checkIns} radius={[3, 3, 0, 0]} maxBarSize={40} isAnimationActive={false}>
+                  {attendanceSeries.map(({ date }) => (
+                    <Cell key={date} fill={date === todayIso ? 'var(--desk-accent)' : 'var(--desk-series-soft)'} />
+                  ))}
+                </Bar>
               </BarChart>
             </ResponsiveContainer>
           </div>
-        </div>
+        </section>
 
-        {/* Membership Growth */}
-        <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11161F] p-5">
-          <div className="flex items-center justify-between gap-2 mb-4">
-            <h2 className="text-sm font-bold text-slate-900 dark:text-white">
-              {t.dashboard.membershipGrowth}
-            </h2>
-            <span className="text-xs font-bold font-mono tabular-nums text-emerald-600 dark:text-emerald-400">
-              {metrics.latestGrowthActive} {t.common.active}
-            </span>
+        <section className="desk-panel p-4 sm:p-5">
+          <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
+            <h2 className="text-base font-medium">{t.dashboard.membershipGrowth}</h2>
+            <span className="text-xs text-desk-muted">{t.dashboard.sampleData}</span>
           </div>
-          <div className="h-52">
+          <div className="text-sm text-desk-secondary">
+            <bdi className="font-mono font-medium tabular-nums">{metrics.latestGrowthActive}</bdi> {t.common.active.toLowerCase()}
+          </div>
+          <div dir="ltr" className="mt-2 h-28">
             <ResponsiveContainer width="100%" height="100%">
-              <LineChart data={membershipGrowthSeries}>
-                <CartesianGrid strokeDasharray="3 3" stroke={gridStroke} />
-                <XAxis
-                  dataKey={isAr ? 'monthAr' : 'month'}
-                  tick={{ fontSize: 11, fill: tickFill }}
-                  axisLine={false}
-                  tickLine={false}
-                />
-                <YAxis
-                  tick={{ fontSize: 11, fill: tickFill }}
-                  axisLine={false}
-                  tickLine={false}
-                />
-                <Tooltip
-                  contentStyle={{
-                    backgroundColor: theme === 'dark' ? '#0E1116' : '#FFFFFF',
-                    borderColor: gridStroke,
-                    borderRadius: '10px',
-                    fontSize: '12px',
-                  }}
-                />
-                <Line
-                  type="monotone"
-                  dataKey="active"
-                  name={t.dashboard.activeMembers}
-                  stroke="#16A34A"
-                  strokeWidth={2.5}
-                  dot={{ r: 3.5, fill: '#16A34A' }}
-                />
+              <LineChart data={membershipGrowthSeries} margin={{ top: 4, right: 8, bottom: 0, left: 0 }}>
+                <XAxis dataKey={isAr ? 'monthAr' : 'month'} tick={tick} tickMargin={8} axisLine={false} tickLine={false} padding={{ left: 14, right: 14 }} reversed={isAr} />
+                <YAxis hide domain={['dataMin - 15', 'dataMax + 15']} />
+                <Tooltip contentStyle={tooltipStyle} labelStyle={{ color: 'var(--desk-ink)' }} itemStyle={{ color: 'var(--desk-ink)' }} />
+                <Line type="monotone" dataKey="active" name={t.dashboard.activeMembers} stroke="var(--desk-series)" strokeWidth={2} dot={{ r: 2 }} isAnimationActive={false} />
               </LineChart>
             </ResponsiveContainer>
           </div>
-        </div>
+        </section>
       </div>
 
       {/* Bottom Operational Panels */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
         {/* Expiring Memberships */}
-        <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11161F] overflow-hidden">
-          <div className="px-5 py-3.5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
+        <div className="desk-panel overflow-hidden">
+          <div className="px-5 py-4 border-b border-desk-line flex items-center justify-between">
             <div className="flex items-center gap-2">
-              <CalendarClock className="h-4 w-4 text-[#F59E0B]" />
-              <h2 className="text-sm font-bold text-slate-900 dark:text-white">
+              <h2 className="text-base font-medium">
                 {t.dashboard.expiringSoon}
               </h2>
-              <span className="text-[11px] font-mono font-semibold px-1.5 py-0.5 rounded-md bg-amber-500/10 text-amber-700 dark:text-amber-400 border border-amber-500/20">
+              <span className="font-mono text-xs tabular-nums text-desk-muted">
                 {metrics.expiringMembers.length}
               </span>
             </div>
@@ -755,41 +553,42 @@ export function DashboardModule() {
               <button
                 type="button"
                 onClick={() => setActiveSection('members')}
-                className="inline-flex items-center gap-1 text-xs font-semibold text-[#00AEEF] hover:underline"
+                className="inline-flex items-center gap-1 text-xs font-semibold text-desk-accent hover:underline"
               >
                 <span>{t.dashboard.viewAll}</span>
-                <ArrowRight className="h-3 w-3 rtl:rotate-180" />
+                <ArrowRight size={16} strokeWidth={1.5} className="rtl:-scale-x-100" />
               </button>
             )}
           </div>
-          <div className="divide-y divide-slate-200 dark:divide-slate-800">
+          <div className="divide-y divide-desk-line">
             {metrics.expiringMembers.length === 0 ? (
-              <div className="p-6 text-xs text-slate-500 text-center">
+              <div className="p-6 text-sm text-desk-muted text-center">
                 {t.common.emptyTitle}
               </div>
             ) : (
               metrics.expiringMembers.map(({ member: m, diffDays }) => (
                 <div
                   key={m.id}
-                  className="px-4 sm:px-5 py-3.5 flex flex-wrap sm:flex-nowrap items-center justify-between gap-2.5 sm:gap-3 hover:bg-slate-50/70 dark:hover:bg-[#161D29]/50 transition-colors"
+                  className="px-4 sm:px-5 py-4 flex flex-wrap sm:flex-nowrap items-center justify-between gap-3 sm:gap-3 hover:bg-desk-raised transition-colors"
                 >
                   <div className="min-w-0">
                     <div className="flex items-center gap-2">
-                      <span className="text-sm font-semibold text-slate-900 dark:text-white truncate">
-                        {isAr ? m.fullNameAr : m.fullNameEn}
+                      <span className="text-sm font-medium truncate">
+                        <bdi>{isAr ? m.fullNameAr : m.fullNameEn}</bdi>
                       </span>
                       <span
-                        className={`text-[10px] font-mono font-semibold px-1.5 py-0.5 rounded-md border shrink-0 ${
+                        className={`text-xs shrink-0 ${
                           diffDays <= 3
-                            ? 'bg-rose-500/10 text-rose-600 dark:text-rose-400 border-rose-500/20'
-                            : 'bg-amber-500/10 text-amber-700 dark:text-amber-400 border-amber-500/20'
+                            ? 'text-rose-700 dark:text-rose-400'
+                            : 'text-amber-700 dark:text-amber-400'
                         }`}
                       >
-                        {diffDays <= 0 ? (isAr ? 'اليوم' : 'Due') : `${diffDays}d`}
+                        {diffDays <= 0 ? (isAr ? 'اليوم' : 'Due today') : (isAr ? `${diffDays} يوم` : `${diffDays}d`)}
                       </span>
                     </div>
-                    <div className="text-xs text-slate-500 dark:text-slate-400 font-mono tabular-nums mt-0.5">
-                      {m.memberCode} · {t.members.endDate}: {m.endDate}
+                    <div className="mt-1 text-xs text-desk-muted">
+                      <bdi dir="ltr" className="font-mono tabular-nums">{m.memberCode}</bdi> · {t.members.endDate}{' '}
+                      <bdi dir="ltr" className="font-mono tabular-nums">{m.endDate}</bdi>
                     </div>
                   </div>
                   <button
@@ -810,7 +609,7 @@ export function DashboardModule() {
                           : `Renewed membership for ${m.fullNameEn}`
                       );
                     }}
-                    className="px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-semibold hover:border-[#00AEEF] hover:text-[#00AEEF] transition-colors shrink-0"
+                    className="desk-control shrink-0 text-sm"
                   >
                     {t.dashboard.renew}
                   </button>
@@ -823,21 +622,20 @@ export function DashboardModule() {
         {/* Today's Transactions (12:00 AM Daily Cycle) */}
         <div
           data-testid="dashboard-today-transactions-panel"
-          className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11161F] overflow-hidden"
+          className="desk-panel overflow-hidden"
         >
-          <div className="px-5 py-3.5 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2">
+          <div className="px-5 py-4 border-b border-desk-line flex flex-wrap items-center justify-between gap-2">
             <div>
               <div className="flex items-center gap-2">
-                <CreditCard className="h-4 w-4 text-[#00AEEF]" />
-                <h2 className="text-sm font-bold text-slate-900 dark:text-white">
+                <h2 className="text-base font-medium">
                   {canRevenue ? t.dashboard.recentTransactions : t.dashboard.recentAdmissions}
                 </h2>
               </div>
               {canRevenue && (
-                <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 font-mono tabular-nums">
-                  {todayIso} · {t.dashboard.sinceMidnight} ·{' '}
-                  <strong className="text-emerald-600 dark:text-emerald-400">
-                    {formatKwd(metrics.todayRevenue, language)}
+                <p className="mt-1 text-xs text-desk-muted">
+                  <time dateTime={todayIso} dir="ltr" className="font-mono tabular-nums">{todayIso}</time> · {t.dashboard.sinceMidnight} ·{' '}
+                  <strong className="font-mono font-medium tabular-nums text-emerald-700 dark:text-emerald-400">
+                    <bdi>{formatKwd(metrics.todayRevenue, language)}</bdi>
                   </strong>
                 </p>
               )}
@@ -846,17 +644,17 @@ export function DashboardModule() {
               <button
                 type="button"
                 onClick={() => setActiveSection('billing')}
-                className="inline-flex items-center gap-1 text-xs font-semibold text-[#00AEEF] hover:underline shrink-0"
+                className="inline-flex items-center gap-1 text-xs font-semibold text-desk-accent hover:underline shrink-0"
               >
                 <span>{t.dashboard.viewAll}</span>
-                <ArrowRight className="h-3 w-3 rtl:rotate-180" />
+                <ArrowRight size={16} strokeWidth={1.5} className="rtl:-scale-x-100" />
               </button>
             )}
           </div>
-          <div className="divide-y divide-slate-200 dark:divide-slate-800 max-h-80 overflow-y-auto">
+          <div className="divide-y divide-desk-line max-h-80 overflow-y-auto">
             {canRevenue ? (
               metrics.todayTransactions.length === 0 ? (
-                <div className="p-6 text-xs text-slate-500 text-center">
+                <div className="p-6 text-sm text-desk-muted text-center">
                   {t.dashboard.noTransactionsToday}
                 </div>
               ) : (
@@ -865,25 +663,24 @@ export function DashboardModule() {
                   return (
                     <div
                       key={r.id}
-                      className="px-4 sm:px-5 py-3.5 flex flex-wrap sm:flex-nowrap items-center justify-between gap-2.5 sm:gap-3 hover:bg-slate-50/70 dark:hover:bg-[#161D29]/50 transition-colors"
+                      className="px-4 sm:px-5 py-4 flex flex-wrap sm:flex-nowrap items-center justify-between gap-3 sm:gap-3 hover:bg-desk-raised transition-colors"
                     >
                       <div className="min-w-0">
                         <div className="flex items-center gap-2">
-                          <span className="text-sm font-semibold text-slate-900 dark:text-white truncate">
-                            {isAr ? r.memberNameAr : r.memberNameEn}
+                          <span className="text-sm font-medium truncate">
+                            <bdi>{isAr ? r.memberNameAr : r.memberNameEn}</bdi>
                           </span>
                           <StatusText
                             status={r.status === 'PAID' ? 'success' : 'neutral'}
-                            label={t.common[r.status === 'PAID' ? 'paid' : 'cancelled']}
+                            label={r.status === 'PAID' ? (isAr ? t.common.paid : 'Paid') : (isAr ? t.common.cancelled : 'Cancelled')}
                           />
                         </div>
-                        <div className="text-xs text-slate-500 dark:text-slate-400 font-mono tabular-nums mt-0.5">
-                          #{r.receiptNumber} · {todayIso}
-                          {timeStr ? ` ${timeStr}` : ''}
+                        <div className="text-xs text-desk-muted font-mono tabular-nums mt-1">
+                          <bdi dir="ltr">#{r.receiptNumber} · {todayIso}{timeStr ? ` ${timeStr}` : ''}</bdi>
                         </div>
                       </div>
-                      <div className="text-sm font-bold font-mono tabular-nums text-emerald-600 dark:text-emerald-400 shrink-0">
-                        {formatKwd(r.paidAmountKwd, language)}
+                      <div className="shrink-0 font-mono text-sm font-medium tabular-nums text-emerald-700 dark:text-emerald-400">
+                        <bdi>{formatKwd(r.paidAmountKwd, language)}</bdi>
                       </div>
                     </div>
                   );
@@ -893,14 +690,14 @@ export function DashboardModule() {
               members.slice(0, 4).map((m) => (
                 <div
                   key={m.id}
-                  className="px-5 py-3.5 flex items-center justify-between gap-3 hover:bg-slate-50/70 dark:hover:bg-[#161D29]/50 transition-colors"
+                  className="px-5 py-4 flex items-center justify-between gap-3 hover:bg-desk-raised transition-colors"
                 >
                   <div className="min-w-0">
-                    <div className="text-sm font-semibold text-slate-900 dark:text-white truncate">
-                      {isAr ? m.fullNameAr : m.fullNameEn}
+                    <div className="text-sm font-medium truncate">
+                      <bdi>{isAr ? m.fullNameAr : m.fullNameEn}</bdi>
                     </div>
-                    <div className="text-xs text-slate-500 dark:text-slate-400 font-mono mt-0.5">
-                      {m.memberCode} · {m.startDate}
+                    <div className="text-xs text-desk-muted font-mono mt-1">
+                      <bdi dir="ltr">{m.memberCode} · {m.startDate}</bdi>
                     </div>
                   </div>
                   <StatusText

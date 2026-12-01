@@ -712,7 +712,7 @@ export function BillingModule() {
 
       {/* Payment Channel Reconciliation Cards */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-        <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11161F] p-4">
+        <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-desk-panel p-4">
           <div className="text-[11px] text-slate-500 dark:text-slate-400">
             {t.billing.paidAmount}
           </div>
@@ -720,7 +720,7 @@ export function BillingModule() {
             {formatKwd(channelTotals.total, language)}
           </div>
         </div>
-        <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11161F] p-4">
+        <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-desk-panel p-4">
           <div className="text-[11px] text-slate-500 dark:text-slate-400">
             {t.billing.knetCollected}
           </div>
@@ -731,7 +731,7 @@ export function BillingModule() {
             {formatKwd(channelTotals.knet, language)}
           </div>
         </div>
-        <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11161F] p-4">
+        <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-desk-panel p-4">
           <div className="text-[11px] text-slate-500 dark:text-slate-400">
             {t.billing.cashCollected}
           </div>
@@ -742,7 +742,7 @@ export function BillingModule() {
             {formatKwd(channelTotals.cash, language)}
           </div>
         </div>
-        <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11161F] p-4">
+        <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-desk-panel p-4">
           <div className="text-[11px] text-slate-500 dark:text-slate-400">
             {t.billing.cardBankCollected}
           </div>
@@ -753,7 +753,7 @@ export function BillingModule() {
       </div>
 
       {/* Filter & Search Bar */}
-      <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11161F] p-4 flex flex-wrap items-center justify-between gap-3">
+      <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-desk-panel p-4 flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-1 p-1 rounded-xl bg-slate-100 dark:bg-[#090D14]">
           {(['ALL', 'PAID', 'CANCELLED'] as const).map((st) => (
             <button
@@ -787,7 +787,7 @@ export function BillingModule() {
       </div>
 
       {/* Receipts Ledger */}
-      <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11161F] overflow-hidden">
+      <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-desk-panel overflow-hidden">
         {filtered.length === 0 ? (
           <EmptyState title={t.common.emptyTitle} description={t.common.emptyDesc} />
         ) : (
@@ -977,7 +977,7 @@ export function BillingModule() {
                         setMemberId('');
                         setMemberSearch('');
                       }}
-                      className="px-2.5 py-1 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#11161F] text-[11px] font-semibold hover:border-[#00AEEF] shrink-0"
+                      className="px-2.5 py-1 rounded-lg border border-slate-300 dark:border-slate-700 bg-desk-panel text-[11px] font-semibold hover:border-[#00AEEF] shrink-0"
                     >
                       {t.billing.changeMember}
                     </button>
@@ -1078,7 +1078,7 @@ export function BillingModule() {
                     receiptIdemKeyRef.current = freshReceiptKey();
                     setSubmitError(null);
                   }}
-                  className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#11161F] px-3 py-2 text-xs"
+                  className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-desk-panel px-3 py-2 text-xs"
                 >
                   <option value="membership_renewal">{t.billing.purposeRenewal}</option>
                   <option value="locker_rental">{t.billing.purposeLocker}</option>
@@ -1103,7 +1103,7 @@ export function BillingModule() {
                       setSelectedPlanId(e.target.value);
                       receiptIdemKeyRef.current = freshReceiptKey();
                     }}
-                    className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#11161F] px-3 py-2 text-xs"
+                    className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-desk-panel px-3 py-2 text-xs"
                   >
                     {plans
                       .filter((p) => p.isActive)
@@ -1141,7 +1141,7 @@ export function BillingModule() {
                       if (loc) setLockerDepositKwd(String(loc.depositKwd));
                       receiptIdemKeyRef.current = freshReceiptKey();
                     }}
-                    className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#11161F] px-3 py-2 text-xs"
+                    className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-desk-panel px-3 py-2 text-xs"
                   >
                     {lockers.map((l) => (
                       <option key={l.id} value={l.id}>
@@ -1164,7 +1164,7 @@ export function BillingModule() {
                       setSelectedVisitorPlan(e.target.value as DailyVisitorPlan);
                       receiptIdemKeyRef.current = freshReceiptKey();
                     }}
-                    className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#11161F] px-3 py-2 text-xs"
+                    className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-desk-panel px-3 py-2 text-xs"
                   >
                     {(Object.keys(DAILY_VISITOR_PLANS) as DailyVisitorPlan[]).map((k) => {
                       const meta = DAILY_VISITOR_PLANS[k];
@@ -1191,7 +1191,7 @@ export function BillingModule() {
                       setSelectedPtPreset(e.target.value);
                       receiptIdemKeyRef.current = freshReceiptKey();
                     }}
-                    className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#11161F] px-3 py-2 text-xs"
+                    className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-desk-panel px-3 py-2 text-xs"
                   >
                     {PT_RATE_CARDS.map((r) => (
                       <React.Fragment key={r.id}>
@@ -1224,7 +1224,7 @@ export function BillingModule() {
                       setSelectedAcademyId(e.target.value);
                       receiptIdemKeyRef.current = freshReceiptKey();
                     }}
-                    className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#11161F] px-3 py-2 text-xs"
+                    className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-desk-panel px-3 py-2 text-xs"
                   >
                     {academyPrograms
                       .filter((a) => a.isActive)
@@ -1249,7 +1249,7 @@ export function BillingModule() {
                       setSelectedInventoryId(e.target.value);
                       receiptIdemKeyRef.current = freshReceiptKey();
                     }}
-                    className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#11161F] px-3 py-2 text-xs"
+                    className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-desk-panel px-3 py-2 text-xs"
                   >
                     {inventory
                       .filter((i) => i.isActive !== false)
@@ -1281,7 +1281,7 @@ export function BillingModule() {
                       setOtherAmountKwd(e.target.value);
                       receiptIdemKeyRef.current = freshReceiptKey();
                     }}
-                    className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#11161F] px-3 py-2 text-xs font-mono"
+                    className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-desk-panel px-3 py-2 text-xs font-mono"
                   />
                 </div>
               )}
@@ -1300,7 +1300,7 @@ export function BillingModule() {
                     value={otherDescEn}
                     onChange={(e) => setOtherDescEn(e.target.value)}
                     placeholder="e.g. Towel & Day Locker Fee"
-                    className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#11161F] px-3 py-2 text-xs"
+                    className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-desk-panel px-3 py-2 text-xs"
                   />
                 </div>
                 <div>
@@ -1314,7 +1314,7 @@ export function BillingModule() {
                     value={otherDescAr}
                     onChange={(e) => setOtherDescAr(e.target.value)}
                     placeholder="مثال: رسوم منشفة وخزانة يومية"
-                    className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#11161F] px-3 py-2 text-xs"
+                    className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-desk-panel px-3 py-2 text-xs"
                   />
                 </div>
               </div>
@@ -1332,7 +1332,7 @@ export function BillingModule() {
                   min={0}
                   value={lockerDepositKwd}
                   onChange={(e) => setLockerDepositKwd(e.target.value)}
-                  className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#11161F] px-3 py-2 text-xs font-mono"
+                  className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-desk-panel px-3 py-2 text-xs font-mono"
                 />
               </div>
             )}
@@ -1354,7 +1354,7 @@ export function BillingModule() {
                     receiptIdemKeyRef.current = freshReceiptKey();
                     setSubmitError(null);
                   }}
-                  className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#11161F] px-3 py-2 text-xs font-mono"
+                  className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-desk-panel px-3 py-2 text-xs font-mono"
                 />
                 {!discountValidation.ok && (
                   <p data-testid="billing-discount-error" className="text-[11px] text-red-500 mt-1 font-medium">
@@ -1377,7 +1377,7 @@ export function BillingModule() {
                   value={discountReason}
                   onChange={(e) => setDiscountReason(e.target.value)}
                   placeholder={language === 'ar' ? 'سبب الخصم (اختياري)' : 'Optional discount reason'}
-                  className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#11161F] px-3 py-2 text-xs"
+                  className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-desk-panel px-3 py-2 text-xs"
                 />
               </div>
             </div>

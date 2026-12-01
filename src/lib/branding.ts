@@ -2,6 +2,10 @@ import type { GymProfileSnapshot, GymSettings, Language } from '../types/ragnos'
 
 export const DEFAULT_CLUB_LOGO_PATH = '/assets/aistudio/ragnos-gymos-logo_3d4be7da.png';
 
+export function normalizeDisplayDigits(text: string) {
+  return text.replace(/[٠-٩]/g, (digit) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(digit)));
+}
+
 export function resolveGymDisplayName(
   settings: Pick<GymProfileSnapshot, 'gymNameEn' | 'gymNameAr'>,
   language: Language

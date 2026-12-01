@@ -407,7 +407,7 @@ export function SettingsModule() {
 
       {tab === 'payments' && canEditPayments ? (
         <div className="space-y-4" data-testid="settings-payment-methods-panel">
-          <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11161F] overflow-hidden">
+          <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-desk-panel overflow-hidden">
             <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3">
               <div>
                 <h2 className="text-sm font-bold flex items-center gap-2">
@@ -593,7 +593,7 @@ export function SettingsModule() {
       ) : tab !== 'users' ? (
         <form
           onSubmit={handleSave}
-          className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11161F] p-4 sm:p-6 space-y-5"
+          className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-desk-panel p-4 sm:p-6 space-y-5"
         >
           {tab === 'profile' && (
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -845,7 +845,7 @@ export function SettingsModule() {
                   <div className="sm:col-span-5">
                     <label
                       htmlFor="s-logo"
-                      className="flex items-center justify-center gap-2 px-3 py-2 rounded-xl border border-dashed border-slate-300 dark:border-slate-700 bg-white dark:bg-[#11161F] text-xs font-medium cursor-pointer hover:border-[#00D9F5]"
+                      className="flex items-center justify-center gap-2 px-3 py-2 rounded-xl border border-dashed border-slate-300 dark:border-slate-700 bg-desk-panel text-xs font-medium cursor-pointer hover:border-[#00D9F5]"
                     >
                       <Upload className="h-3.5 w-3.5 text-[#00AEEF]" />
                       <span>{language === 'ar' ? 'اختر ملف الشعار' : 'Upload Logo File'}</span>
@@ -867,7 +867,7 @@ export function SettingsModule() {
                       placeholder="https://... or /assets/..."
                       value={form.logoUrl.startsWith('data:') ? '' : form.logoUrl}
                       onChange={(e) => applyBrandPatch({ logoUrl: e.target.value })}
-                      className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#11161F] px-3 py-2 text-xs font-mono"
+                      className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-desk-panel px-3 py-2 text-xs font-mono"
                     />
                   </div>
                   <div className="sm:col-span-2 flex justify-end">
@@ -1087,7 +1087,7 @@ export function SettingsModule() {
           {/* Change Own Password Card */}
           <form
             onSubmit={handleOwnPasswordSubmit}
-            className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11161F] p-5 space-y-3"
+            className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-desk-panel p-5 space-y-3"
           >
             <div className="flex items-center gap-2 text-sm font-bold">
               <KeyRound className="h-4 w-4 text-[#00AEEF]" />
@@ -1132,7 +1132,7 @@ export function SettingsModule() {
             </div>
           </form>
 
-          <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11161F] overflow-hidden">
+          <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-desk-panel overflow-hidden">
             <div className="px-5 py-3.5 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3">
               <div>
                 <h2 className="text-sm font-bold">{t.settings.usersRoles}</h2>
@@ -1247,7 +1247,7 @@ export function SettingsModule() {
           </div>
 
           {/* Tick-Based Role & Module Permission Matrix */}
-          <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11161F] overflow-hidden">
+          <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-desk-panel overflow-hidden">
             <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-800">
               <h2 className="text-sm font-bold">{t.roles.permissionMatrix}</h2>
               <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
@@ -1307,7 +1307,7 @@ export function SettingsModule() {
                     );
                   })}
 
-                  <tr className="bg-slate-50 dark:bg-[#0E1116]">
+                  <tr className="bg-desk-nav">
                     <td
                       colSpan={6}
                       className="py-2.5 px-4 text-[11px] font-bold uppercase tracking-wider text-[#00AEEF]"

@@ -169,7 +169,7 @@ export function InventoryModule() {
             type="button"
             onClick={handleExportStockCsv}
             data-testid="export-stock-csv-btn"
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#11161F] hover:border-[#00D9F5] text-xs font-semibold transition-colors whitespace-nowrap"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-desk-panel hover:border-[#00D9F5] text-xs font-semibold transition-colors whitespace-nowrap"
           >
             <Download className="h-4 w-4 text-[#00AEEF]" />
             <span>{isAr ? 'تصدير الكميات (CSV)' : 'Export Stock CSV'}</span>
@@ -189,7 +189,7 @@ export function InventoryModule() {
 
       {/* Stock Summary Strip (Quantities Only — No Monetary Valuation) */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-        <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11161F] p-4">
+        <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-desk-panel p-4">
           <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
             {isAr ? 'إجمالي الأصناف' : 'Total Products (SKUs)'}
           </div>
@@ -197,7 +197,7 @@ export function InventoryModule() {
             {inventory.length}
           </div>
         </div>
-        <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11161F] p-4">
+        <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-desk-panel p-4">
           <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
             {isAr ? 'إجمالي الكمية المتوفرة' : 'Total Quantity On Hand'}
           </div>
@@ -205,7 +205,7 @@ export function InventoryModule() {
             {totalUnitsOnHand.toLocaleString()}
           </div>
         </div>
-        <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11161F] p-4">
+        <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-desk-panel p-4">
           <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
             {isAr ? 'أصناف منخفضة المخزون' : 'Low Stock Alerts'}
           </div>
@@ -216,7 +216,7 @@ export function InventoryModule() {
       </div>
 
       {/* Category & Low Stock Filter */}
-      <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11161F] p-4 flex flex-wrap items-center justify-between gap-3">
+      <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-desk-panel p-4 flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-1 p-1 rounded-xl bg-slate-100 dark:bg-[#090D14]">
           {CATEGORIES.map((c) => (
             <button
@@ -249,7 +249,7 @@ export function InventoryModule() {
       </div>
 
       {/* Inventory Stock Table (NO Price / Cost / Value columns) */}
-      <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11161F] overflow-hidden">
+      <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-desk-panel overflow-hidden">
         {filtered.length === 0 ? (
           <EmptyState title={t.common.emptyTitle} description={t.common.emptyDesc} />
         ) : (
@@ -371,7 +371,7 @@ export function InventoryModule() {
       </div>
 
       {/* Stock Movement History */}
-      <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11161F] overflow-hidden">
+      <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-desk-panel overflow-hidden">
         <div className="px-5 py-3.5 border-b border-slate-200 dark:border-slate-800 text-sm font-semibold">
           {t.inventory.history}
         </div>
