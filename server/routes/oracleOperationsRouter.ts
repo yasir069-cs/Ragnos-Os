@@ -1,3 +1,4 @@
+import { asyncHandler } from '../security/asyncHandler.ts';
 import type { Router } from 'express';
 import { isOracleConnected, withConnection } from '../db/oracle.ts';
 import { recordAuditEvent, requireCsrf } from '../security/auth.ts';
@@ -28,7 +29,7 @@ import { ensureOracleAvailable } from './oracleCoreRouter.ts';
 
 export function registerOracleOperationsRoutes(router: Router): void {
   // Staff
-  router.get('/staff', requireAuth, requireSection('trainers'), async (req, res) => {
+  router.get('/staff', requireAuth, requireSection('trainers'), asyncHandler(async (req, res) => {
     if (!ensureOracleAvailable(res)) return;
     try {
       const rows = await withConnection(async (conn) => {
@@ -72,7 +73,7 @@ export function registerOracleOperationsRoutes(router: Router): void {
     } catch {
       res.status(500).json({ ok: false, error: 'STAFF_FETCH_FAILED' });
     }
-  });
+  }));
 
   router.post(
     '/staff',
@@ -80,7 +81,7 @@ export function registerOracleOperationsRoutes(router: Router): void {
     requireCsrf,
     requireSection('trainers'),
     requireRoles('master_key', 'admin', 'manager'),
-    async (req, res) => {
+    asyncHandler(async (req, res) => {
       const parsed = staffSchema.safeParse(req.body);
       if (!parsed.success) {
         res.status(400).json({ ok: false, error: 'VALIDATION_ERROR', issues: parsed.error.issues });
@@ -181,7 +182,7 @@ export function registerOracleOperationsRoutes(router: Router): void {
       } catch {
         res.status(500).json({ ok: false, error: 'STAFF_SAVE_FAILED' });
       }
-    }
+    })
   );
 
   router.delete(
@@ -189,7 +190,7 @@ export function registerOracleOperationsRoutes(router: Router): void {
     requireAuth,
     requireCsrf,
     requireRoles('master_key', 'admin', 'manager'),
-    async (req, res) => {
+    asyncHandler(async (req, res) => {
       if (!isValidIdParam(req.params.id)) {
         res.status(400).json({ ok: false, error: 'INVALID_ID' });
         return;
@@ -207,7 +208,7 @@ export function registerOracleOperationsRoutes(router: Router): void {
       } catch {
         res.status(500).json({ ok: false, error: 'STAFF_DELETE_FAILED' });
       }
-    }
+    })
   );
 
   // Staff Attendance
@@ -216,7 +217,7 @@ export function registerOracleOperationsRoutes(router: Router): void {
     requireAuth,
     requireCsrf,
     requireSection('trainers'),
-    async (req, res) => {
+    asyncHandler(async (req, res) => {
       const parsed = staffAttendanceSchema.safeParse(req.body);
       if (!parsed.success) {
         res.status(400).json({ ok: false, error: 'VALIDATION_ERROR', issues: parsed.error.issues });
@@ -265,10 +266,14 @@ export function registerOracleOperationsRoutes(router: Router): void {
           );
         });
         res.status(201).json({ ok: true, data: sa });
-      } catch {
+      } catch (error) {
+        if (error instanceof Error && error.message.toUpperCase().includes('UQ_STAFF_OPEN_SHIFT')) {
+          res.status(409).json({ ok: false, error: 'STAFF_ALREADY_CLOCKED_IN', message: 'This staff member is already clocked in.' });
+          return;
+        }
         res.status(500).json({ ok: false, error: 'STAFF_ATTENDANCE_SAVE_FAILED' });
       }
-    }
+    })
   );
 
   router.delete(
@@ -277,7 +282,7 @@ export function registerOracleOperationsRoutes(router: Router): void {
     requireCsrf,
     requireSection('trainers'),
     requireRoles('master_key', 'admin', 'manager'),
-    async (req, res) => {
+    asyncHandler(async (req, res) => {
       if (!isValidIdParam(req.params.id)) {
         res.status(400).json({ ok: false, error: 'INVALID_ID' });
         return;
@@ -295,11 +300,11 @@ export function registerOracleOperationsRoutes(router: Router): void {
       } catch {
         res.status(500).json({ ok: false, error: 'STAFF_ATTENDANCE_DELETE_FAILED' });
       }
-    }
+    })
   );
 
   // Inventory & Adjustments
-  router.get('/inventory', requireAuth, requireSection('inventory'), async (_req, res) => {
+  router.get('/inventory', requireAuth, requireSection('inventory'), asyncHandler(async (_req, res) => {
     if (!ensureOracleAvailable(res)) return;
     try {
       const rows = await withConnection(async (conn) => {
@@ -325,14 +330,14 @@ export function registerOracleOperationsRoutes(router: Router): void {
     } catch {
       res.status(500).json({ ok: false, error: 'INVENTORY_FETCH_FAILED' });
     }
-  });
+  }));
 
   router.post(
     '/inventory',
     requireAuth,
     requireCsrf,
     requireSection('inventory'),
-    async (req, res) => {
+    asyncHandler(async (req, res) => {
       const parsed = inventorySchema.safeParse(req.body);
       if (!parsed.success) {
         res.status(400).json({ ok: false, error: 'VALIDATION_ERROR', issues: parsed.error.issues });
@@ -375,10 +380,14 @@ export function registerOracleOperationsRoutes(router: Router): void {
           );
         });
         res.status(201).json({ ok: true, data: i });
-      } catch {
+      } catch (error) {
+        if (error instanceof Error && error.message.includes('ORA-00001')) {
+          res.status(409).json({ ok: false, error: 'DUPLICATE_SKU', message: 'This SKU already exists.' });
+          return;
+        }
         res.status(500).json({ ok: false, error: 'INVENTORY_SAVE_FAILED' });
       }
-    }
+    })
   );
 
   router.delete(
@@ -387,7 +396,7 @@ export function registerOracleOperationsRoutes(router: Router): void {
     requireCsrf,
     requireSection('inventory'),
     requireRoles('master_key', 'admin', 'manager'),
-    async (req, res) => {
+    asyncHandler(async (req, res) => {
       if (!isValidIdParam(req.params.id)) {
         res.status(400).json({ ok: false, error: 'INVALID_ID' });
         return;
@@ -405,7 +414,7 @@ export function registerOracleOperationsRoutes(router: Router): void {
       } catch {
         res.status(500).json({ ok: false, error: 'INVENTORY_DELETE_FAILED' });
       }
-    }
+    })
   );
 
   router.post(
@@ -413,7 +422,7 @@ export function registerOracleOperationsRoutes(router: Router): void {
     requireAuth,
     requireCsrf,
     requireSection('inventory'),
-    async (req, res) => {
+    asyncHandler(async (req, res) => {
       const parsed = inventoryAdjustmentSchema.safeParse(req.body);
       if (!parsed.success) {
         res.status(400).json({ ok: false, error: 'VALIDATION_ERROR', issues: parsed.error.issues });
@@ -463,7 +472,7 @@ export function registerOracleOperationsRoutes(router: Router): void {
       } catch {
         res.status(500).json({ ok: false, error: 'INVENTORY_ADJ_FAILED' });
       }
-    }
+    })
   );
 
   router.delete(
@@ -472,7 +481,7 @@ export function registerOracleOperationsRoutes(router: Router): void {
     requireCsrf,
     requireSection('inventory'),
     requireRoles('master_key', 'admin', 'manager'),
-    async (req, res) => {
+    asyncHandler(async (req, res) => {
       if (!isValidIdParam(req.params.id)) {
         res.status(400).json({ ok: false, error: 'INVALID_ID' });
         return;
@@ -490,7 +499,7 @@ export function registerOracleOperationsRoutes(router: Router): void {
       } catch {
         res.status(500).json({ ok: false, error: 'INVENTORY_ADJ_DELETE_FAILED' });
       }
-    }
+    })
   );
 
   // Personal Training & Logs (with payment method & receipt tracking)
@@ -499,7 +508,7 @@ export function registerOracleOperationsRoutes(router: Router): void {
     requireAuth,
     requireCsrf,
     requireSection('personal_training'),
-    async (req, res) => {
+    asyncHandler(async (req, res) => {
       const parsed = ptAssignmentSchema.safeParse(req.body);
       if (!parsed.success) {
         res.status(400).json({ ok: false, error: 'VALIDATION_ERROR', issues: parsed.error.issues });
@@ -564,7 +573,7 @@ export function registerOracleOperationsRoutes(router: Router): void {
       } catch {
         res.status(500).json({ ok: false, error: 'PT_SAVE_FAILED' });
       }
-    }
+    })
   );
 
   router.delete(
@@ -573,7 +582,7 @@ export function registerOracleOperationsRoutes(router: Router): void {
     requireCsrf,
     requireSection('personal_training'),
     requireRoles('master_key', 'admin', 'manager'),
-    async (req, res) => {
+    asyncHandler(async (req, res) => {
       if (!isValidIdParam(req.params.id)) {
         res.status(400).json({ ok: false, error: 'INVALID_ID' });
         return;
@@ -591,7 +600,7 @@ export function registerOracleOperationsRoutes(router: Router): void {
       } catch {
         res.status(500).json({ ok: false, error: 'PT_DELETE_FAILED' });
       }
-    }
+    })
   );
 
   router.post(
@@ -599,7 +608,7 @@ export function registerOracleOperationsRoutes(router: Router): void {
     requireAuth,
     requireCsrf,
     requireSection('personal_training'),
-    async (req, res) => {
+    asyncHandler(async (req, res) => {
       const parsed = ptLogSchema.safeParse(req.body);
       if (!parsed.success) {
         res.status(400).json({ ok: false, error: 'VALIDATION_ERROR', issues: parsed.error.issues });
@@ -635,7 +644,7 @@ export function registerOracleOperationsRoutes(router: Router): void {
       } catch {
         res.status(500).json({ ok: false, error: 'PT_LOG_SAVE_FAILED' });
       }
-    }
+    })
   );
 
   router.delete(
@@ -644,7 +653,7 @@ export function registerOracleOperationsRoutes(router: Router): void {
     requireCsrf,
     requireSection('personal_training'),
     requireRoles('master_key', 'admin', 'manager'),
-    async (req, res) => {
+    asyncHandler(async (req, res) => {
       if (!isValidIdParam(req.params.id)) {
         res.status(400).json({ ok: false, error: 'INVALID_ID' });
         return;
@@ -662,7 +671,7 @@ export function registerOracleOperationsRoutes(router: Router): void {
       } catch {
         res.status(500).json({ ok: false, error: 'PT_LOG_DELETE_FAILED' });
       }
-    }
+    })
   );
 
   // Lockers (single & bulk custom index batch up to 1,000 lockers)
@@ -671,7 +680,7 @@ export function registerOracleOperationsRoutes(router: Router): void {
     requireAuth,
     requireCsrf,
     requireSection('lockers'),
-    async (req, res) => {
+    asyncHandler(async (req, res) => {
       const parsed = lockerSchema.safeParse(req.body);
       if (!parsed.success) {
         res.status(400).json({ ok: false, error: 'VALIDATION_ERROR', issues: parsed.error.issues });
@@ -679,41 +688,45 @@ export function registerOracleOperationsRoutes(router: Router): void {
       }
       if (!ensureOracleAvailable(res)) return;
       const l = parsed.data;
+      if (l.status === 'occupied' || l.assignedMemberId) {
+        res.status(409).json({ ok: false, error: 'LOCKER_ASSIGNMENT_REQUIRED', message: 'Use the locker assignment form.' });
+        return;
+      }
       try {
-        await withConnection(async (conn) => {
-          await conn.execute(
+        const saved = await withConnection(async (conn) => {
+          const result = await conn.execute(
             `MERGE INTO lockers dst
              USING (SELECT :id AS id FROM DUAL) src ON (dst.id = src.id)
              WHEN MATCHED THEN UPDATE SET
                locker_number = :lockerNumber, gender = :gender, status = :status,
-               assigned_member_id = :assignedMemberId, monthly_fee_kwd = :monthlyFeeKwd,
-               deposit_kwd = :depositKwd, start_date = :startDate, end_date = :endDate
+               monthly_fee_kwd = :monthlyFeeKwd, deposit_kwd = :depositKwd, zone_name = :zone
+               WHERE dst.status <> 'occupied'
              WHEN NOT MATCHED THEN INSERT (
-               id, locker_number, gender, status, assigned_member_id,
-               monthly_fee_kwd, deposit_kwd, start_date, end_date
+               id, locker_number, gender, status, monthly_fee_kwd, deposit_kwd, zone_name
              ) VALUES (
-               :id, :lockerNumber, :gender, :status, :assignedMemberId,
-               :monthlyFeeKwd, :depositKwd, :startDate, :endDate
+               :id, :lockerNumber, :gender, :status, :monthlyFeeKwd, :depositKwd, :zone
              )`,
             {
-              id: l.id,
-              lockerNumber: l.lockerNumber,
-              gender: l.gender,
-              status: l.status,
-              assignedMemberId: l.assignedMemberId || null,
-              monthlyFeeKwd: l.monthlyFeeKwd,
-              depositKwd: l.depositKwd,
-              startDate: l.startDate || null,
-              endDate: l.endDate || null,
+              id: l.id, lockerNumber: l.lockerNumber.toUpperCase(), gender: l.gender, status: l.status,
+              monthlyFeeKwd: l.monthlyFeeKwd, depositKwd: l.depositKwd, zone: l.zone ?? null,
             },
             { autoCommit: true }
           );
+          return result.rowsAffected === 1;
         });
+        if (!saved) {
+          res.status(409).json({ ok: false, error: 'LOCKER_ALREADY_OCCUPIED', message: 'Release the current booking first.' });
+          return;
+        }
         res.status(201).json({ ok: true, data: l });
-      } catch {
+      } catch (error) {
+        if (error instanceof Error && error.message.includes('ORA-00001')) {
+          res.status(409).json({ ok: false, error: 'DUPLICATE_LOCKER_NUMBER', message: 'This locker number already exists.' });
+          return;
+        }
         res.status(500).json({ ok: false, error: 'LOCKER_SAVE_FAILED' });
       }
-    }
+    })
   );
 
   router.post(
@@ -721,46 +734,54 @@ export function registerOracleOperationsRoutes(router: Router): void {
     requireAuth,
     requireCsrf,
     requireSection('lockers'),
-    async (req, res) => {
+    asyncHandler(async (req, res) => {
       const parsed = bulkLockersSchema.safeParse(req.body);
       if (!parsed.success) {
         res.status(400).json({ ok: false, error: 'VALIDATION_ERROR', issues: parsed.error.issues });
         return;
       }
       if (!ensureOracleAvailable(res)) return;
-      const rows = parsed.data.lockers;
+      const byNumber = new Map(parsed.data.lockers.map((locker) => [locker.lockerNumber.toUpperCase(), locker]));
       try {
-        await withConnection(async (conn) => {
-          for (const l of rows) {
-            await conn.execute(
-              `MERGE INTO lockers dst
-               USING (SELECT :lockerNumber AS locker_number FROM DUAL) src
-                  ON (UPPER(dst.locker_number) = UPPER(src.locker_number))
-               WHEN NOT MATCHED THEN INSERT (
-                 id, locker_number, gender, status, assigned_member_id,
-                 monthly_fee_kwd, deposit_kwd, start_date, end_date
-               ) VALUES (
-                 :id, :lockerNumber, :gender, :status, NULL,
-                 :monthlyFeeKwd, :depositKwd, NULL, NULL
-               )`,
-              {
-                id: l.id,
-                lockerNumber: l.lockerNumber,
-                gender: l.gender,
-                status: l.status || 'available',
-                monthlyFeeKwd: l.monthlyFeeKwd,
-                depositKwd: l.depositKwd,
-              },
-              { autoCommit: false }
-            );
+        const added = await withConnection(async (conn) => {
+          const inserted = [];
+          for (const lockerNumber of [...byNumber.keys()].sort()) {
+            const locker = byNumber.get(lockerNumber)!;
+            const status = locker.status === 'maintenance' ? 'maintenance' : 'available';
+            try {
+              const result = await conn.execute(
+                `MERGE INTO lockers dst
+                 USING (SELECT :lockerNumber AS locker_number FROM DUAL) src
+                    ON (UPPER(dst.locker_number) = src.locker_number)
+                 WHEN NOT MATCHED THEN INSERT (id, locker_number, gender, status, zone_name, monthly_fee_kwd, deposit_kwd)
+                 VALUES (:id, :lockerNumber, :gender, :status, :zone, :monthlyFeeKwd, :depositKwd)`,
+                {
+                  id: locker.id, lockerNumber, gender: locker.gender, status, zone: locker.zone ?? null,
+                  monthlyFeeKwd: locker.monthlyFeeKwd, depositKwd: locker.depositKwd,
+                }
+              );
+              if (result.rowsAffected === 1) {
+                inserted.push({
+                  id: locker.id, lockerNumber, gender: locker.gender, status, zone: locker.zone,
+                  monthlyFeeKwd: locker.monthlyFeeKwd, depositKwd: locker.depositKwd,
+                });
+              }
+            } catch (error) {
+              if (!(error instanceof Error) || !error.message.includes('ORA-00001')) throw error;
+              const existing = await conn.execute(
+                'SELECT id FROM lockers WHERE UPPER(locker_number) = :lockerNumber', { lockerNumber }
+              );
+              if (!existing.rows?.length) throw error;
+            }
           }
           await conn.commit();
+          return inserted;
         });
-        res.status(201).json({ ok: true, count: rows.length });
+        res.status(201).json({ ok: true, count: added.length, data: added });
       } catch {
         res.status(500).json({ ok: false, error: 'LOCKERS_BULK_FAILED' });
       }
-    }
+    })
   );
 
   router.delete(
@@ -769,25 +790,29 @@ export function registerOracleOperationsRoutes(router: Router): void {
     requireCsrf,
     requireSection('lockers'),
     requireRoles('master_key', 'admin', 'manager'),
-    async (req, res) => {
+    asyncHandler(async (req, res) => {
       if (!isValidIdParam(req.params.id)) {
         res.status(400).json({ ok: false, error: 'INVALID_ID' });
         return;
       }
       if (!ensureOracleAvailable(res)) return;
       try {
-        await withConnection(async (conn) => {
-          await conn.execute(
-            `DELETE FROM lockers WHERE id = :id`,
+        const removed = await withConnection(async (conn) => {
+          return conn.execute(
+            `DELETE FROM lockers WHERE id = :id AND status <> 'occupied'`,
             { id: req.params.id },
             { autoCommit: true }
           );
         });
+        if (removed.rowsAffected !== 1) {
+          res.status(409).json({ ok: false, error: 'LOCKER_NOT_REMOVED', message: 'Release the current booking before deleting this locker.' });
+          return;
+        }
         res.json({ ok: true });
       } catch {
         res.status(500).json({ ok: false, error: 'LOCKER_DELETE_FAILED' });
       }
-    }
+    })
   );
 
   // Academy Programs & Enrollments
@@ -796,7 +821,7 @@ export function registerOracleOperationsRoutes(router: Router): void {
     requireAuth,
     requireCsrf,
     requireSection('academy'),
-    async (req, res) => {
+    asyncHandler(async (req, res) => {
       const parsed = academySchema.safeParse(req.body);
       if (!parsed.success) {
         res.status(400).json({ ok: false, error: 'VALIDATION_ERROR', issues: parsed.error.issues });
@@ -861,7 +886,7 @@ export function registerOracleOperationsRoutes(router: Router): void {
             { pid: a.id },
             { autoCommit: false }
           );
-          for (const mid of a.enrolledMemberIds) {
+          for (const mid of new Set(a.enrolledMemberIds)) {
             await conn.execute(
               `INSERT INTO academy_enrollments (program_id, member_id) VALUES (:pid, :mid)`,
               { pid: a.id, mid },
@@ -874,7 +899,7 @@ export function registerOracleOperationsRoutes(router: Router): void {
       } catch {
         res.status(500).json({ ok: false, error: 'ACADEMY_SAVE_FAILED' });
       }
-    }
+    })
   );
 
   router.delete(
@@ -883,7 +908,7 @@ export function registerOracleOperationsRoutes(router: Router): void {
     requireCsrf,
     requireSection('academy'),
     requireRoles('master_key', 'admin', 'manager'),
-    async (req, res) => {
+    asyncHandler(async (req, res) => {
       if (!isValidIdParam(req.params.id)) {
         res.status(400).json({ ok: false, error: 'INVALID_ID' });
         return;
@@ -901,7 +926,7 @@ export function registerOracleOperationsRoutes(router: Router): void {
       } catch {
         res.status(500).json({ ok: false, error: 'ACADEMY_DELETE_FAILED' });
       }
-    }
+    })
   );
 
   // Daily Visitors
@@ -910,7 +935,7 @@ export function registerOracleOperationsRoutes(router: Router): void {
     requireAuth,
     requireCsrf,
     requireSection('visitors'),
-    async (req, res) => {
+    asyncHandler(async (req, res) => {
       const parsed = visitorSchema.safeParse(req.body);
       if (!parsed.success) {
         res.status(400).json({ ok: false, error: 'VALIDATION_ERROR', issues: parsed.error.issues });
@@ -972,7 +997,7 @@ export function registerOracleOperationsRoutes(router: Router): void {
       } catch {
         res.status(500).json({ ok: false, error: 'VISITOR_SAVE_FAILED' });
       }
-    }
+    })
   );
 
   router.delete(
@@ -981,7 +1006,7 @@ export function registerOracleOperationsRoutes(router: Router): void {
     requireCsrf,
     requireSection('visitors'),
     requireRoles('master_key', 'admin', 'manager'),
-    async (req, res) => {
+    asyncHandler(async (req, res) => {
       if (!isValidIdParam(req.params.id)) {
         res.status(400).json({ ok: false, error: 'INVALID_ID' });
         return;
@@ -999,11 +1024,11 @@ export function registerOracleOperationsRoutes(router: Router): void {
       } catch {
         res.status(500).json({ ok: false, error: 'VISITOR_DELETE_FAILED' });
       }
-    }
+    })
   );
 
   // Settings
-  router.get('/settings/gym-profile', requireAuth, async (_req, res) => {
+  router.get('/settings/gym-profile', requireAuth, asyncHandler(async (_req, res) => {
     if (!ensureOracleAvailable(res)) return;
     try {
       const settings = await withConnection(async (conn) => {
@@ -1051,14 +1076,14 @@ export function registerOracleOperationsRoutes(router: Router): void {
     } catch {
       res.status(500).json({ ok: false, error: 'SETTINGS_FETCH_FAILED' });
     }
-  });
+  }));
 
   router.put(
     '/settings/gym-profile',
     requireAuth,
     requireCsrf,
     requireSection('settings'),
-    async (req, res) => {
+    asyncHandler(async (req, res) => {
       const parsed = settingsSchema.safeParse(req.body);
       if (!parsed.success) {
         res.status(400).json({ ok: false, error: 'VALIDATION_ERROR', issues: parsed.error.issues });
@@ -1137,7 +1162,7 @@ export function registerOracleOperationsRoutes(router: Router): void {
       } catch {
         res.status(500).json({ ok: false, error: 'SETTINGS_SAVE_FAILED' });
       }
-    }
+    })
   );
 
   // Role Permissions (also updates fallback role matrix when Oracle is in standby)
@@ -1146,7 +1171,7 @@ export function registerOracleOperationsRoutes(router: Router): void {
     requireAuth,
     requireCsrf,
     requireRoles('master_key', 'admin'),
-    async (req, res) => {
+    asyncHandler(async (req, res) => {
       const parsed = rolePermissionUpdateSchema.safeParse(req.body);
       if (!parsed.success) {
         res.status(400).json({ ok: false, error: 'VALIDATION_ERROR', issues: parsed.error.issues });
@@ -1224,11 +1249,11 @@ export function registerOracleOperationsRoutes(router: Router): void {
       } catch {
         res.status(500).json({ ok: false, error: 'ROLE_PERM_SAVE_FAILED' });
       }
-    }
+    })
   );
 
   // Support Tickets & Replies
-  router.get('/support/tickets', requireAuth, requireSection('support'), async (_req, res) => {
+  router.get('/support/tickets', requireAuth, requireSection('support'), asyncHandler(async (_req, res) => {
     if (!ensureOracleAvailable(res)) return;
     try {
       const data = await withConnection(async (conn) => {
@@ -1276,14 +1301,14 @@ export function registerOracleOperationsRoutes(router: Router): void {
     } catch {
       res.status(500).json({ ok: false, error: 'TICKETS_FETCH_FAILED' });
     }
-  });
+  }));
 
   router.post(
     '/support/tickets',
     requireAuth,
     requireCsrf,
     requireSection('support'),
-    async (req, res) => {
+    asyncHandler(async (req, res) => {
       const parsed = supportTicketSchema.safeParse(req.body);
       if (!parsed.success) {
         res.status(400).json({ ok: false, error: 'VALIDATION_ERROR', issues: parsed.error.issues });
@@ -1339,7 +1364,7 @@ export function registerOracleOperationsRoutes(router: Router): void {
               {
                 id: rep.id,
                 ticketId: t.id,
-                authorName: canPostSupportReply ? rep.authorName : req.authUser?.fullNameEn || rep.authorName,
+                authorName: req.authUser!.fullNameEn,
                 authorRole: canPostSupportReply ? rep.authorRole : 'club_staff',
                 message: rep.message,
                 createdAt: rep.createdAt,
@@ -1354,7 +1379,7 @@ export function registerOracleOperationsRoutes(router: Router): void {
       } catch {
         res.status(500).json({ ok: false, error: 'TICKET_SAVE_FAILED' });
       }
-    }
+    })
   );
 
   router.delete(
@@ -1362,7 +1387,7 @@ export function registerOracleOperationsRoutes(router: Router): void {
     requireAuth,
     requireCsrf,
     requireRoles('master_key', 'admin', 'manager'),
-    async (req, res) => {
+    asyncHandler(async (req, res) => {
       if (!isValidIdParam(req.params.id)) {
         res.status(400).json({ ok: false, error: 'INVALID_ID' });
         return;
@@ -1380,6 +1405,6 @@ export function registerOracleOperationsRoutes(router: Router): void {
       } catch {
         res.status(500).json({ ok: false, error: 'TICKET_DELETE_FAILED' });
       }
-    }
+    })
   );
 }

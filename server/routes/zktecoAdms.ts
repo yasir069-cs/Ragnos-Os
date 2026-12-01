@@ -1,8 +1,11 @@
+import { asyncHandler } from '../security/asyncHandler.ts';
 import crypto from 'crypto';
 import express, { type Request, Router } from 'express';
 import { isOracleConnected, withConnection } from '../db/oracle.ts';
 import { broadcastGateEvent } from '../events/gateStream.ts';
 import { recordAuditEvent } from '../security/auth.ts';
+import { rasterMimeType } from '../security/schemas.ts';
+import { isProductionRequest } from '../security/runtimeConfig.ts';
 import { verifyAndProcessGateScan } from '../services/zktecoVerification.ts';
 
 const pendingRelayQueue = new Map<string, string[]>();
@@ -29,9 +32,9 @@ export function enqueueDoorOpenCommand(serialNumber: string, seconds = 3): void 
   pendingRelayQueue.set(serialNumber, queue);
 }
 
-function isIpAllowedForAdms(req: Request): boolean {
+export function isIpAllowedForAdms(req: Request): boolean {
   const allowRaw = (process.env.ZKTECO_ALLOWED_IPS || '').trim();
-  if (!allowRaw) return true;
+  if (!allowRaw) return !isProductionRequest(req);
   const allowSet = new Set(
     allowRaw
       .split(',')
@@ -46,12 +49,12 @@ function verifyAdmsToken(req: Request): boolean {
   const configuredToken = process.env.ZKTECO_ADMS_TOKEN?.trim();
   const requireToken =
     process.env.ZKTECO_STRICT_AUTH === 'true' ||
-    (process.env.NODE_ENV === 'production' && process.env.ZKTECO_STRICT_AUTH !== 'false');
+    isProductionRequest(req) || process.env.NODE_ENV === 'production';
 
   if (!configuredToken) {
     return !requireToken;
   }
-  const supplied = String(req.get('x-zkteco-token') || req.query.token || '').trim();
+  const supplied = req.get('x-zkteco-token')?.trim();
   if (!supplied) return false;
   const a = Buffer.from(configuredToken, 'utf8');
   const b = Buffer.from(supplied, 'utf8');
@@ -78,23 +81,24 @@ function isDuplicatePunch(key: string): boolean {
   return false;
 }
 
-async function isAuthorizedDeviceSerial(sn: string): Promise<boolean> {
+async function isAuthorizedDeviceSerial(sn: string, production: boolean): Promise<boolean> {
   if (!SERIAL_REGEX.test(sn)) return false;
 
   const envAllowList = (process.env.ZKTECO_ALLOWED_SERIALS || '')
     .split(',')
     .map((s) => s.trim())
     .filter(Boolean);
-  if (envAllowList.includes(sn)) return true;
+  if (envAllowList.length > 0 && !envAllowList.includes(sn)) return false;
+  if (!isOracleConnected() && !production && process.env.NODE_ENV !== 'production' && envAllowList.includes(sn)) return true;
 
   if (!isOracleConnected()) {
-    return process.env.ZKTECO_STRICT_SERIAL !== 'true';
+    return !production && process.env.NODE_ENV !== 'production' && process.env.ZKTECO_STRICT_SERIAL !== 'true';
   }
 
   try {
     return await withConnection(async (conn) => {
       const res = await conn.execute<Record<string, unknown>>(
-        `SELECT id FROM zkteco_devices WHERE serial_number = :sn FETCH FIRST 1 ROWS ONLY`,
+        `SELECT id FROM zkteco_devices WHERE serial_number = :sn AND status = 'online' FETCH FIRST 1 ROWS ONLY`,
         { sn }
       );
       return (res.rows || []).length > 0;
@@ -107,22 +111,23 @@ async function isAuthorizedDeviceSerial(sn: string): Promise<boolean> {
 function validateSafePhotoBase64(rawBase64: string): string | null {
   const clean = rawBase64.replace(/\s+/g, '');
   if (!clean || clean.length < 32 || clean.length > MAX_ATTPHOTO_BASE64_LEN) return null;
-  if (!/^[A-Za-z0-9+/=]+$/.test(clean)) return null;
-
-  // Validate raster image signature (JPEG /9j/, PNG iVBOR, GIF R0lG, WEBP UklGR)
-  if (clean.startsWith('/9j/')) return `data:image/jpeg;base64,${clean}`;
-  if (clean.startsWith('iVBOR')) return `data:image/png;base64,${clean}`;
-  if (clean.startsWith('R0lG')) return `data:image/gif;base64,${clean}`;
-  if (clean.startsWith('UklGR')) return `data:image/webp;base64,${clean}`;
-  return null;
+  const mime = rasterMimeType(clean);
+  return mime ? `data:${mime};base64,${clean}` : null;
 }
 
 export function createZktecoAdmsRouter(): Router {
   const router = Router();
+  router.use((req, res, next) => {
+    if (isProductionRequest(req) && !req.secure) {
+      res.status(403).type('text/plain').send('ERROR: HTTPS_REQUIRED');
+      return;
+    }
+    next();
+  });
   router.use(express.text({ type: '*/*', limit: '2mb' }));
 
   // ZKTeco ADMS Initial Handshake & Option Fetch
-  router.get('/cdata', async (req, res) => {
+  router.get('/cdata', asyncHandler(async (req, res) => {
     const sn = String(req.query.SN || '').trim();
     if (!SERIAL_REGEX.test(sn) || !isIpAllowedForAdms(req) || !verifyAdmsToken(req)) {
       await recordAuditEvent({
@@ -136,7 +141,7 @@ export function createZktecoAdmsRouter(): Router {
       return;
     }
 
-    const authorized = await isAuthorizedDeviceSerial(sn);
+    const authorized = await isAuthorizedDeviceSerial(sn, isProductionRequest(req));
     if (!authorized) {
       await recordAuditEvent({
         action: 'ZKTECO_UNREGISTERED_SERIAL',
@@ -184,10 +189,10 @@ export function createZktecoAdmsRouter(): Router {
           'Encrypt=0',
         ].join('\n')
       );
-  });
+  }));
 
   // ZKTeco ADMS Real-Time Attendance / Face Punch & Capture Photo Push
-  router.post('/cdata', async (req, res) => {
+  router.post('/cdata', asyncHandler(async (req, res) => {
     const sn = String(req.query.SN || '').trim();
     const table = String(req.query.table || 'ATTLOG').toUpperCase();
     const rawBody = typeof req.body === 'string' ? req.body : '';
@@ -196,7 +201,7 @@ export function createZktecoAdmsRouter(): Router {
       !SERIAL_REGEX.test(sn) ||
       !isIpAllowedForAdms(req) ||
       !verifyAdmsToken(req) ||
-      !(await isAuthorizedDeviceSerial(sn))
+      !(await isAuthorizedDeviceSerial(sn, isProductionRequest(req)))
     ) {
       await recordAuditEvent({
         action: 'ZKTECO_PUSH_REJECTED',
@@ -250,11 +255,7 @@ export function createZktecoAdmsRouter(): Router {
               { autoCommit: true }
             );
           });
-          broadcastGateEvent({
-            type: 'attendance_updated',
-            timestamp: new Date().toISOString(),
-            data: { pin, deviceSerial: sn },
-          });
+          broadcastGateEvent('attendance_updated');
         } catch {
           // Non-fatal photo attachment failure
         }
@@ -303,16 +304,16 @@ export function createZktecoAdmsRouter(): Router {
     }
 
     res.status(200).type('text/plain').send(`OK: ${processed}`);
-  });
+  }));
 
   // ZKTeco ADMS Polling for Pending Door Relay Commands
-  router.get('/getrequest', async (req, res) => {
+  router.get('/getrequest', asyncHandler(async (req, res) => {
     const sn = String(req.query.SN || '').trim();
     if (
       !SERIAL_REGEX.test(sn) ||
       !isIpAllowedForAdms(req) ||
       !verifyAdmsToken(req) ||
-      !(await isAuthorizedDeviceSerial(sn))
+      !(await isAuthorizedDeviceSerial(sn, isProductionRequest(req)))
     ) {
       res.status(403).type('text/plain').send('ERROR: UNAUTHORIZED_DEVICE');
       return;
@@ -326,7 +327,7 @@ export function createZktecoAdmsRouter(): Router {
     }
 
     res.status(200).type('text/plain').send('OK');
-  });
+  }));
 
   return router;
 }

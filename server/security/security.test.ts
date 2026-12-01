@@ -63,7 +63,7 @@ function buildCookieHeader(cookies: Record<string, string>): string {
 before(async () => {
   process.env.NODE_ENV = 'test';
   clearAllSessionsForTest();
-  const app = createServerApp({ isProduction: false });
+  const app = createServerApp({ isProduction: false, trustProxy: 'loopback', allowIframeAuth: true });
   server = http.createServer(app);
   await new Promise<void>((resolve) => {
     server.listen(0, '127.0.0.1', () => {

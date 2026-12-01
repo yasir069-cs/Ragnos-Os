@@ -739,9 +739,9 @@ export function TrainersModule() {
 
             <button
               type="button"
-              onClick={() => {
+              onClick={async () => {
                 if (!clockInStaffId) return;
-                const res = staffClockIn(clockInStaffId);
+                const res = await staffClockIn(clockInStaffId);
                 if (res.ok) toast.success(res.message);
                 else toast.error(res.message);
               }}

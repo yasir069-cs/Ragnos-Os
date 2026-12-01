@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   CalendarCheck,
@@ -390,7 +390,8 @@ export function DailyVisitorsModule() {
     }
   };
 
-  const handleConfirmConvert = (e: React.FormEvent) => {
+  const conversionInFlight = useRef(false);
+  const handleConfirmConvert = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!convertTarget || !selectedConvertPlan || !conversionPreview) {
       toast.error(t.visitors.selectPlanRequired);
@@ -432,42 +433,50 @@ export function DailyVisitorsModule() {
       }
     }
 
-    const result = convertVisitorToMember(convertTarget.id, selectedConvertPlan.id, {
-      discountKwd: roundKwd(Math.max(0, Number(convertDiscount) || 0)),
-      paymentMethod: channel,
-      paymentMethodId: convertMethod?.id,
-      paymentMethodLabelEn: convertIsSplit ? 'Split Payment' : convertMethod?.nameEn,
-      paymentMethodLabelAr: convertIsSplit ? 'دفع مقسّم' : convertMethod?.nameAr,
-      paymentBreakdown: effectiveBreakdown,
-      issueReceipt: convertIssueReceipt,
-      format: convertFormat,
-      remarks: convertRemarks.trim() || undefined,
-      fullNameEn: convertFullNameEn.trim(),
-      fullNameAr: convertFullNameAr.trim(),
-      phone: convertPhone.trim(),
-      civilId: convertCivilId.trim(),
-      dob: convertDob.trim() || undefined,
-      occupation: convertOccupation.trim() || undefined,
-      address: convertAddress.trim(),
-      nationality: convertNationality.trim(),
-      emergencyContact: convertEmergencyContact.trim(),
-      assignedTrainerId: convertAssignedTrainerId || undefined,
-      photoUrl: convertPhotoUrl || undefined,
-      civilIdPhotoUrl: convertCivilIdPhotoUrl || undefined,
-      referralSource: convertReferralSource,
-      referralDetails: convertReferralDetails.trim() || undefined,
-    });
-    if (!result) {
-      toast.error(t.visitors.selectPlanRequired);
-      return;
+    if (conversionInFlight.current) return;
+    conversionInFlight.current = true;
+    try {
+      const result = await convertVisitorToMember(convertTarget.id, selectedConvertPlan.id, {
+        discountKwd: roundKwd(Math.max(0, Number(convertDiscount) || 0)),
+        paymentMethod: channel,
+        paymentMethodId: convertMethod?.id,
+        paymentMethodLabelEn: convertIsSplit ? 'Split Payment' : convertMethod?.nameEn,
+        paymentMethodLabelAr: convertIsSplit ? 'دفع مقسّم' : convertMethod?.nameAr,
+        paymentBreakdown: effectiveBreakdown,
+        issueReceipt: convertIssueReceipt,
+        format: convertFormat,
+        remarks: convertRemarks.trim() || undefined,
+        fullNameEn: convertFullNameEn.trim(),
+        fullNameAr: convertFullNameAr.trim(),
+        phone: convertPhone.trim(),
+        civilId: convertCivilId.trim(),
+        dob: convertDob.trim() || undefined,
+        occupation: convertOccupation.trim() || undefined,
+        address: convertAddress.trim(),
+        nationality: convertNationality.trim(),
+        emergencyContact: convertEmergencyContact.trim(),
+        assignedTrainerId: convertAssignedTrainerId || undefined,
+        photoUrl: convertPhotoUrl || undefined,
+        civilIdPhotoUrl: convertCivilIdPhotoUrl || undefined,
+        referralSource: convertReferralSource,
+        referralDetails: convertReferralDetails.trim() || undefined,
+      });
+      if (!result) {
+        toast.error(t.visitors.selectPlanRequired);
+        return;
+      }
+      toast.success(
+        isAr
+          ? `تم تحويل الزائر إلى عضو #${result.member.memberCode} (انتهاء: ${result.member.endDate})`
+          : `Converted to Member #${result.member.memberCode} (Continuous expiry: ${result.member.endDate})`
+      );
+      setConvertTarget(null);
+      if (result.receipt) setPreviewReceipt(result.receipt);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Visitor conversion could not be saved.');
+    } finally {
+      conversionInFlight.current = false;
     }
-    toast.success(
-      isAr
-        ? `تم تحويل الزائر إلى عضو #${result.member.memberCode} (انتهاء: ${result.member.endDate})`
-        : `Converted to Member #${result.member.memberCode} (Continuous expiry: ${result.member.endDate})`
-    );
-    setConvertTarget(null);
-    if (result.receipt) setPreviewReceipt(result.receipt);
   };
 
   const activeVisitorCount = dailyVisitors.filter((v) => v.status !== 'cancelled').length;

@@ -153,6 +153,7 @@ test('Module 5 API: Concurrent locker assignment allows only 1 booking & 1 recei
 });
 
 test('Module 7 API: Payment Methods config is Admin/Owner only & Complimentary Days is STRICTLY Admin-only (Owner, Manager, Reception, Trainer denied)', async () => {
+  resetModules4to10FallbackForTest();
   const owner = await loginAs('owner@ragnos.kw', 'RagnosDev#2026');
   const admin = await loginAs('admin@ragnos.kw', 'RagnosDev#2026');
   const manager = await loginAs('manager@ragnos.kw', 'RagnosDev#2026');
@@ -302,4 +303,61 @@ test('Module 9 & 10 API: Activity Logs are Admin/Owner-only & immutable; Gate Ac
   assert.equal(syncBody.data.connectorConfigured, false);
   assert.equal(syncBody.data.syncStatus, 'pending');
   assert.equal(syncBody.data.deviceDeliveryStatus, 'unknown');
+});
+
+test('Different lockers compete for the same member, while retries and release preserve one receipt per booking', async () => {
+  resetModules4to10FallbackForTest();
+  const reception = await loginAs('reception@ragnos.kw', 'RagnosDev#2026');
+  const payload = {
+    memberId: 'mem-exclusive', lockerPlanId: 'lplan-1m',
+    startDate: '2026-12-01', endDate: '2026-12-30', paymentMethod: 'knet',
+    idempotencyKey: 'test-exclusive-locker-a',
+  };
+  const post = (id: string, action: string, body: Record<string, unknown>) =>
+    fetch(`${baseUrl}/api/oracle/v1/lockers/${id}/${action}`, {
+      method: 'POST', headers: reception.headers, body: JSON.stringify(body),
+    });
+  const ids = ['loc-31', 'loc-32'];
+  const responses = await Promise.all([
+    post(ids[0], 'assign', payload),
+    post(ids[1], 'assign', { ...payload, idempotencyKey: 'test-exclusive-locker-b' }),
+  ]);
+  assert.deepEqual(responses.map((res) => res.status).sort(), [201, 409]);
+  const winnerIndex = responses.findIndex((res) => res.status === 201);
+  const winner = ids[winnerIndex];
+  const loser = ids[1 - winnerIndex];
+  const request = winnerIndex === 0 ? payload : { ...payload, idempotencyKey: 'test-exclusive-locker-b' };
+  const first = (await responses[winnerIndex].json()).data;
+  const rejected = await responses[1 - winnerIndex].json();
+  assert.equal(rejected.error, 'MEMBER_ALREADY_HAS_LOCKER');
+  assert.equal(rejected.data, undefined);
+
+  const replay = await post(winner, 'assign', request);
+  assert.equal(replay.status, 200);
+  assert.equal((await replay.json()).data.receipt.id, first.receipt.id);
+  const changedPayment = await post(winner, 'assign', { ...request, paymentMethod: 'cash' });
+  assert.equal(changedPayment.status, 409);
+  assert.equal((await changedPayment.json()).error, 'IDEMPOTENCY_CONFLICT');
+  const reusedKey = await post(loser, 'assign', request);
+  assert.equal(reusedKey.status, 409);
+  assert.equal((await reusedKey.json()).error, 'IDEMPOTENCY_CONFLICT');
+
+  const renewal = {
+    ...request, isRenewal: true, startDate: '2026-12-30', endDate: '2027-01-29', idempotencyKey: 'test-exclusive-renew',
+  };
+  const wrongHolder = await post(winner, 'assign', { ...renewal, memberId: 'other-member' });
+  assert.equal(wrongHolder.status, 409);
+  const renewed = await post(winner, 'assign', renewal);
+  assert.equal(renewed.status, 201);
+  const renewedData = (await renewed.json()).data;
+  assert.equal(renewedData.assignment.action, 'renewed');
+
+  const lateRelease = await post(winner, 'release', { memberId: payload.memberId, receiptId: first.receipt.id });
+  assert.equal(lateRelease.status, 409);
+  assert.equal((await lateRelease.json()).error, 'LOCKER_CHANGED');
+  const release = await post(winner, 'release', { memberId: payload.memberId, receiptId: renewedData.receipt.id });
+  assert.equal(release.status, 200);
+  assert.equal((await release.json()).data.locker.status, 'available');
+  const newBooking = await post(loser, 'assign', { ...payload, idempotencyKey: 'test-exclusive-after-release' });
+  assert.equal(newBooking.status, 201);
 });

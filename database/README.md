@@ -1,86 +1,41 @@
-# Ragnos GymOS — Local Oracle AI Database 26ai Free Setup Guide
+# Ragnos GymOS Oracle setup
 
-Target edition: **Oracle AI Database 26ai Free (`23.26.3`, Windows x64)**  
-Default Pluggable Database (PDB): **`FREEPDB1`** on **`localhost:1521/FREEPDB1`**
+Use the Oracle 26ai Free pluggable database for local testing. Use a designated staging service for migration rehearsal and a dedicated runtime login with access to the application schema for deployment.
 
----
+## Fresh local schema
 
-## Step 1 — Verify Oracle Windows Services Are Running
+1. Connect SQL*Plus to the local `FREEPDB1` service with an administrative account.
 
-Open PowerShell or Command Prompt on Windows and verify the listener:
+   ```text
+   sqlplus "sys@localhost:1521/FREEPDB1 as sysdba"
+   @database/01_create_user.sql
+   ```
 
-```bat
-lsnrctl status
-```
+   The script prompts for the dedicated schema password. Enter credentials at prompts and keep them out of command history.
 
-You should see service **`FREEPDB1`** (and `FREE`) listening on port `1521`.  
-If not running, start `OracleServiceFREE` and `OracleOraDB26Home1TNSListener` from `services.msc`.
+2. Connect as the dedicated schema user and run the current base schema and later upgrades.
 
----
+   ```text
+   sqlplus ragnos_app@localhost:1521/FREEPDB1
+   @database/02_oracle_schema.sql
+   @database/04_upgrade_schema.sql
+   @database/05_security_hardening.sql
+   @database/06_security_integrity_upgrade.sql
+   @database/08_modules_4_to_10_upgrade.sql
+   @database/09_security_receipt_inventory.sql
+   @database/10_role_defaults.sql
+   @database/11_payment_method_defaults.sql
+   @database/12_duplicate_guards.sql
+   ```
 
-## Step 2 — Create the `ragnos_app` Schema User (Run as `SYS`)
+   Migration 07 targets older installations. The current base schema already includes its objects. Migration 08 is a one-time upgrade. Compare the schema objects and constraints with the migration history before applying any missing script to an existing service.
 
-1. Open `database/01_create_user.sql` and change `"ChangeMe_Ragnos2026!"` to your chosen password.
-2. Run via **SQLcl / SQL*Plus** or **Oracle SQL Developer**:
+   For a disposable fixture database, run `03_oracle_seed.sql` after 02 and before the upgrades. The fixture includes development identities and role rows.
 
-```bat
-sqlplus sys/<YOUR_SYS_PASSWORD>@localhost:1521/FREEPDB1 as sysdba @database/01_create_user.sql
-```
+3. Copy `.env.example` to `.env`. Set `ORACLE_USER`, `ORACLE_PASSWORD`, and `ORACLE_CONNECTION_STRING` for the dedicated account. Run `npm run dev` for local development.
 
----
+## Existing databases and production
 
-## Step 3 — Create All Tables & ZKTeco Indexes
+Back up the database first and verify restore on staging. Reconcile unapplied older upgrades with the installed schema. Run 09 to add the receipt inventory marker, 10 to insert missing role defaults, and 11 to initialize payment channels if the table is empty. The existing role and payment configurations take precedence. Run 12 in staging and review its duplicate preflight before rollout. It adds unique guards and the complimentary day request ledger, and initializes default locker plans only if the table is empty. Resolve conflicting active records through staff review before retrying the migration. [Duplicate review](../docs/duplicate-prevention.md) Review the role and payment policies before making the system available to staff.
 
-Run `database/02_oracle_schema.sql` as `ragnos_app`:
-
-```bat
-sqlplus ragnos_app/<YOUR_APP_PASSWORD>@localhost:1521/FREEPDB1 @database/02_oracle_schema.sql
-```
-
-This creates all 18+ tables (`GYM_SETTINGS`, `SYSTEM_USERS`, `ROLE_PERMISSIONS`, `MEMBERSHIP_PLANS`, `MEMBERS`, `ATTENDANCE_RECORDS`, `ZKTECO_DEVICES`, `ZKTECO_GATE_EVENTS`, `RECEIPTS`, `RECEIPT_ITEMS`, `STAFF_MEMBERS`, `INVENTORY_ITEMS`, `LOCKERS`, `ACADEMY_PROGRAMS`, `SUPPORT_TICKETS`, etc.) with `NUMBER(10,3)` KWD precision and indexed `ZKTECO_PIN` lookup for sub-1s gate verification.
-
----
-
-## Step 4 — Load Initial Seed Data
-
-```bat
-sqlplus ragnos_app/<YOUR_APP_PASSWORD>@localhost:1521/FREEPDB1 @database/03_oracle_seed.sql
-sqlplus ragnos_app/<YOUR_APP_PASSWORD>@localhost:1521/FREEPDB1 @database/04_upgrade_schema.sql
-sqlplus ragnos_app/<YOUR_APP_PASSWORD>@localhost:1521/FREEPDB1 @database/05_security_hardening.sql
-```
-
-Verify row counts:
-
-```sql
-SELECT 'MEMBERS' AS tbl, COUNT(*) AS cnt FROM members
-UNION ALL SELECT 'PLANS', COUNT(*) FROM membership_plans
-UNION ALL SELECT 'ZKTECO_DEVICES', COUNT(*) FROM zkteco_devices
-UNION ALL SELECT 'SYSTEM_USERS', COUNT(*) FROM system_users;
-```
-
----
-
-## Step 5 — Configure `.env` & Start Node.js + Express Backend
-
-Create `.env` from `.env.example` in the project root:
-
-```env
-PORT=3000
-SESSION_SECRET=<generate-a-long-random-hex-string>
-ALLOWED_ORIGINS=http://localhost:3000
-ZKTECO_ADMS_TOKEN=<optional-shared-secret-for-zkteco-gates>
-ORACLE_USER=ragnos_app
-ORACLE_PASSWORD=ChangeMe_Ragnos2026!
-ORACLE_CONNECTION_STRING=localhost:1521/FREEPDB1
-ORACLE_POOL_MIN=2
-ORACLE_POOL_MAX=10
-```
-
-Then install dependencies and start the server (`oracledb` runs in **Thin Mode** — no Instant Client required):
-
-```bat
-npm install
-npm run dev
-```
-
-Health check URL: `http://localhost:3000/api/oracle/v1/health`
+Provide site information and provision a unique owner through the one-time command documented in the security audit. Use a private Oracle connection, TLS ingress, and a runtime account with operation-level grants. Stage the receipt, payment, role, and ZKTeco workflows before rollout. [Security audit and deployment checklist](../docs/security-audit.md)

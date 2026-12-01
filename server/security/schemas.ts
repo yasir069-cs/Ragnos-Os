@@ -6,17 +6,34 @@ export function isValidIdParam(id: string | undefined): id is string {
   return typeof id === 'string' && SAFE_ID_REGEX.test(id);
 }
 
-export function isSafeAssetOrImageUrl(url?: string | null): boolean {
-  if (!url || url.trim() === '') return true;
-  const trimmed = url.trim();
-  if (trimmed.length > 3_000_000) return false;
-  if (trimmed.startsWith('/')) return !trimmed.startsWith('//');
-  if (/^https?:\/\//i.test(trimmed)) return true;
-  // Allow safe raster data URIs only (explicitly block image/svg+xml, text/html, javascript:)
-  if (/^data:image\/(png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/=]+$/i.test(trimmed)) {
-    return true;
+export function rasterMimeType(base64: string): string | null {
+  if (base64.length > 2_500_000 || base64.length < 12 || !/^[A-Za-z0-9+/]+={0,2}$/.test(base64)) {
+    return null;
   }
-  return false;
+  const header = Buffer.from(base64.slice(0, 24), 'base64');
+  if (header.subarray(0, 3).equals(Buffer.from([255, 216, 255]))) return 'image/jpeg';
+  if (header.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]))) return 'image/png';
+  if (['GIF87a', 'GIF89a'].includes(header.toString('ascii', 0, 6))) return 'image/gif';
+  if (header.toString('ascii', 0, 4) === 'RIFF' && header.toString('ascii', 8, 12) === 'WEBP') return 'image/webp';
+  return null;
+}
+
+export function isSafeAssetOrImageUrl(url?: string | null): boolean {
+  const trimmed = url?.trim();
+  if (!trimmed) return true;
+  if (trimmed.length > 2_500_032 || /[\\\x00-\x1f\x7f]/.test(trimmed)) return false;
+  if (trimmed.startsWith('/')) {
+    return /^(?:\/assets\/|\/src\/assets\/)/.test(trimmed) && !/(?:\.\.|%)/.test(trimmed);
+  }
+  const raster = /^data:(image\/(?:png|jpe?g|webp|gif));base64,(.*)$/i.exec(trimmed);
+  if (raster) return rasterMimeType(raster[2]) === raster[1].toLowerCase().replace('image/jpg', 'image/jpeg');
+
+  try {
+    const parsed = new URL(trimmed);
+    return parsed.protocol === 'https:' && !parsed.username && !parsed.password;
+  } catch {
+    return false;
+  }
 }
 
 export function safeJsonParse<T>(raw: unknown, fallback: T): T {
@@ -68,6 +85,7 @@ export const paymentBreakdownSchema = z.object({
 export const loginSchema = z.object({
   username: z.string().trim().min(1).max(120),
   password: z.string().min(1).max(128),
+  rememberMe: z.boolean().optional().default(true),
 });
 
 export const changePasswordSchema = z.object({
@@ -139,7 +157,7 @@ export const memberSchema = z.object({
   fullNameEn: z.string().trim().min(1).max(160),
   fullNameAr: z.string().trim().min(1).max(160),
   phone: z.string().trim().min(6).max(40),
-  civilId: z.string().trim().max(24).optional().nullable(),
+  civilId: z.string().trim().regex(/^(?:[0-9]{12})?$/).optional().nullable(),
   civilIdPhotoUrl: optionalSafeUrl.nullable(),
   dob: z.string().trim().max(20).optional().nullable(),
   occupation: z.string().trim().max(120).optional().nullable(),
@@ -303,6 +321,7 @@ export const receiptSchema = z.object({
   grandTotalKwd: z.number().min(0).max(1_000_000),
   paidAmountKwd: z.number().min(0).max(1_000_000),
   paymentMethod: paymentMethodSchema.optional().default('knet'),
+  paymentMethodId: safeId.optional(),
   paymentMethodConfigId: z.string().trim().max(64).optional().nullable(),
   paymentMethodLabelEn: z.string().trim().max(120).optional().nullable(),
   paymentMethodLabelAr: z.string().trim().max(120).optional().nullable(),
@@ -430,8 +449,9 @@ export const ptLogSchema = z.object({
 
 export const lockerSchema = z.object({
   id: safeId,
-  lockerNumber: z.string().trim().min(1).max(40),
+  lockerNumber: z.string().trim().min(1).max(32),
   gender: genderSchema,
+  zone: z.string().trim().max(64).optional(),
   status: z.enum(['available', 'occupied', 'maintenance']).optional().default('available'),
   assignedMemberId: z.string().trim().max(64).optional().nullable(),
   monthlyFeeKwd: z.number().min(0).max(10_000),
@@ -652,14 +672,7 @@ export function isSafePushPhotoPayload(raw?: string | null): boolean {
   if (trimmed.startsWith('data:') || trimmed.startsWith('http') || trimmed.startsWith('/')) {
     return isSafeAssetOrImageUrl(trimmed);
   }
-  const cleanB64 = trimmed.replace(/\s+/g, '');
-  if (!/^[A-Za-z0-9+/=]{32,}$/.test(cleanB64)) return false;
-  return (
-    cleanB64.startsWith('/9j/') ||
-    cleanB64.startsWith('iVBOR') ||
-    cleanB64.startsWith('R0lG') ||
-    cleanB64.startsWith('UklGR')
-  );
+  return rasterMimeType(trimmed.replace(/\s+/g, '')) !== null;
 }
 
 export const zktecoPushSchema = z.object({
@@ -704,11 +717,18 @@ export const lockerAssignSchema = z.object({
   paymentMethodConfigId: z.string().trim().max(64).optional(),
   paymentMethod: paymentMethodSchema.optional().default('knet'),
   paymentBreakdown: paymentBreakdownSchema.optional(),
+  isRenewal: z.boolean().optional().default(false),
+  format: z.enum(['A4', '80mm']).optional().default('A4'),
   idempotencyKey: z.string().trim().min(4).max(120),
   remarks: z.string().trim().max(500).optional().nullable(),
 }).refine((d) => d.endDate >= d.startDate, {
   message: 'Locker end date must be on or after start date',
   path: ['endDate'],
+});
+
+export const lockerReleaseSchema = z.object({
+  memberId: safeId,
+  receiptId: safeId.nullable(),
 });
 
 // Module 6: Visitor -> Member Conversion

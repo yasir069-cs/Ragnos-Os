@@ -334,19 +334,20 @@ test('6. ZKTeco ADMS fails closed in production when token unset, enforces token
     const wrongToken = await fetch(`${baseUrl}/iclock/cdata?SN=ZK-PROD-01&token=wrong`);
     assert.equal(wrongToken.status, 403);
 
-    const validToken = await fetch(`${baseUrl}/iclock/cdata?SN=ZK-PROD-01&token=super-secret-gate-token`);
+    const deviceHeaders = { 'x-zkteco-token': process.env.ZKTECO_ADMS_TOKEN };
+    const validToken = await fetch(`${baseUrl}/iclock/cdata?SN=ZK-PROD-01`, { headers: deviceHeaders });
     assert.equal(validToken.status, 200);
 
     // IP mismatch blocks even with valid token
     process.env.ZKTECO_ALLOWED_IPS = '10.99.99.99';
-    const ipBlocked = await fetch(`${baseUrl}/iclock/cdata?SN=ZK-PROD-01&token=super-secret-gate-token`);
+    const ipBlocked = await fetch(`${baseUrl}/iclock/cdata?SN=ZK-PROD-01`, { headers: deviceHeaders });
     assert.equal(ipBlocked.status, 403);
 
     // 6c. Non-raster ATTPHOTO rejected
     process.env.ZKTECO_ALLOWED_IPS = '127.0.0.1,::1,::ffff:127.0.0.1';
-    const badPhoto = await fetch(`${baseUrl}/iclock/cdata?SN=ZK-PROD-01&table=ATTPHOTO&token=super-secret-gate-token`, {
+    const badPhoto = await fetch(`${baseUrl}/iclock/cdata?SN=ZK-PROD-01&table=ATTPHOTO`, {
       method: 'POST',
-      headers: { 'content-type': 'text/plain' },
+      headers: { ...deviceHeaders, 'content-type': 'text/plain' },
       body: 'PIN=1001\tPhoto=<svg onload=alert(1)>',
     });
     assert.equal(badPhoto.status, 400);

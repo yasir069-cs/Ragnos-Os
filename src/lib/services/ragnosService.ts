@@ -96,6 +96,7 @@ export interface OracleBootstrapPayload {
   personalTraining?: PersonalTrainingAssignment[];
   ptLogs?: PtSessionLog[];
   lockers?: LockerUnit[];
+  lockerAssignments?: LockerAssignmentRecord[];
   academyPrograms?: AcademyProgram[];
   dailyVisitors?: DailyVisitor[];
   supportTickets?: SupportTicket[];
@@ -145,23 +146,6 @@ function readCookie(name: string): string {
 const IFRAME_FALLBACK_AUTH_KEY = 'ragnos_iframe_auth_fallback';
 let memoryFallbackAuth: { token: string; csrfToken: string } | null = null;
 
-function loadIframeFallbackAuth(): { token: string; csrfToken: string } | null {
-  if (memoryFallbackAuth) return memoryFallbackAuth;
-  if (typeof window === 'undefined') return null;
-  try {
-    const raw = window.sessionStorage?.getItem(IFRAME_FALLBACK_AUTH_KEY);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw) as { token?: unknown; csrfToken?: unknown };
-    if (typeof parsed?.token === 'string' && typeof parsed?.csrfToken === 'string') {
-      memoryFallbackAuth = { token: parsed.token, csrfToken: parsed.csrfToken };
-      return memoryFallbackAuth;
-    }
-  } catch {
-    // Ignore storage access errors in strict privacy sandboxes
-  }
-  return null;
-}
-
 function clearIframeFallbackAuth(): void {
   memoryFallbackAuth = null;
   if (typeof window === 'undefined') return;
@@ -172,6 +156,9 @@ function clearIframeFallbackAuth(): void {
   }
 }
 
+// Clear credentials persisted by older clients even before the next login.
+clearIframeFallbackAuth();
+
 function syncIframeFallbackAuth(sessionToken?: string, csrfToken?: string): void {
   // If browser accepted the CSRF cookie, rely exclusively on HttpOnly + CSRF cookies
   if (readCookie('ragnos_csrf')) {
@@ -180,12 +167,7 @@ function syncIframeFallbackAuth(sessionToken?: string, csrfToken?: string): void
   }
   if (!sessionToken || !csrfToken) return;
   memoryFallbackAuth = { token: sessionToken, csrfToken };
-  if (typeof window === 'undefined') return;
-  try {
-    window.sessionStorage?.setItem(IFRAME_FALLBACK_AUTH_KEY, JSON.stringify(memoryFallbackAuth));
-  } catch {
-    // Memory fallback remains active for this tab session
-  }
+
 }
 
 function buildSecurityHeaders(method?: string, extra?: HeadersInit): Record<string, string> {
@@ -194,7 +176,7 @@ function buildSecurityHeaders(method?: string, extra?: HeadersInit): Record<stri
     ...((extra as Record<string, string>) || {}),
   };
   const cookieCsrf = readCookie('ragnos_csrf');
-  const fallback = !cookieCsrf ? loadIframeFallbackAuth() : null;
+  const fallback = !cookieCsrf ? memoryFallbackAuth : null;
   if (!cookieCsrf && fallback?.token) {
     headers.Authorization = `Bearer ${fallback.token}`;
   }
@@ -264,10 +246,10 @@ async function authJson<T>(path: string, init?: RequestInit): Promise<AuthApiRes
 }
 
 export const authApi = {
-  login: async (username: string, password: string) => {
+  login: async (username: string, password: string, rememberMe = true) => {
     const res = await authJson<AuthSessionResponse>('/login', {
       method: 'POST',
-      body: JSON.stringify({ username, password }),
+      body: JSON.stringify({ username, password, rememberMe }),
     });
     if (res.data?.ok) {
       syncIframeFallbackAuth(res.data.sessionToken, res.data.csrfToken);
@@ -482,10 +464,9 @@ export async function upgradeMemberViaOracle(
 
 export async function saveReceiptStrictViaOracle(
   receipt: Receipt,
-  deductStock = true
 ): Promise<StrictApiResult<Receipt>> {
   return apiJsonStrict<Receipt>(
-    `${FUTURE_ORACLE_ENDPOINTS.receipts}?deductStock=${deductStock}`,
+    FUTURE_ORACLE_ENDPOINTS.receipts,
     {
       method: 'POST',
       body: JSON.stringify(receipt),
@@ -510,9 +491,9 @@ export async function verifyZktecoGateViaOracle(payload: {
 
 export const oracleSync = {
   saveMember: (m: Member) =>
-    void apiJson(FUTURE_ORACLE_ENDPOINTS.members, { method: 'POST', body: JSON.stringify(m) }),
+    apiJsonStrict<Member>(FUTURE_ORACLE_ENDPOINTS.members, { method: 'POST', body: JSON.stringify(m) }),
   saveMembersBulk: (members: Member[]) =>
-    void apiJson(`${FUTURE_ORACLE_ENDPOINTS.members}/bulk`, {
+    apiJsonStrict<unknown>(`${FUTURE_ORACLE_ENDPOINTS.members}/bulk`, {
       method: 'POST',
       body: JSON.stringify({ members }),
     }),
@@ -524,8 +505,8 @@ export const oracleSync = {
   deletePlan: (id: string) =>
     void apiJson(`${FUTURE_ORACLE_ENDPOINTS.plans}/${encodeURIComponent(id)}`, { method: 'DELETE' }),
 
-  saveReceipt: (r: Receipt, deductStock = true) =>
-    void apiJson(`${FUTURE_ORACLE_ENDPOINTS.receipts}?deductStock=${deductStock}`, {
+  saveReceipt: (r: Receipt) =>
+    void apiJson(FUTURE_ORACLE_ENDPOINTS.receipts, {
       method: 'POST',
       body: JSON.stringify(r),
     }),
@@ -559,7 +540,7 @@ export const oracleSync = {
     void apiJson(`${FUTURE_ORACLE_ENDPOINTS.staff}/${encodeURIComponent(id)}`, { method: 'DELETE' }),
 
   saveStaffAttendance: (sa: StaffAttendanceRecord) =>
-    void apiJson(FUTURE_ORACLE_ENDPOINTS.staffAttendance, {
+    apiJsonStrict<StaffAttendanceRecord>(FUTURE_ORACLE_ENDPOINTS.staffAttendance, {
       method: 'POST',
       body: JSON.stringify(sa),
     }),
@@ -569,7 +550,7 @@ export const oracleSync = {
     }),
 
   saveInventoryItem: (i: InventoryItem) =>
-    void apiJson(FUTURE_ORACLE_ENDPOINTS.inventory, { method: 'POST', body: JSON.stringify(i) }),
+    apiJsonStrict<InventoryItem>(FUTURE_ORACLE_ENDPOINTS.inventory, { method: 'POST', body: JSON.stringify(i) }),
   deleteInventoryItem: (id: string) =>
     void apiJson(`${FUTURE_ORACLE_ENDPOINTS.inventory}/${encodeURIComponent(id)}`, {
       method: 'DELETE',
@@ -598,9 +579,11 @@ export const oracleSync = {
     }),
 
   saveLocker: (l: LockerUnit) =>
-    void apiJson(FUTURE_ORACLE_ENDPOINTS.lockers, { method: 'POST', body: JSON.stringify(l) }),
+    apiJsonStrict<LockerUnit>(FUTURE_ORACLE_ENDPOINTS.lockers, {
+      method: 'POST', body: JSON.stringify(l),
+    }),
   saveLockersBulk: (lockers: LockerUnit[]) =>
-    void apiJson(`${FUTURE_ORACLE_ENDPOINTS.lockers}/bulk`, {
+    apiJsonStrict<LockerUnit[]>(`${FUTURE_ORACLE_ENDPOINTS.lockers}/bulk`, {
       method: 'POST',
       body: JSON.stringify({ lockers }),
     }),
@@ -648,6 +631,8 @@ export const oracleSync = {
     }),
 
   // Modules 5, 7, 9, 10 API calls
+  fetchLockerPlans: () =>
+    apiJsonStrict<LockerPlan[]>(FUTURE_ORACLE_ENDPOINTS.lockerPlans),
   saveLockerPlan: (p: LockerPlan) =>
     apiJsonStrict<LockerPlan>(FUTURE_ORACLE_ENDPOINTS.lockerPlans, {
       method: 'POST',
@@ -673,6 +658,8 @@ export const oracleSync = {
       paymentMethodConfigId?: string;
       paymentMethod?: PaymentMethod;
       paymentBreakdown?: PaymentBreakdown;
+      isRenewal?: boolean;
+      format?: ReceiptFormat;
       idempotencyKey: string;
       remarks?: string;
     }
@@ -680,6 +667,12 @@ export const oracleSync = {
     apiJsonStrict<{ assignment: LockerAssignmentRecord; receipt: Receipt; locker: LockerUnit }>(
       `${FUTURE_ORACLE_ENDPOINTS.lockers}/${encodeURIComponent(lockerId)}/assign`,
       { method: 'POST', body: JSON.stringify(payload) }
+    ),
+
+  releaseLocker: (lockerId: string, memberId: string, receiptId: string | null) =>
+    apiJsonStrict<{ locker: LockerUnit; assignment?: LockerAssignmentRecord }>(
+      `${FUTURE_ORACLE_ENDPOINTS.lockers}/${encodeURIComponent(lockerId)}/release`,
+      { method: 'POST', body: JSON.stringify({ memberId, receiptId }) }
     ),
 
   fetchPaymentMethods: () =>

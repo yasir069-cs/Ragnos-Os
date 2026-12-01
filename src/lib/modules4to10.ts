@@ -328,6 +328,13 @@ export function validateLockerAssignmentEligibility(locker: LockerUnit | undefin
   return { ok: true };
 }
 
+export function findOccupiedLockerForMember(
+  lockers: LockerUnit[], memberId: string, exceptLockerId?: string
+): LockerUnit | undefined {
+  return lockers.find((locker) => locker.id !== exceptLockerId &&
+    locker.status === 'occupied' && locker.assignedMemberId === memberId);
+}
+
 export interface LockerReportRow {
   assignmentId: string;
   receiptId?: string;

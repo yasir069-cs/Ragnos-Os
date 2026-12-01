@@ -6,26 +6,24 @@ import helmet from 'helmet';
 import { createAuthRouter } from './routes/authRouter.ts';
 import { createOracleApiRouter } from './routes/oracleApi.ts';
 import { createZktecoAdmsRouter } from './routes/zktecoAdms.ts';
+import { isOracleConnected, initOraclePool } from './db/oracle.ts';
+import { configuredOrigins } from './security/runtimeConfig.ts';
 
 export interface CreateServerAppOptions {
   isProduction?: boolean;
+  trustProxy?: string;
+  allowIframeAuth?: boolean;
 }
 
 const SAFE_HOST_HEADER_REGEX = /^[a-z0-9.-]+(?::\d{1,5})?$/i;
 
 function getAllowedOrigins(req: Request, isProduction: boolean): Set<string> {
   const allowed = new Set<string>();
-  const envOrigins = (process.env.ALLOWED_ORIGINS || '')
-    .split(',')
-    .map((o) => o.trim())
-    .filter(Boolean);
+  const envOrigins = configuredOrigins();
   for (const origin of envOrigins) {
     allowed.add(origin);
   }
-  // Never reflect spoofable X-Forwarded-Host headers into CORS allow-origin.
-  // Only allow the current Host header when strictly valid and either not in production
-  // or no explicit ALLOWED_ORIGINS allowlist was configured.
-  if (!isProduction || envOrigins.length === 0) {
+  if (!isProduction) {
     const rawHost = req.get('host')?.trim();
     if (rawHost && SAFE_HOST_HEADER_REGEX.test(rawHost)) {
       allowed.add(`http://${rawHost}`);
@@ -39,7 +37,9 @@ export function createServerApp(options: CreateServerAppOptions = {}) {
   const isProduction = options.isProduction ?? process.env.NODE_ENV === 'production';
   const app = express();
 
-  app.set('trust proxy', 1);
+  app.locals.isProduction = isProduction;
+  app.locals.allowIframeAuth = !isProduction && (options.allowIframeAuth ?? process.env.ALLOW_DEV_IFRAME_AUTH === 'true');
+  app.set('trust proxy', options.trustProxy || process.env.TRUST_PROXY?.trim() || false);
   app.disable('x-powered-by');
 
   // Remove browser camera/mic/geolocation permission prompts at HTTP header level
@@ -65,12 +65,7 @@ export function createServerApp(options: CreateServerAppOptions = {}) {
               objectSrc: ["'none'"],
               baseUri: ["'self'"],
               formAction: ["'self'"],
-              frameAncestors: [
-                "'self'",
-                'https://aistudio.google.com',
-                'https://*.google.com',
-                'https://*.googleusercontent.com',
-              ],
+              frameAncestors: ["'self'"],
             },
           }
         : false,
@@ -79,10 +74,12 @@ export function createServerApp(options: CreateServerAppOptions = {}) {
 
   // Strict CORS policy & anti-caching headers for API endpoints
   app.use('/api', (req, res, next) => {
-    if (!req.path.startsWith('/oracle/v1/stream')) {
-      res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, private');
-      res.setHeader('Pragma', 'no-cache');
-      res.setHeader('Expires', '0');
+    res.setHeader('X-Request-Id', crypto.randomUUID());
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, private');
+    res.setHeader('Pragma', 'no-cache');
+    res.setHeader('Expires', '0');
+    res.vary('Origin');
+    if (req.path !== '/oracle/v1/stream') {
       res.setTimeout(30_000);
     }
 
@@ -92,13 +89,12 @@ export function createServerApp(options: CreateServerAppOptions = {}) {
       if (allowed.has(origin)) {
         res.setHeader('Access-Control-Allow-Origin', origin);
         res.setHeader('Access-Control-Allow-Credentials', 'true');
-        res.setHeader('Access-Control-Allow-Methods', 'GET,POST,PUT,DELETE,OPTIONS');
+        res.setHeader('Access-Control-Allow-Methods', 'GET,POST,PUT,PATCH,DELETE,OPTIONS');
         res.setHeader(
           'Access-Control-Allow-Headers',
           'Content-Type,Authorization,X-CSRF-Token,X-ZKTeco-Token'
         );
-        res.setHeader('Vary', 'Origin');
-      } else if (req.method === 'OPTIONS') {
+      } else if (!['GET', 'HEAD'].includes(req.method)) {
         res.status(403).json({ ok: false, error: 'ORIGIN_NOT_ALLOWED' });
         return;
       }
@@ -154,18 +150,35 @@ export function createServerApp(options: CreateServerAppOptions = {}) {
   app.use('/api/auth/login', authLoginLimiter);
   app.use('/api/auth/change-password', authMutationLimiter);
   app.use('/api/auth/users', authMutationLimiter);
+  app.use('/api', (req, res, next) => {
+    if (isProduction && req.path !== '/oracle/v1/health' && !req.secure) {
+      res.status(403).json({ ok: false, error: 'HTTPS_REQUIRED' });
+      return;
+    }
+    if (!isProduction || req.path === '/oracle/v1/health' || isOracleConnected()) {
+      next();
+      return;
+    }
+    void initOraclePool().then((connected) => {
+      if (connected) next();
+      else res.status(503).json({ ok: false, error: 'DATABASE_UNAVAILABLE' });
+    }).catch(next);
+  });
   app.use('/api/auth', apiLimiter, createAuthRouter());
   app.use('/api/oracle/v1', apiLimiter, createOracleApiRouter());
+  app.use('/api', (_req, res) => {
+    res.status(404).json({ ok: false, error: 'API_NOT_FOUND' });
+  });
 
   // Centralized error handler — never leak Oracle SQL/stack traces to clients
   app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
-    const requestId = crypto.randomBytes(6).toString('hex');
+    const requestId = String(res.getHeader('X-Request-Id') ?? crypto.randomUUID());
     const status =
       typeof (err as { status?: number })?.status === 'number'
         ? (err as { status: number }).status
         : 500;
     if (process.env.NODE_ENV !== 'test') {
-      console.error(`[Ragnos API Error ${requestId}]`, err instanceof Error ? err.message : err);
+      console.error(`[Ragnos API Error ${requestId}]`, { status });
     }
     if (res.headersSent) return;
     res.status(status >= 400 && status < 600 ? status : 500).json({
