@@ -53,7 +53,6 @@ type ReportTab =
 export function ReportsModule() {
   const {
     language,
-    theme,
     auth,
     settings,
     members,
@@ -65,11 +64,12 @@ export function ReportsModule() {
     lockerAssignments,
   } = useRagnosStore();
   const t = getTranslations(language);
+  const isAr = language === 'ar';
 
   const todayIso = getKuwaitTodayIso();
   const [activeReport, setActiveReport] = useState<ReportTab>('dailyCollection');
-  const [fromDate, setFromDate] = useState('2026-11-01');
-  const [toDate, setToDate] = useState('2026-11-30');
+  const [fromDate, setFromDate] = useState(`${todayIso.slice(0, 7)}-01`);
+  const [toDate, setToDate] = useState(todayIso);
   const [selectedYear, setSelectedYear] = useState(todayIso.slice(0, 4));
   const [pdfPreviewOpen, setPdfPreviewOpen] = useState(false);
   const [orientation, setOrientation] = useState<'portrait' | 'landscape'>('portrait');
@@ -79,6 +79,7 @@ export function ReportsModule() {
   const [showBreakdown, setShowBreakdown] = useState(true);
   const [showStampSig, setShowStampSig] = useState(true);
 
+  const isDailyCollection = activeReport === 'dailyCollection';
   const isAnnualOrQuarterly =
     activeReport === 'quarterlyRevenue' || activeReport === 'annualRevenue';
 
@@ -95,9 +96,11 @@ export function ReportsModule() {
     (language === 'ar' ? settings.addressAr : settings.addressEn)?.trim() ||
     (language === 'ar' ? 'الكويت' : 'Kuwait');
 
-  const activePeriodText = isAnnualOrQuarterly
-    ? `${selectedYear}-01-01 → ${selectedYear}-12-31`
-    : `${fromDate} → ${toDate}`;
+  const activePeriodText = isDailyCollection
+    ? todayIso
+    : isAnnualOrQuarterly
+      ? `${selectedYear}-01-01 → ${selectedYear}-12-31`
+      : `${fromDate} → ${toDate}`;
 
   useDynamicPageStyle(
     pdfPreviewOpen,
@@ -145,7 +148,7 @@ export function ReportsModule() {
 
   const scopedFinancialReceipts = useMemo(() => {
     if (!isFinancialReport) return [];
-    if (activeReport === 'dailyCollection') {
+    if (isDailyCollection) {
       return receipts.filter(
         (r) => r.status !== 'CANCELLED' && isTimestampInKuwaitDay(r.createdAt, todayIso)
       );
@@ -160,7 +163,7 @@ export function ReportsModule() {
       const d = r.createdAt.slice(0, 10);
       return d >= fromDate && d <= toDate;
     });
-  }, [isFinancialReport, activeReport, isAnnualOrQuarterly, receipts, todayIso, selectedYear, fromDate, toDate]);
+  }, [isFinancialReport, isDailyCollection, isAnnualOrQuarterly, receipts, todayIso, selectedYear, fromDate, toDate]);
 
   const transparency = useMemo(
     () => aggregateReceiptTransparency(scopedFinancialReceipts),
@@ -189,7 +192,7 @@ export function ReportsModule() {
     });
 
     if (activeReport === 'dailyCollection') {
-      const todayRecs = validReceipts.filter((r) => isTimestampInKuwaitDay(r.createdAt, todayIso));
+      const todayRecs = scopedFinancialReceipts;
       return {
         columns: [
           t.billing.receiptNo,
@@ -466,7 +469,7 @@ export function ReportsModule() {
       chart: inventory.map((i) => ({ name: i.sku, value: i.stock })),
       totalLabel: `${totalUnits} ${language === 'ar' ? 'وحدة' : 'units'}`,
     };
-  }, [activeReport, fromDate, toDate, selectedYear, receipts, attendance, plans, members, inventory, lockerReport, language, t, todayIso]);
+  }, [activeReport, fromDate, toDate, selectedYear, receipts, scopedFinancialReceipts, attendance, plans, members, inventory, lockerReport, language, t]);
 
   const handleExportCsv = () => {
     const header = reportData.columns.map(formatCsvCell).join(',');
@@ -484,16 +487,15 @@ export function ReportsModule() {
     );
   };
 
-  const gridStroke = theme === 'dark' ? '#1E293B' : '#E2E8F0';
-  const tickFill = theme === 'dark' ? '#94A3B8' : '#64748B';
+  const chartTick = { fontSize: 12, fill: 'var(--desk-muted)' };
 
   return (
-    <div className="space-y-5">
-      <div className="flex flex-wrap items-center justify-between gap-3 no-print">
+    <div className="space-y-6">
+      <div className="desk-module-header no-print">
         <div>
-          <h1 className="text-xl font-bold tracking-tight">{t.reports.title}</h1>
-          <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-            {liveClubLocation} · {reportData.rows.length} {language === 'ar' ? 'سجل' : 'rows'}
+          <h1 className="desk-heading">{t.reports.title}</h1>
+          <p className="desk-caption">
+            {liveClubLocation} · {reportData.rows.length} {isAr ? 'سجل' : reportData.rows.length === 1 ? 'row' : 'rows'}
           </p>
         </div>
 
@@ -501,7 +503,7 @@ export function ReportsModule() {
           <button
             type="button"
             onClick={handleExportCsv}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-desk-panel text-xs font-medium hover:border-[#00D9F5] whitespace-nowrap"
+            className="desk-control text-sm whitespace-nowrap"
           >
             <Download className="h-3.5 w-3.5 text-[#16A34A]" />
             <span>{t.common.exportCsv}</span>
@@ -510,7 +512,7 @@ export function ReportsModule() {
             type="button"
             onClick={() => setPdfPreviewOpen(true)}
             data-testid="open-report-pdf-btn"
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#00AEEF] hover:bg-[#00D9F5] text-[#090D14] text-xs font-semibold whitespace-nowrap"
+            className="desk-primary text-sm whitespace-nowrap"
           >
             <FileText className="h-3.5 w-3.5" />
             <span>{t.common.exportPdf}</span>
@@ -519,33 +521,35 @@ export function ReportsModule() {
       </div>
 
       {/* Report Selector & Date Range */}
-      <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-desk-panel p-4 space-y-3 no-print">
-        <div className="flex flex-wrap gap-1.5">
+      <div className="desk-panel p-4 space-y-3 no-print">
+        <div className="flex flex-wrap gap-1">
           {reportTabs.map((tab) => (
             <button
               key={tab.id}
               type="button"
               onClick={() => setActiveReport(tab.id)}
-              className={`px-3 py-1.5 rounded-xl text-xs font-medium transition-colors whitespace-nowrap ${
-                activeReport === tab.id
-                  ? 'bg-[#00AEEF] text-[#090D14] font-semibold'
-                  : 'bg-slate-100 dark:bg-[#090D14] text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
-              }`}
+              aria-pressed={activeReport === tab.id}
+              className="desk-choice whitespace-nowrap"
             >
               {tab.label}
             </button>
           ))}
         </div>
 
-        <div className="flex flex-wrap items-center gap-3 pt-2 border-t border-slate-200 dark:border-slate-800 text-xs">
-          {isAnnualOrQuarterly ? (
+        <div className="flex flex-wrap items-center gap-3 border-t border-desk-line pt-3 text-sm">
+          {isDailyCollection ? (
+            <div className="flex items-center gap-2 text-desk-muted">
+              {isAr ? 'تاريخ الكويت' : 'Kuwait date'}
+              <time className="font-mono text-xs tabular-nums" dateTime={todayIso} dir="ltr">{todayIso}</time>
+            </div>
+          ) : isAnnualOrQuarterly ? (
             <label className="flex items-center gap-2">
               <span className="text-slate-500 font-medium">{t.reports.fiscalYear}</span>
               <select
                 value={selectedYear}
                 onChange={(e) => setSelectedYear(e.target.value)}
                 data-testid="report-fiscal-year-select"
-                className="rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-[#090D14] px-3 py-1 font-mono font-semibold"
+                className="desk-field font-mono font-semibold"
               >
                 {availableYears.map((yr) => (
                   <option key={yr} value={yr}>
@@ -562,7 +566,7 @@ export function ReportsModule() {
                   type="date"
                   value={fromDate}
                   onChange={(e) => setFromDate(e.target.value)}
-                  className="rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-[#090D14] px-2.5 py-1 font-mono"
+                  className="desk-field font-mono"
                 />
               </label>
               <label className="flex items-center gap-2">
@@ -571,7 +575,7 @@ export function ReportsModule() {
                   type="date"
                   value={toDate}
                   onChange={(e) => setToDate(e.target.value)}
-                  className="rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-[#090D14] px-2.5 py-1 font-mono"
+                  className="desk-field font-mono"
                 />
               </label>
             </>
@@ -582,45 +586,45 @@ export function ReportsModule() {
       {/* Inline Report Body */}
       <div className={`${pdfPreviewOpen ? 'no-print' : 'print-area'} space-y-4`}>
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-          <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-desk-panel p-5 flex flex-col justify-center">
-            <div className="text-xs text-slate-500 dark:text-slate-400">
+          <div className="desk-panel p-5 flex flex-col justify-center">
+            <div className="text-xs text-desk-muted">
               {activeReportLabel}
             </div>
             <div
               data-testid="report-summary-total"
-              className="text-2xl font-bold font-mono tabular-nums mt-2 text-[#00AEEF]"
+              className="mt-2 font-mono text-2xl font-medium tabular-nums text-desk-accent"
             >
               {reportData.totalLabel}
             </div>
-            <div className="text-xs text-slate-500 mt-1 tabular-nums">
-              {activePeriodText}
+            <div className="mt-1 text-xs text-desk-muted tabular-nums">
+              <bdi dir="ltr">{activePeriodText}</bdi>
             </div>
             {isFinancialReport && (
               <div
                 data-testid="report-kpi-channels"
-                className="mt-3 pt-2.5 border-t border-slate-200 dark:border-slate-800 space-y-1 text-[11px] font-mono tabular-nums"
+                className="mt-4 space-y-2 border-t border-desk-line pt-3 text-xs tabular-nums"
               >
                 <div className="flex justify-between">
-                  <span className="text-slate-500">{t.billing.paymentChannelKnet}:</span>
-                  <span className="font-semibold text-[#00AEEF]">
+                  <span className="text-desk-muted">{t.billing.paymentChannelKnet}:</span>
+                  <span className="font-mono font-medium text-desk-ink">
                     {formatKwd(transparency.channels.knetKwd, language)}
                   </span>
                 </div>
                 <div className="flex justify-between">
-                  <span className="text-slate-500">{t.billing.paymentChannelCash}:</span>
-                  <span className="font-semibold text-amber-600 dark:text-amber-400">
+                  <span className="text-desk-muted">{t.billing.paymentChannelCash}:</span>
+                  <span className="font-mono font-medium text-desk-ink">
                     {formatKwd(transparency.channels.cashKwd, language)}
                   </span>
                 </div>
                 <div className="flex justify-between">
-                  <span className="text-slate-500">{t.billing.paymentChannelCard}:</span>
-                  <span className="font-semibold text-indigo-500 dark:text-indigo-400">
+                  <span className="text-desk-muted">{t.billing.paymentChannelCard}:</span>
+                  <span className="font-mono font-medium text-desk-ink">
                     {formatKwd(transparency.channels.cardKwd, language)}
                   </span>
                 </div>
                 <div className="flex justify-between">
-                  <span className="text-slate-500">{t.billing.paymentChannelBank}:</span>
-                  <span className="font-semibold text-emerald-600 dark:text-emerald-400">
+                  <span className="text-desk-muted">{t.billing.paymentChannelBank}:</span>
+                  <span className="font-mono font-medium text-desk-ink">
                     {formatKwd(transparency.channels.bankTransferKwd, language)}
                   </span>
                 </div>
@@ -628,29 +632,38 @@ export function ReportsModule() {
             )}
           </div>
 
-          <div className="lg:col-span-2 rounded-2xl border border-slate-200 dark:border-slate-800 bg-desk-panel p-5 no-print">
-            <div className="h-44">
-              <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={reportData.chart}>
-                  <CartesianGrid strokeDasharray="3 3" stroke={gridStroke} />
-                  <XAxis
-                    dataKey="name"
-                    interval={isAnnualOrQuarterly ? 0 : 'preserveEnd'}
-                    tick={{ fontSize: 11, fill: tickFill }}
-                  />
-                  <YAxis tick={{ fontSize: 11, fill: tickFill }} />
-                  <Tooltip
-                    contentStyle={{
-                      backgroundColor: theme === 'dark' ? '#0E1116' : '#FFFFFF',
-                      borderColor: gridStroke,
-                      borderRadius: '12px',
-                      fontSize: '12px',
-                    }}
-                  />
-                  <Bar dataKey="value" fill="#00D9F5" radius={[4, 4, 0, 0]} />
-                </BarChart>
-              </ResponsiveContainer>
-            </div>
+          <div className="lg:col-span-2 desk-panel p-5 no-print">
+            {reportData.chart.length > 0 ? (
+              <div dir="ltr" className="h-56">
+                <ResponsiveContainer width="100%" height="100%">
+                  <BarChart data={reportData.chart}>
+                    <CartesianGrid vertical={false} stroke="var(--desk-line)" />
+                    <XAxis
+                      dataKey="name"
+                      interval={isAnnualOrQuarterly ? 0 : 'preserveEnd'}
+                      tick={chartTick}
+                      axisLine={false}
+                      tickLine={false}
+                      reversed={isAr}
+                    />
+                    <YAxis tick={chartTick} axisLine={false} tickLine={false} orientation={isAr ? 'right' : 'left'} />
+                    <Tooltip
+                      contentStyle={{
+                        backgroundColor: 'var(--desk-panel)',
+                        borderColor: 'var(--desk-line)',
+                        borderRadius: 8,
+                        color: 'var(--desk-ink)',
+                        fontSize: 13,
+                      }}
+                      itemStyle={{ color: 'var(--desk-ink)' }}
+                    />
+                    <Bar dataKey="value" fill="var(--desk-fill)" maxBarSize={48} radius={[3, 3, 0, 0]} isAnimationActive={false} />
+                  </BarChart>
+                </ResponsiveContainer>
+              </div>
+            ) : (
+              <div className="grid min-h-56 place-items-center text-sm text-desk-muted">{t.common.emptyTitle}</div>
+            )}
           </div>
         </div>
 
@@ -660,30 +673,30 @@ export function ReportsModule() {
             className="grid grid-cols-1 lg:grid-cols-2 gap-4"
           >
             {/* Payment Channel Transparency */}
-            <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-desk-panel p-4 space-y-2.5 text-slate-900 dark:text-slate-100">
-              <div className="flex items-center justify-between text-xs font-bold text-slate-900 dark:text-white">
+            <div className="desk-panel p-4 space-y-2.5 text-desk-ink">
+              <div className="flex items-center justify-between text-sm font-medium text-desk-ink">
                 <span>{t.reports.revenueChannels}</span>
-                <span className="font-mono text-[#00AEEF]">
+                <span className="font-mono text-desk-accent">
                   {formatKwd(transparency.channels.totalKwd, language)}
                 </span>
               </div>
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
                 {(
                   [
-                    [t.billing.paymentChannelKnet, transparency.channels.knetKwd, 'text-[#00AEEF]'],
-                    [t.billing.paymentChannelCash, transparency.channels.cashKwd, 'text-amber-600 dark:text-amber-400'],
-                    [t.billing.paymentChannelCard, transparency.channels.cardKwd, 'text-indigo-500 dark:text-indigo-400'],
-                    [t.billing.paymentChannelBank, transparency.channels.bankTransferKwd, 'text-emerald-600 dark:text-emerald-400'],
+                    [t.billing.paymentChannelKnet, transparency.channels.knetKwd],
+                    [t.billing.paymentChannelCash, transparency.channels.cashKwd],
+                    [t.billing.paymentChannelCard, transparency.channels.cardKwd],
+                    [t.billing.paymentChannelBank, transparency.channels.bankTransferKwd],
                   ] as const
-                ).map(([label, val, cls]) => (
+                ).map(([label, val]) => (
                   <div
                     key={label}
-                    className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#090D14] p-2.5"
+                    className="rounded-xl border border-desk-line bg-desk-nav p-2.5"
                   >
-                    <div className="text-[10.5px] text-slate-500 dark:text-slate-400 leading-snug min-h-[28px] flex items-center">
+                    <div className="flex min-h-8 items-center text-xs leading-snug text-desk-muted">
                       {label}
                     </div>
-                    <div className={`font-mono font-bold tabular-nums mt-1 ${cls}`}>
+                    <div className="mt-1 font-mono font-medium tabular-nums text-desk-ink">
                       {formatKwd(val, language)}
                     </div>
                   </div>
@@ -692,10 +705,10 @@ export function ReportsModule() {
             </div>
 
             {/* Sources of Income (Gross / Discount / Net) */}
-            <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-desk-panel p-4 space-y-2.5 text-slate-900 dark:text-slate-100">
-              <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-bold text-slate-900 dark:text-white">
+            <div className="desk-panel p-4 space-y-2.5 text-desk-ink">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-sm font-medium text-desk-ink">
                 <span>{t.reports.incomeSourcesTitle}</span>
-                <span className="font-mono text-slate-500 dark:text-slate-400">
+                <span className="font-mono text-desk-muted">
                   {transparency.receiptCount} {t.reports.receiptCount} · {t.reports.reconcilesToChannels}:{' '}
                   <strong className="text-emerald-600 dark:text-emerald-400">
                     {formatKwd(transparency.totalNetKwd, language)}
@@ -705,17 +718,17 @@ export function ReportsModule() {
               <div className="overflow-x-auto">
                 <table
                   data-testid="report-income-sources-table"
-                  className="w-full text-start border-collapse text-xs"
+                  className="desk-table"
                 >
                   <thead>
-                    <tr className="border-b border-slate-200 dark:border-slate-800 text-[11px] font-semibold text-slate-500 dark:text-slate-400">
-                      <th className="py-1.5 px-2 text-start">{t.reports.revenueSourceCol}</th>
-                      <th className="py-1.5 px-2 text-end">{t.reports.grossCol}</th>
-                      <th className="py-1.5 px-2 text-end">{t.reports.discountCol}</th>
-                      <th className="py-1.5 px-2 text-end">{t.reports.netCol}</th>
+                    <tr className="desk-table-head">
+                      <th scope="col" className="py-1.5 px-2 text-start">{t.reports.revenueSourceCol}</th>
+                      <th scope="col" className="py-1.5 px-2 text-end">{t.reports.grossCol}</th>
+                      <th scope="col" className="py-1.5 px-2 text-end">{t.reports.discountCol}</th>
+                      <th scope="col" className="py-1.5 px-2 text-end">{t.reports.netCol}</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-slate-200/70 dark:divide-slate-800/70">
+                  <tbody className="divide-y divide-desk-line">
                     {transparency.sourceDetails.map((row) => {
                       const label =
                         row.key === 'membership'
@@ -736,13 +749,13 @@ export function ReportsModule() {
                           <td className="py-1.5 px-2 font-medium text-slate-800 dark:text-slate-200">
                             {label}
                           </td>
-                          <td className="py-1.5 px-2 text-end font-mono tabular-nums text-slate-700 dark:text-slate-300">
+                          <td className="py-1.5 px-2 text-end font-mono tabular-nums text-desk-secondary">
                             {formatKwd(row.grossKwd, language)}
                           </td>
                           <td className="py-1.5 px-2 text-end font-mono tabular-nums text-amber-600 dark:text-amber-400">
                             {row.discountKwd > 0 ? `- ${formatKwd(row.discountKwd, language)}` : formatKwd(0, language)}
                           </td>
-                          <td className="py-1.5 px-2 text-end font-mono tabular-nums font-bold text-slate-900 dark:text-white">
+                          <td className="py-1.5 px-2 text-end font-mono tabular-nums font-bold text-desk-ink">
                             {formatKwd(row.netKwd, language)}
                           </td>
                         </tr>
@@ -750,7 +763,7 @@ export function ReportsModule() {
                     })}
                   </tbody>
                   <tfoot>
-                    <tr className="border-t-2 border-slate-300 dark:border-slate-700 font-bold text-slate-900 dark:text-white">
+                    <tr className="border-t-2 border-desk-line font-bold text-desk-ink">
                       <td className="py-2 px-2 text-start">{t.reports.totalRowLabel}</td>
                       <td className="py-2 px-2 text-end font-mono tabular-nums">
                         {formatKwd(transparency.totalGrossKwd, language)}
@@ -779,7 +792,7 @@ export function ReportsModule() {
             data-testid="locker-report-summary"
             className="grid grid-cols-2 sm:grid-cols-5 gap-3"
           >
-            <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-desk-panel p-4">
+            <div className="desk-panel p-4">
               <div className="text-[11px] text-slate-500">
                 {language === 'ar' ? 'إجمالي الخزائن' : 'Total Lockers'}
               </div>
@@ -827,19 +840,19 @@ export function ReportsModule() {
           </div>
         )}
 
-        <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-desk-panel overflow-hidden">
+        <div className="desk-panel overflow-hidden">
           <div className="overflow-x-auto">
             <table className="w-full text-start border-collapse">
               <thead>
-                <tr className="border-b border-slate-200 dark:border-slate-800 text-[11px] font-semibold text-slate-500 dark:text-slate-400 bg-slate-50/70 dark:bg-[#0E1116]">
+                <tr className="desk-table-head">
                   {reportData.columns.map((col, idx) => (
-                    <th key={idx} className="py-3 px-4 text-start">
+                    <th key={idx} scope="col" className="py-3 px-4 text-start">
                       {col}
                     </th>
                   ))}
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-200 dark:divide-slate-800/80 text-xs">
+              <tbody className="divide-y divide-desk-line text-xs">
                 {reportData.rows.length === 0 ? (
                   <tr>
                     <td
@@ -851,7 +864,7 @@ export function ReportsModule() {
                   </tr>
                 ) : (
                   reportData.rows.map((row, rIdx) => (
-                    <tr key={rIdx} className="hover:bg-slate-50 dark:hover:bg-[#161D29]/70">
+                    <tr key={rIdx} className="hover:bg-desk-raised">
                       {row.map((cell, cIdx) => (
                         <td key={cIdx} className="py-3 px-4 font-mono tabular-nums">
                           {cell}
@@ -884,16 +897,13 @@ export function ReportsModule() {
         const toolbarControls = (
           <>
             {/* Page Orientation */}
-            <div className="flex items-center gap-1 p-1 rounded-lg bg-slate-100 dark:bg-[#090D14]">
+            <div className="desk-choices">
               <button
                 type="button"
                 onClick={() => setOrientation('portrait')}
                 data-testid="report-orientation-portrait-btn"
-                className={`px-2.5 py-1 rounded-md text-xs font-semibold transition-colors ${
-                  orientation === 'portrait'
-                    ? 'bg-white dark:bg-[#1A2230] text-slate-900 dark:text-[#00D9F5] shadow-sm'
-                    : 'text-slate-500'
-                }`}
+                aria-pressed={orientation === 'portrait'}
+                className="desk-choice"
               >
                 {t.printStudio.portrait}
               </button>
@@ -901,50 +911,41 @@ export function ReportsModule() {
                 type="button"
                 onClick={() => setOrientation('landscape')}
                 data-testid="report-orientation-landscape-btn"
-                className={`px-2.5 py-1 rounded-md text-xs font-semibold transition-colors ${
-                  orientation === 'landscape'
-                    ? 'bg-white dark:bg-[#1A2230] text-slate-900 dark:text-[#00D9F5] shadow-sm'
-                    : 'text-slate-500'
-                }`}
+                aria-pressed={orientation === 'landscape'}
+                className="desk-choice"
               >
                 {t.printStudio.landscape}
               </button>
             </div>
 
             {/* Row Density */}
-            <div className="flex items-center gap-1 p-1 rounded-lg bg-slate-100 dark:bg-[#090D14]">
+            <div className="desk-choices">
               <button
                 type="button"
                 onClick={() => setDensity('standard')}
-                className={`px-2.5 py-1 rounded-md text-xs font-medium ${
-                  density === 'standard'
-                    ? 'bg-white dark:bg-[#1A2230] text-slate-900 dark:text-[#00D9F5] shadow-sm'
-                    : 'text-slate-500'
-                }`}
+                aria-pressed={density === 'standard'}
+                className="desk-choice"
               >
                 {t.printStudio.standard}
               </button>
               <button
                 type="button"
                 onClick={() => setDensity('compact')}
-                className={`px-2.5 py-1 rounded-md text-xs font-medium ${
-                  density === 'compact'
-                    ? 'bg-white dark:bg-[#1A2230] text-slate-900 dark:text-[#00D9F5] shadow-sm'
-                    : 'text-slate-500'
-                }`}
+                aria-pressed={density === 'compact'}
+                className="desk-choice"
               >
                 {t.printStudio.compact}
               </button>
             </div>
 
             {/* Document Language */}
-            <label className="inline-flex items-center gap-1.5 text-[11px] text-slate-600 dark:text-slate-300">
+            <label className="inline-flex items-center gap-1.5 text-[11px] text-desk-secondary">
               <span>{t.printStudio.docLanguage}:</span>
               <select
                 value={docLang}
                 onChange={(e) => setDocLang(e.target.value as PrintDocLanguage)}
                 data-testid="report-doc-lang-select"
-                className="rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-[#090D14] px-2 py-1 text-xs font-medium"
+                className="desk-field font-medium"
               >
                 <option value="bilingual">{t.printStudio.bilingual}</option>
                 <option value="en">{t.printStudio.englishOnly}</option>
@@ -959,8 +960,8 @@ export function ReportsModule() {
                 onClick={() => setShowKpis((v) => !v)}
                 className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border text-[11px] font-medium ${
                   showKpis
-                    ? 'border-[#00AEEF]/60 bg-[#00AEEF]/10 text-[#0077B6] dark:text-[#00D9F5]'
-                    : 'border-slate-200 dark:border-slate-700 text-slate-500'
+                    ? 'border-[#00AEEF]/60 bg-[#00AEEF]/10 text-desk-accent'
+                    : 'border-desk-line text-slate-500'
                 }`}
               >
                 <LayoutGrid className="h-3 w-3" />
@@ -971,8 +972,8 @@ export function ReportsModule() {
                 onClick={() => setShowBreakdown((v) => !v)}
                 className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border text-[11px] font-medium ${
                   showBreakdown
-                    ? 'border-[#00AEEF]/60 bg-[#00AEEF]/10 text-[#0077B6] dark:text-[#00D9F5]'
-                    : 'border-slate-200 dark:border-slate-700 text-slate-500'
+                    ? 'border-[#00AEEF]/60 bg-[#00AEEF]/10 text-desk-accent'
+                    : 'border-desk-line text-slate-500'
                 }`}
               >
                 <BarChart2 className="h-3 w-3" />
@@ -983,8 +984,8 @@ export function ReportsModule() {
                 onClick={() => setShowStampSig((v) => !v)}
                 className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border text-[11px] font-medium ${
                   showStampSig
-                    ? 'border-[#00AEEF]/60 bg-[#00AEEF]/10 text-[#0077B6] dark:text-[#00D9F5]'
-                    : 'border-slate-200 dark:border-slate-700 text-slate-500'
+                    ? 'border-[#00AEEF]/60 bg-[#00AEEF]/10 text-desk-accent'
+                    : 'border-desk-line text-slate-500'
                 }`}
               >
                 <Stamp className="h-3 w-3" />
@@ -1079,19 +1080,19 @@ export function ReportsModule() {
                   {isFinancialReport && (
                     <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[10.5px] font-mono border border-slate-200 rounded-xl p-2.5 bg-slate-50/80">
                       <div>
-                        <span className="text-slate-500">{t.billing.paymentChannelKnet}: </span>
+                        <span className="text-desk-muted">{t.billing.paymentChannelKnet}: </span>
                         <strong>{formatKwd(transparency.channels.knetKwd, language)}</strong>
                       </div>
                       <div>
-                        <span className="text-slate-500">{t.billing.paymentChannelCash}: </span>
+                        <span className="text-desk-muted">{t.billing.paymentChannelCash}: </span>
                         <strong>{formatKwd(transparency.channels.cashKwd, language)}</strong>
                       </div>
                       <div>
-                        <span className="text-slate-500">{t.billing.paymentChannelCard}: </span>
+                        <span className="text-desk-muted">{t.billing.paymentChannelCard}: </span>
                         <strong>{formatKwd(transparency.channels.cardKwd, language)}</strong>
                       </div>
                       <div>
-                        <span className="text-slate-500">{t.billing.paymentChannelBank}: </span>
+                        <span className="text-desk-muted">{t.billing.paymentChannelBank}: </span>
                         <strong>{formatKwd(transparency.channels.bankTransferKwd, language)}</strong>
                       </div>
                     </div>

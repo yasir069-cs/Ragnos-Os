@@ -158,12 +158,12 @@ export function PlansModule() {
   const maleCount = plans.filter((p) => p.offerCategory === 'male_offer').length;
 
   return (
-    <div className="space-y-5">
-      <div className="flex flex-wrap items-center justify-between gap-3">
+    <div className="space-y-6">
+      <div className="desk-module-header">
         <div>
-          <h1 className="text-xl font-bold tracking-tight">{t.plans.title}</h1>
-          <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 flex flex-wrap items-center gap-2">
-            <span className="inline-flex items-center gap-1 text-[#0077B6] dark:text-[#00D9F5] font-medium">
+          <h1 className="desk-heading">{t.plans.title}</h1>
+          <p className="desk-caption flex flex-wrap items-center gap-2">
+            <span className="inline-flex items-center gap-1 text-desk-accent font-medium">
               <Clock className="h-3.5 w-3.5" />
               {language === 'ar'
                 ? settings.operatingHoursAr || 'النادي ٢٤ ساعة · المسبح ٥:٠٠ ص – ٢:٠٠ ص'
@@ -180,7 +180,7 @@ export function PlansModule() {
           <button
             type="button"
             onClick={openAdd}
-            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#00AEEF] hover:bg-[#00D9F5] text-[#090D14] text-xs font-semibold transition-colors whitespace-nowrap"
+            className="desk-primary text-sm whitespace-nowrap"
           >
             <Plus className="h-4 w-4" />
             <span>{t.plans.addPlan}</span>
@@ -190,7 +190,7 @@ export function PlansModule() {
 
       {/* Offer Category Filter Bar */}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-1 p-1 rounded-xl bg-slate-200/70 dark:bg-[#0E1116]">
+        <div className="desk-choices">
           {(
             [
               ['all', `${t.common.all} (${plans.length})`],
@@ -208,11 +208,8 @@ export function PlansModule() {
               key={id}
               type="button"
               onClick={() => setOfferFilter(id)}
-              className={`px-3.5 py-1.5 rounded-lg text-xs font-medium transition-colors whitespace-nowrap ${
-                offerFilter === id
-                  ? 'bg-white dark:bg-[#1A2230] text-slate-900 dark:text-[#00D9F5] shadow-sm'
-                  : 'text-slate-600 dark:text-slate-400'
-              }`}
+              aria-pressed={offerFilter === id}
+              className="desk-choice whitespace-nowrap"
             >
               {label}
             </button>
@@ -242,7 +239,7 @@ export function PlansModule() {
                   <div>
                     {badge && (
                       <div
-                        className={`inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider mb-1 ${
+                        className={`inline-flex items-center gap-1 mb-1 text-xs font-medium ${
                           p.isVip
                             ? 'text-[#B58B12] dark:text-[#D4AF37]'
                             : isMaleOffer
@@ -260,7 +257,7 @@ export function PlansModule() {
                         {language === 'ar' ? p.nameAr : p.nameEn}
                       </h2>
                     </div>
-                    <div className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                    <div className="text-xs text-desk-muted mt-0.5">
                       {(() => {
                         const labels = formatPlanDurationLabels(p);
                         return language === 'ar' ? labels.ar : labels.en;
@@ -274,17 +271,17 @@ export function PlansModule() {
                   />
                 </div>
 
-                <div className="mt-4 pt-4 border-t border-slate-200 dark:border-slate-800">
-                  <div className="text-2xl font-bold font-mono tabular-nums text-slate-900 dark:text-white">
+                <div className="mt-4 pt-4 border-t border-desk-line">
+                  <div className="text-2xl font-bold font-mono tabular-nums text-desk-ink">
                     {formatKwd(p.priceKwd, language)}
                   </div>
-                  <div className="text-xs text-slate-500 dark:text-slate-400 mt-1 tabular-nums">
+                  <div className="text-xs text-desk-muted mt-1 tabular-nums">
                     {t.plans.freezeDays}: {p.freezeDaysAllowed} {t.common.days} · {t.plans.subscribers}:{' '}
                     {activeCount}
                   </div>
                 </div>
 
-                <ul className="mt-4 space-y-2 text-xs text-slate-600 dark:text-slate-300">
+                <ul className="mt-4 space-y-2 text-xs text-desk-secondary">
                   {features.map((feat, idx) => (
                     <li key={idx} className="flex items-start gap-2">
                       <Check className="h-3.5 w-3.5 text-[#00AEEF] shrink-0 mt-0.5" />
@@ -295,11 +292,11 @@ export function PlansModule() {
               </div>
 
               {canManage && (
-                <div className="mt-6 pt-4 border-t border-slate-200 dark:border-slate-800 flex items-center gap-2">
+                <div className="mt-6 pt-4 border-t border-desk-line flex items-center gap-2">
                   <button
                     type="button"
                     onClick={() => openEdit(p)}
-                    className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-medium hover:border-[#00D9F5]"
+                    className="desk-control text-sm flex-1"
                   >
                     <Edit3 className="h-3.5 w-3.5" />
                     <span>{t.common.edit}</span>
@@ -310,7 +307,7 @@ export function PlansModule() {
                       togglePlanActive(p.id);
                       toast.info(p.isActive ? t.plans.deactivate : t.plans.activate);
                     }}
-                    className="inline-flex items-center justify-center gap-1 px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-medium hover:border-[#FF6B2C] hover:text-[#FF6B2C]"
+                    className="desk-control text-sm hover:border-[#FF6B2C] hover:text-[#FF6B2C]"
                   >
                     <Power className="h-3.5 w-3.5" />
                     <span>{p.isActive ? t.plans.deactivate : t.plans.activate}</span>
@@ -321,7 +318,7 @@ export function PlansModule() {
                     title={t.plans.deletePlan}
                     aria-label={`${t.plans.deletePlan} ${p.nameEn}`}
                     data-testid={`delete-plan-${p.id}`}
-                    className="p-1.5 rounded-xl border border-slate-200 dark:border-slate-700 text-red-500 hover:border-red-500"
+                    className="p-1.5 rounded-xl border border-desk-line text-red-500 hover:border-red-500"
                   >
                     <Trash2 className="h-3.5 w-3.5" />
                   </button>
@@ -349,7 +346,7 @@ export function PlansModule() {
                 type="text"
                 value={nameEn}
                 onChange={(e) => setNameEn(e.target.value)}
-                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#090D14] px-3 py-2 text-xs"
+                className="desk-field w-full"
               />
             </div>
             <div>
@@ -362,7 +359,7 @@ export function PlansModule() {
                 dir="rtl"
                 value={nameAr}
                 onChange={(e) => setNameAr(e.target.value)}
-                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#090D14] px-3 py-2 text-xs"
+                className="desk-field w-full"
               />
               <ArabicSuggestHelper
                 englishValue={nameEn}
@@ -379,7 +376,7 @@ export function PlansModule() {
                 data-testid="plan-duration-unit"
                 value={durationUnit}
                 onChange={(e) => setDurationUnit(e.target.value as PlanDurationUnit)}
-                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#090D14] px-3 py-2 text-xs"
+                className="desk-field w-full"
               >
                 <option value="days">{t.plans.durationUnitDays}</option>
                 <option value="months">{t.plans.durationUnitMonths}</option>
@@ -398,7 +395,7 @@ export function PlansModule() {
                   max={36}
                   value={durationMonths}
                   onChange={(e) => setDurationMonths(e.target.value)}
-                  className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#090D14] px-3 py-2 text-xs font-mono"
+                  className="desk-field w-full font-mono"
                 />
               </div>
             ) : (
@@ -412,7 +409,7 @@ export function PlansModule() {
                   min={1}
                   value={durationDays}
                   onChange={(e) => setDurationDays(e.target.value)}
-                  className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#090D14] px-3 py-2 text-xs font-mono"
+                  className="desk-field w-full font-mono"
                 />
               </div>
             )}
@@ -426,7 +423,7 @@ export function PlansModule() {
                 min={0}
                 value={bonusDays}
                 onChange={(e) => setBonusDays(e.target.value)}
-                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#090D14] px-3 py-2 text-xs font-mono"
+                className="desk-field w-full font-mono"
               />
             </div>
             <div>
@@ -440,7 +437,7 @@ export function PlansModule() {
                 min={0}
                 value={priceKwd}
                 onChange={(e) => setPriceKwd(e.target.value)}
-                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#090D14] px-3 py-2 text-xs font-mono"
+                className="desk-field w-full font-mono"
               />
             </div>
             <div>
@@ -453,7 +450,7 @@ export function PlansModule() {
                 min={0}
                 value={freezeDaysAllowed}
                 onChange={(e) => setFreezeDaysAllowed(e.target.value)}
-                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#090D14] px-3 py-2 text-xs font-mono"
+                className="desk-field w-full font-mono"
               />
             </div>
             <div>
@@ -464,7 +461,7 @@ export function PlansModule() {
                 id="plan-gender"
                 value={genderEligibility}
                 onChange={(e) => setGenderEligibility(e.target.value as PlanGenderEligibility)}
-                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#090D14] px-3 py-2 text-xs"
+                className="desk-field w-full"
               >
                 <option value="men">{t.common.men}</option>
               </select>
@@ -477,7 +474,7 @@ export function PlansModule() {
                 id="plan-offer-cat"
                 value={offerCategory}
                 onChange={(e) => setOfferCategory(e.target.value as PlanOfferCategory)}
-                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#090D14] px-3 py-2 text-xs"
+                className="desk-field w-full"
               >
                 <option value="special_offer">
                   {language === 'ar' ? 'عرض خاص' : 'Special Offer'}
@@ -501,7 +498,7 @@ export function PlansModule() {
               type="text"
               value={featuresEnText}
               onChange={(e) => setFeaturesEnText(e.target.value)}
-              className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#090D14] px-3 py-2 text-xs"
+              className="desk-field w-full"
             />
           </div>
 
@@ -515,7 +512,7 @@ export function PlansModule() {
               dir="rtl"
               value={featuresArText}
               onChange={(e) => setFeaturesArText(e.target.value)}
-              className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#090D14] px-3 py-2 text-xs"
+              className="desk-field w-full"
             />
           </div>
 
@@ -524,22 +521,22 @@ export function PlansModule() {
               type="checkbox"
               checked={isVip}
               onChange={(e) => setIsVip(e.target.checked)}
-              className="rounded border-slate-300 dark:border-slate-700"
+              className="rounded border-desk-line"
             />
             <span>VIP Gold Tier</span>
           </label>
 
-          <div className="flex justify-end gap-2 pt-3 border-t border-slate-200 dark:border-slate-800">
+          <div className="flex justify-end gap-2 pt-3 border-t border-desk-line">
             <button
               type="button"
               onClick={() => setModalOpen(false)}
-              className="px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-xs"
+              className="desk-control text-sm"
             >
               {t.common.cancel}
             </button>
             <button
               type="submit"
-              className="px-4 py-2 rounded-xl bg-[#00AEEF] text-[#090D14] text-xs font-semibold"
+              className="desk-primary text-sm"
             >
               {t.common.save}
             </button>
@@ -566,7 +563,7 @@ export function PlansModule() {
         confirmTestId="confirm-delete-plan-btn"
       >
         {deleteTarget && (
-          <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#090D14] p-3 text-xs font-semibold">
+          <div className="rounded-xl border border-desk-line bg-desk-nav p-3 text-xs font-semibold">
             {language === 'ar' ? deleteTarget.nameAr : deleteTarget.nameEn}
           </div>
         )}

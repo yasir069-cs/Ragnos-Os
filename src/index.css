@@ -69,6 +69,11 @@
 
   .desk-ui {
     font-family: "IBM Plex Sans", var(--font-sans);
+    color-scheme: light;
+  }
+
+  .dark .desk-ui {
+    color-scheme: dark;
   }
 
   html[lang="ar"] .desk-ui,
@@ -87,6 +92,7 @@
 
   .desk-ui .print-area {
     font-family: var(--font-sans);
+    color-scheme: light;
   }
 
   .desk-ui .print-area:is([lang="ar"], [dir="rtl"]),
@@ -105,6 +111,50 @@
 
 @utility desk-panel {
   @apply min-w-0 rounded-xl border border-desk-line bg-desk-panel;
+}
+
+@utility desk-module-header {
+  @apply flex flex-wrap items-end justify-between gap-4 border-b border-desk-line pb-5;
+}
+
+@utility desk-heading {
+  @apply text-2xl font-medium leading-tight text-desk-ink sm:text-3xl;
+}
+
+@utility desk-caption {
+  @apply mt-2 text-sm leading-relaxed text-desk-muted;
+}
+
+@utility desk-field {
+  @apply min-h-10 min-w-0 rounded-lg border border-desk-line bg-desk-nav px-3 py-2 text-sm text-desk-ink transition-colors placeholder:text-desk-muted focus:border-desk-accent disabled:opacity-60;
+}
+
+@utility desk-choice {
+  @apply inline-flex min-h-8 items-center justify-center gap-2 rounded-md border border-transparent px-3 text-sm font-medium text-desk-secondary transition-colors hover:bg-desk-raised hover:text-desk-ink;
+
+  &[aria-pressed="true"] {
+    @apply border-desk-line bg-desk-panel text-desk-accent;
+  }
+}
+
+@utility desk-choices {
+  @apply flex max-w-full flex-wrap items-center gap-1 rounded-lg border border-desk-line bg-desk-nav p-1;
+}
+
+@utility desk-table {
+  @apply w-full border-collapse text-start text-[13px] tabular-nums;
+}
+
+@utility desk-table-head {
+  @apply border-b border-desk-line bg-desk-nav text-[13px] leading-snug text-desk-muted;
+
+  & > th {
+    @apply font-medium;
+  }
+
+  & button {
+    @apply text-start;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {

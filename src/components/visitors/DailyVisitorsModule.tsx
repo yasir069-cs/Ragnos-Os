@@ -473,11 +473,11 @@ export function DailyVisitorsModule() {
   const activeVisitorCount = dailyVisitors.filter((v) => v.status !== 'cancelled').length;
 
   return (
-    <div className="space-y-5" data-testid="daily-visitors-module">
-      <div className="flex flex-wrap items-center justify-between gap-3">
+    <div className="space-y-6" data-testid="daily-visitors-module">
+      <div className="desk-module-header">
         <div>
-          <h1 className="text-xl font-bold tracking-tight">{t.visitors.title}</h1>
-          <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 tabular-nums">
+          <h1 className="desk-heading">{t.visitors.title}</h1>
+          <p className="desk-caption tabular-nums">
             {dailyVisitors.length} {t.nav.visitors} · {activeVisitorCount}{' '}
             {t.attendance.checkedInStatus}
           </p>
@@ -487,7 +487,7 @@ export function DailyVisitorsModule() {
           type="button"
           onClick={openAddVisitor}
           data-testid="add-visitor-btn"
-          className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#00AEEF] hover:bg-[#00D9F5] text-[#090D14] text-xs font-semibold transition-colors whitespace-nowrap"
+          className="desk-primary text-sm whitespace-nowrap"
         >
           <Plus className="h-4 w-4" />
           <span>{t.visitors.registerVisitor}</span>
@@ -501,13 +501,13 @@ export function DailyVisitorsModule() {
           return (
             <div
               key={planId}
-              className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-desk-panel p-3.5 flex items-center justify-between gap-2"
+              className="desk-panel p-3.5 flex items-center justify-between gap-2"
             >
               <div className="min-w-0">
-                <div className="text-xs font-bold text-slate-900 dark:text-white truncate">
+                <div className="text-xs font-bold text-desk-ink truncate">
                   {isAr ? meta.labelAr : meta.labelEn}
                 </div>
-                <div className="text-[10.5px] text-slate-500 dark:text-slate-400 mt-0.5">
+                <div className="text-[10.5px] text-desk-muted mt-0.5">
                   {meta.passType === 'visit_count'
                     ? isAr
                       ? `${meta.visitAllowance} زيارات (عدد زيارات)`
@@ -524,24 +524,24 @@ export function DailyVisitorsModule() {
       </div>
 
       {/* Visitors Table */}
-      <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-desk-panel overflow-hidden">
+      <div className="desk-panel overflow-hidden">
         {dailyVisitors.length === 0 ? (
           <EmptyState title={t.common.emptyTitle} description={t.common.emptyDesc} />
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-start border-collapse">
               <thead>
-                <tr className="border-b border-slate-200 dark:border-slate-800 text-[11px] font-semibold text-slate-500 dark:text-slate-400 bg-slate-50/70 dark:bg-[#0E1116]">
-                  <th className="py-3 px-4 text-start">{t.visitors.visitorCode}</th>
-                  <th className="py-3 px-4 text-start">{t.billing.member}</th>
-                  <th className="py-3 px-4 text-start">{t.members.phone}</th>
-                  <th className="py-3 px-4 text-start">{t.visitors.passPlan}</th>
-                  <th className="py-3 px-4 text-start">{t.visitors.passFee}</th>
-                  <th className="py-3 px-4 text-start">{t.common.status}</th>
-                  <th className="py-3 px-4 text-end">{t.common.actions}</th>
+                <tr className="desk-table-head">
+                  <th scope="col" className="py-3 px-4 text-start">{t.visitors.visitorCode}</th>
+                  <th scope="col" className="py-3 px-4 text-start">{t.billing.member}</th>
+                  <th scope="col" className="py-3 px-4 text-start">{t.members.phone}</th>
+                  <th scope="col" className="py-3 px-4 text-start">{t.visitors.passPlan}</th>
+                  <th scope="col" className="py-3 px-4 text-start">{t.visitors.passFee}</th>
+                  <th scope="col" className="py-3 px-4 text-start">{t.common.status}</th>
+                  <th scope="col" className="py-3 px-4 text-end">{t.common.actions}</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-200 dark:divide-slate-800/80 text-xs">
+              <tbody className="divide-y divide-desk-line text-xs">
                 {dailyVisitors.map((v) => {
                   const planMeta = DAILY_VISITOR_PLANS[v.passPlan ?? '1_day'];
                   const validUntil =
@@ -558,12 +558,12 @@ export function DailyVisitorsModule() {
                     language
                   );
                   return (
-                    <tr key={v.id} className="hover:bg-slate-50 dark:hover:bg-[#161D29]/70">
+                    <tr key={v.id} className="hover:bg-desk-raised">
                       <td className="py-3 px-4 font-mono font-bold text-[#00AEEF]">
                         {v.visitorCode}
                       </td>
                       <td className="py-3 px-4">
-                        <div className="font-semibold text-slate-900 dark:text-white">
+                        <div className="font-semibold text-desk-ink">
                           {isAr ? v.fullNameAr : v.fullNameEn}
                         </div>
                         <div className="text-[11px] text-slate-500">
@@ -576,7 +576,7 @@ export function DailyVisitorsModule() {
                       <td className="py-3 px-4">
                         <div className="font-medium flex items-center gap-1.5">
                           <span>{isAr ? planMeta.labelAr : planMeta.labelEn}</span>
-                          <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
+                          <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-slate-100 dark:bg-slate-800 text-desk-secondary">
                             {isVisitCount
                               ? isAr
                                 ? 'زيارات'
@@ -596,7 +596,7 @@ export function DailyVisitorsModule() {
                         <div className="font-mono font-semibold tabular-nums">
                           {formatKwd(v.passFeeKwd, language)}
                         </div>
-                        <div className="text-[10.5px] text-slate-500 dark:text-slate-400">
+                        <div className="text-[10.5px] text-desk-muted">
                           {breakdownLabel}
                         </div>
                       </td>
@@ -622,7 +622,7 @@ export function DailyVisitorsModule() {
                             type="button"
                             onClick={() => openVisitorReceipt(v)}
                             data-testid={`visitor-receipt-${v.visitorCode}`}
-                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 hover:border-[#00D9F5] text-[11px] font-medium"
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-desk-line hover:border-[#00D9F5] text-[11px] font-medium"
                           >
                             <Printer className="h-3 w-3 text-[#00AEEF]" />
                             <span>{t.visitors.viewReceipt}</span>
@@ -632,7 +632,7 @@ export function DailyVisitorsModule() {
                               type="button"
                               onClick={() => openConvertModal(v)}
                               data-testid={`convert-visitor-${v.visitorCode}`}
-                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#00AEEF]/15 text-[#0077B6] dark:text-[#00D9F5] hover:bg-[#00AEEF]/25 text-[11px] font-semibold"
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#00AEEF]/15 text-desk-accent hover:bg-[#00AEEF]/25 text-[11px] font-semibold"
                             >
                               <UserPlus className="h-3 w-3" />
                               <span>{t.visitors.convertToMember}</span>
@@ -644,7 +644,7 @@ export function DailyVisitorsModule() {
                             data-testid={`edit-visitor-${v.visitorCode}`}
                             aria-label={`${t.visitors.editVisitor} ${v.fullNameEn}`}
                             title={t.visitors.editVisitor}
-                            className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 hover:border-[#00D9F5]"
+                            className="p-1.5 rounded-lg border border-desk-line hover:border-[#00D9F5]"
                           >
                             <Edit3 className="h-3.5 w-3.5" />
                           </button>
@@ -711,8 +711,8 @@ export function DailyVisitorsModule() {
                     onClick={() => handlePlanSelect(planId)}
                     className={`rounded-xl border p-2.5 text-start transition-colors ${
                       selected
-                        ? 'border-[#00AEEF] bg-[#00AEEF]/10 text-slate-900 dark:text-white'
-                        : 'border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#090D14] text-slate-600 dark:text-slate-300'
+                        ? 'border-[#00AEEF] bg-[#00AEEF]/10 text-desk-ink'
+                        : 'border-desk-line bg-desk-nav text-desk-secondary'
                     }`}
                   >
                     <div className="text-[11px] font-bold">
@@ -738,7 +738,7 @@ export function DailyVisitorsModule() {
                 required
                 value={fullNameEn}
                 onChange={(e) => setFullNameEn(e.target.value)}
-                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#090D14] px-3 py-2 text-xs"
+                className="desk-field w-full"
               />
             </div>
             <div>
@@ -751,7 +751,7 @@ export function DailyVisitorsModule() {
                 dir="rtl"
                 value={fullNameAr}
                 onChange={(e) => setFullNameAr(e.target.value)}
-                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#090D14] px-3 py-2 text-xs"
+                className="desk-field w-full"
               />
               <ArabicSuggestHelper
                 englishValue={fullNameEn}
@@ -791,7 +791,7 @@ export function DailyVisitorsModule() {
                 id="v-gender"
                 value={gender}
                 onChange={(e) => setGender(e.target.value as GenderSection)}
-                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#090D14] px-3 py-2 text-xs"
+                className="desk-field w-full"
               >
                 <option value="men">{t.common.men}</option>
               </select>
@@ -806,7 +806,7 @@ export function DailyVisitorsModule() {
                 step="0.001"
                 value={passFeeKwd}
                 onChange={(e) => setPassFeeKwd(e.target.value)}
-                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#090D14] px-3 py-2 text-xs font-mono"
+                className="desk-field w-full font-mono"
               />
             </div>
           </div>
@@ -835,16 +835,16 @@ export function DailyVisitorsModule() {
                 value={visitorRemarks}
                 onChange={(e) => setVisitorRemarks(e.target.value)}
                 placeholder={t.billing.remarksPlaceholder}
-                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#090D14] px-3 py-2 text-xs"
+                className="desk-field w-full"
               />
             </div>
           )}
 
-          <div className="flex justify-end gap-2 pt-3 border-t border-slate-200 dark:border-slate-800">
+          <div className="flex justify-end gap-2 pt-3 border-t border-desk-line">
             <button
               type="button"
               onClick={() => setModalOpen(false)}
-              className="px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-xs"
+              className="desk-control text-sm"
             >
               {t.common.cancel}
             </button>
@@ -852,7 +852,7 @@ export function DailyVisitorsModule() {
               type="submit"
               disabled={!editingVisitor && !hasPermittedMethod}
               data-testid="save-visitor-btn"
-              className="px-4 py-2 rounded-xl bg-[#00AEEF] text-[#090D14] text-xs font-semibold disabled:opacity-40"
+              className="desk-primary text-sm disabled:opacity-40"
             >
               {t.common.save}
             </button>
@@ -870,12 +870,12 @@ export function DailyVisitorsModule() {
         {convertTarget && (
           <form onSubmit={handleConfirmConvert} className="space-y-4">
             {/* Original Visitor Pass Summary */}
-            <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#090D14] p-3.5 text-xs space-y-1.5">
+            <div className="rounded-xl border border-desk-line bg-desk-nav p-3.5 text-xs space-y-1.5">
               <div className="flex items-center justify-between gap-2">
-                <span className="font-bold text-slate-900 dark:text-white">
+                <span className="font-bold text-desk-ink">
                   {isAr ? convertTarget.fullNameAr : convertTarget.fullNameEn}
                 </span>
-                <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-[#00AEEF]/15 text-[#0077B6] dark:text-[#00D9F5]">
+                <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-[#00AEEF]/15 text-desk-accent">
                   {convertTarget.passType === 'visit_count' ||
                   convertTarget.passPlan === 'visit_5' ||
                   convertTarget.passPlan === 'visit_10'
@@ -895,8 +895,8 @@ export function DailyVisitorsModule() {
             </div>
 
             {/* Full New Member Customer Details */}
-            <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-4 space-y-3">
-              <div className="text-xs font-bold text-slate-900 dark:text-white">
+            <div className="rounded-xl border border-desk-line p-4 space-y-3">
+              <div className="text-xs font-bold text-desk-ink">
                 {isAr ? 'بيانات ملف العضو الكاملة' : 'Full Member Profile Details'}
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -911,7 +911,7 @@ export function DailyVisitorsModule() {
                     required
                     value={convertFullNameEn}
                     onChange={(e) => setConvertFullNameEn(e.target.value)}
-                    className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#090D14] px-3 py-2 text-xs"
+                    className="desk-field w-full"
                   />
                 </div>
                 <div>
@@ -926,7 +926,7 @@ export function DailyVisitorsModule() {
                     dir="rtl"
                     value={convertFullNameAr}
                     onChange={(e) => setConvertFullNameAr(e.target.value)}
-                    className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#090D14] px-3 py-2 text-xs"
+                    className="desk-field w-full"
                   />
                   <ArabicSuggestHelper
                     englishValue={convertFullNameEn}
@@ -967,7 +967,7 @@ export function DailyVisitorsModule() {
                     required
                     value={convertNationality}
                     onChange={(e) => setConvertNationality(e.target.value)}
-                    className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#090D14] px-3 py-2 text-xs"
+                    className="desk-field w-full"
                   />
                 </div>
                 <div>
@@ -981,7 +981,7 @@ export function DailyVisitorsModule() {
                     required
                     value={convertAddress}
                     onChange={(e) => setConvertAddress(e.target.value)}
-                    className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#090D14] px-3 py-2 text-xs"
+                    className="desk-field w-full"
                   />
                 </div>
                 <div>
@@ -1003,7 +1003,7 @@ export function DailyVisitorsModule() {
                     id="conv-trainer"
                     value={convertAssignedTrainerId}
                     onChange={(e) => setConvertAssignedTrainerId(e.target.value)}
-                    className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#090D14] px-3 py-2 text-xs"
+                    className="desk-field w-full"
                   >
                     <option value="">{isAr ? '-- بدون مدرب مخصص --' : '-- No assigned trainer --'}</option>
                     {trainers.map((tr) => (
@@ -1022,7 +1022,7 @@ export function DailyVisitorsModule() {
                     type="date"
                     value={convertDob}
                     onChange={(e) => setConvertDob(e.target.value)}
-                    className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#090D14] px-3 py-2 text-xs font-mono"
+                    className="desk-field w-full font-mono"
                   />
                 </div>
                 <div>
@@ -1035,7 +1035,7 @@ export function DailyVisitorsModule() {
                     value={convertOccupation}
                     onChange={(e) => setConvertOccupation(e.target.value)}
                     placeholder={isAr ? 'مثال: مهندس بترول' : 'e.g. Petroleum Engineer'}
-                    className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#090D14] px-3 py-2 text-xs"
+                    className="desk-field w-full"
                   />
                 </div>
                 <div>
@@ -1066,7 +1066,7 @@ export function DailyVisitorsModule() {
                       <img
                         src={convertCivilIdPhotoUrl}
                         alt="Civil ID Preview"
-                        className="h-9 w-14 rounded object-cover border border-slate-300 dark:border-slate-700 shrink-0"
+                        className="h-9 w-14 rounded object-cover border border-desk-line shrink-0"
                       />
                     )}
                   </div>
@@ -1074,8 +1074,8 @@ export function DailyVisitorsModule() {
               </div>
 
               {/* Referral Source */}
-              <div className="pt-2 border-t border-slate-200 dark:border-slate-800 space-y-2">
-                <div className="text-xs font-semibold text-slate-900 dark:text-slate-100">
+              <div className="pt-2 border-t border-desk-line space-y-2">
+                <div className="text-xs font-semibold text-desk-ink">
                   {t.members.referralQuestion} <span className="text-red-500">*</span>
                 </div>
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
@@ -1089,7 +1089,7 @@ export function DailyVisitorsModule() {
                         className={`px-2.5 py-2 rounded-lg text-[11px] font-medium border text-start transition-colors ${
                           selected
                             ? 'border-[#00D9F5] bg-[#00D9F5]/10 text-slate-900 dark:text-[#00D9F5]'
-                            : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-[#090D14] text-slate-600 dark:text-slate-300'
+                            : 'border-desk-line bg-desk-nav text-desk-secondary'
                         }`}
                       >
                         {t.members.referralOptions[src]}
@@ -1102,7 +1102,7 @@ export function DailyVisitorsModule() {
                   value={convertReferralDetails}
                   onChange={(e) => setConvertReferralDetails(e.target.value)}
                   placeholder={t.members.referralDetailsPlaceholder}
-                  className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#090D14] px-3 py-2 text-xs"
+                  className="desk-field w-full"
                 />
               </div>
             </div>
@@ -1118,7 +1118,7 @@ export function DailyVisitorsModule() {
                   value={convertPlanId}
                   onChange={(e) => handleConvertPlanSelect(e.target.value)}
                   data-testid="convert-visitor-plan-select"
-                  className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#090D14] px-3 py-2 text-xs"
+                  className="desk-field w-full"
                 >
                   <option value="">{t.visitors.selectPlanPrompt}</option>
                   {activeMembershipPlans.map((p) => (
@@ -1140,7 +1140,7 @@ export function DailyVisitorsModule() {
                   step="0.001"
                   value={convertDiscount}
                   onChange={(e) => setConvertDiscount(e.target.value)}
-                  className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#090D14] px-3 py-2 text-xs font-mono"
+                  className="desk-field w-full font-mono"
                 />
               </div>
             </div>
@@ -1184,7 +1184,7 @@ export function DailyVisitorsModule() {
                     <span className="text-slate-500 block">
                       {isAr ? 'تاريخ البداية المحفوظ' : 'Original Start Date (Preserved)'}
                     </span>
-                    <span className="font-mono font-bold text-slate-900 dark:text-white">
+                    <span className="font-mono font-bold text-desk-ink">
                       {conversionPreview.profileStartDate}
                     </span>
                   </div>
@@ -1210,7 +1210,7 @@ export function DailyVisitorsModule() {
                     <span className="text-slate-500 block">
                       {isAr ? 'بداية الاشتراك الجديد' : 'New Plan Starts'}
                     </span>
-                    <span className="font-mono font-bold text-slate-900 dark:text-white">
+                    <span className="font-mono font-bold text-desk-ink">
                       {conversionPreview.newPlanStartDate}
                     </span>
                   </div>
@@ -1244,7 +1244,7 @@ export function DailyVisitorsModule() {
                 checked={convertIssueReceipt}
                 onChange={(e) => setConvertIssueReceipt(e.target.checked)}
                 data-testid="convert-issue-receipt-checkbox"
-                className="rounded border-slate-300 dark:border-slate-700"
+                className="rounded border-desk-line"
               />
               <span>{t.visitors.issueMembershipReceipt}</span>
             </label>
@@ -1270,7 +1270,7 @@ export function DailyVisitorsModule() {
                       id="conv-format"
                       value={convertFormat}
                       onChange={(e) => setConvertFormat(e.target.value as ReceiptFormat)}
-                      className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#090D14] px-3 py-2 text-xs"
+                      className="desk-field w-full"
                     >
                       <option value="80mm">{t.billing.format80mm}</option>
                       <option value="A4">{t.billing.formatA4}</option>
@@ -1288,18 +1288,18 @@ export function DailyVisitorsModule() {
                       value={convertRemarks}
                       onChange={(e) => setConvertRemarks(e.target.value)}
                       placeholder={t.billing.remarksPlaceholder}
-                      className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#090D14] px-3 py-2 text-xs focus:outline-none focus:ring-2 focus:ring-[#00D9F5]"
+                      className="desk-field w-full"
                     />
                   </div>
                 </div>
               </div>
             )}
 
-            <div className="flex justify-end gap-2 pt-3 border-t border-slate-200 dark:border-slate-800">
+            <div className="flex justify-end gap-2 pt-3 border-t border-desk-line">
               <button
                 type="button"
                 onClick={() => setConvertTarget(null)}
-                className="px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-xs"
+                className="desk-control text-sm"
               >
                 {t.common.cancel}
               </button>
@@ -1309,7 +1309,7 @@ export function DailyVisitorsModule() {
                   !selectedConvertPlan || (convertIssueReceipt && !hasPermittedMethod)
                 }
                 data-testid="confirm-convert-visitor-btn"
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#00AEEF] text-[#090D14] text-xs font-bold disabled:opacity-40"
+                className="desk-primary text-sm disabled:opacity-40"
               >
                 <UserCheck className="w-3.5 h-3.5" />
                 <span>{t.visitors.convertToMember}</span>

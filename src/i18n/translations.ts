@@ -153,7 +153,7 @@ export const translations = {
       openAttendanceMonitor: 'Open attendance monitor',
     },
     members: {
-      title: 'Members Directory',
+      title: 'Member directory',
       addMember: 'Add Member',
       editMember: 'Edit Member',
       memberCode: 'Member ID',
@@ -250,7 +250,7 @@ export const translations = {
       noneBonus: 'None',
     },
     personalTraining: {
-      title: 'Personal Trainer & Coaching',
+      title: 'Personal training',
       assignPt: 'Assign PT Package',
       logSession: 'Log Session',
       packageNameEn: 'Package Name (EN)',
@@ -275,7 +275,7 @@ export const translations = {
       session45Min: 'Session Duration: 45 Minutes',
     },
     lockers: {
-      title: 'Lockers Management',
+      title: 'Locker management',
       addLocker: 'Add Locker',
       lockerNo: 'Locker #',
       available: 'Available',
@@ -307,7 +307,7 @@ export const translations = {
       showingRange: 'Showing',
     },
     academy: {
-      title: 'Sports & Fitness Academy',
+      title: 'Academy programs',
       addProgram: 'New Academy Program',
       discipline: 'Discipline',
       coach: 'Head Coach',
@@ -328,7 +328,7 @@ export const translations = {
       issueReceiptOnEnroll: 'Issue Paid Receipt on Enrollment',
     },
     visitors: {
-      title: 'Daily Visitors & Short Passes',
+      title: 'Visitors and day passes',
       registerVisitor: 'Register Visitor',
       visitorCode: 'Pass #',
       purpose: 'Visit Purpose / Notes',
@@ -354,7 +354,7 @@ export const translations = {
       planSummary: 'Selected Membership Validity',
     },
     plans: {
-      title: 'Membership Plans',
+      title: 'Membership plans',
       addPlan: 'Add Plan',
       editPlan: 'Edit Plan',
       nameEn: 'Plan Name (English)',
@@ -375,7 +375,7 @@ export const translations = {
       deletePlan: 'Delete Plan',
     },
     billing: {
-      title: 'Billing & Receipts',
+      title: 'Billing and receipts',
       createReceipt: 'New Receipt',
       editReceipt: 'Edit Receipt',
       deleteReceipt: 'Delete Receipt',
@@ -521,7 +521,7 @@ export const translations = {
       zktecoUnknownFaceTest: 'Test Unknown Face',
     },
     trainers: {
-      title: 'Trainers & Staff',
+      title: 'Trainers and staff',
       addStaff: 'Add Staff Member',
       editStaff: 'Edit Staff Member',
       removeStaff: 'Remove Staff',
@@ -571,7 +571,7 @@ export const translations = {
       deleteAttendance: 'Delete Log',
     },
     inventory: {
-      title: 'Inventory & Store',
+      title: 'Store inventory',
       addProduct: 'Add Product',
       editProduct: 'Edit Product',
       deleteProduct: 'Delete Product',
@@ -593,7 +593,7 @@ export const translations = {
       deleteAdj: 'Delete Log',
     },
     reports: {
-      title: 'Reports & Analytics',
+      title: 'Reports',
       dailyCollection: 'Daily Collection',
       monthlyRevenue: 'Monthly Revenue',
       quarterlyRevenue: 'Quarterly Revenue',
@@ -634,7 +634,7 @@ export const translations = {
       reconcilesToChannels: 'Matches payment channel collections',
     },
     settings: {
-      title: 'Settings & Gym Profile',
+      title: 'Gym settings',
       gymProfile: 'Gym Profile',
       receiptConfig: 'Receipt & Tax Configuration',
       ramadanConfig: 'Ramadan Operating Hours',
@@ -723,7 +723,7 @@ export const translations = {
       membershipPass: 'Active Club Pass',
     },
     support: {
-      title: 'Ragnos Support & System Info',
+      title: 'Ragnos support',
       subtitle: 'Raise technical support tickets, monitor resolution status, and explore Ragnos GymOS & developer details.',
       tabTickets: 'Support Tickets',
       tabAboutRagnos: 'About Ragnos GymOS',
@@ -774,7 +774,7 @@ export const translations = {
         closed: 'Closed',
       },
       aboutRagnosTitle: 'Ragnos GymOS — Kuwait Edition',
-      aboutRagnosDesc: 'The Next Generation Gym Management System engineered specifically for Kuwait fitness clubs, 24-hour gyms, swimming academies, and ZKTeco facial access gates.',
+      aboutRagnosDesc: 'Manage memberships, receipts, attendance and academy programs for fitness clubs in Kuwait.',
       aboutDevTitle: 'About the Developer',
       aboutDevDesc: 'System architecture, engineering credits, and direct developer channels for Ragnos GymOS.',
     },

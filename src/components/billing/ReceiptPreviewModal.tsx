@@ -120,11 +120,8 @@ export function ReceiptPreviewModal({
           type="button"
           onClick={() => setFormatMode('A4')}
           data-testid="receipt-format-a4-btn"
-          className={`px-2.5 py-1 rounded-md text-xs font-semibold transition-colors ${
-            formatMode === 'A4'
-              ? 'bg-white dark:bg-[#1A2230] text-slate-900 dark:text-[#00D9F5] shadow-sm'
-              : 'text-slate-500 hover:text-slate-800 dark:hover:text-slate-200'
-          }`}
+          aria-pressed={formatMode === 'A4'}
+          className="desk-choice"
         >
           {t.billing.formatA4}
         </button>
@@ -132,11 +129,8 @@ export function ReceiptPreviewModal({
           type="button"
           onClick={() => setFormatMode('80mm')}
           data-testid="receipt-format-80mm-btn"
-          className={`px-2.5 py-1 rounded-md text-xs font-semibold transition-colors ${
-            formatMode === '80mm'
-              ? 'bg-white dark:bg-[#1A2230] text-slate-900 dark:text-[#00D9F5] shadow-sm'
-              : 'text-slate-500 hover:text-slate-800 dark:hover:text-slate-200'
-          }`}
+          aria-pressed={formatMode === '80mm'}
+          className="desk-choice"
         >
           {t.billing.format80mm}
         </button>
@@ -149,7 +143,7 @@ export function ReceiptPreviewModal({
           value={docLang}
           onChange={(e) => setDocLang(e.target.value as PrintDocLanguage)}
           data-testid="receipt-doc-lang-select"
-          className="rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-[#090D14] px-2 py-1 text-xs font-medium"
+          className="desk-field font-medium"
         >
           <option value="bilingual">{t.printStudio.bilingual}</option>
           <option value="en">{t.printStudio.englishOnly}</option>
@@ -164,7 +158,7 @@ export function ReceiptPreviewModal({
           value={copyType}
           onChange={(e) => setCopyType(e.target.value as ReceiptCopyType)}
           data-testid="receipt-copy-select"
-          className="rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-[#090D14] px-2 py-1 text-xs font-medium"
+          className="desk-field font-medium"
         >
           <option value="original">{t.printStudio.copyOriginal}</option>
           <option value="accounting">{t.printStudio.copyAccounting}</option>
@@ -235,7 +229,7 @@ export function ReceiptPreviewModal({
         <div
           dir={dir}
           data-testid="receipt-print-sheet"
-          className="print-area print-thermal-80mm bg-white text-black border border-slate-300 shadow-sm w-[308px] sm:w-[320px] p-4 sm:p-5 print:w-[74mm] print:max-w-none print:p-0 text-[11px] leading-snug"
+          className="print-area print-thermal-80mm bg-white text-black border border-slate-300 w-[308px] sm:w-[320px] p-4 sm:p-5 print:w-[74mm] print:max-w-none print:p-0 text-[11px] leading-snug"
         >
           {/* Centered Club Header */}
           <div className="flex flex-col items-center text-center pb-3 print:pb-2 border-b-2 border-black">
@@ -525,10 +519,10 @@ export function ReceiptPreviewModal({
         <div
           dir={dir}
           data-testid="receipt-print-sheet"
-          className="print-area bg-white text-slate-900 border border-slate-200 shadow-sm w-[680px] sm:w-full max-w-[794px] overflow-hidden print:w-full print:max-w-none text-xs"
+          className="print-area bg-white text-slate-900 border border-slate-300 w-[680px] sm:w-full max-w-[794px] overflow-hidden print:w-full print:max-w-none text-xs"
         >
           {/* Executive Cyan Accent Bar */}
-          <div className="h-2 w-full bg-gradient-to-r from-[#0077B6] via-[#00AEEF] to-[#38BDF8]" />
+          <div className="h-1 w-full bg-[#006484]" />
 
           <div className="p-6 sm:p-8 print:p-0 print:pt-2">
             {/* Executive Club Header */}

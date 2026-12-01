@@ -9,6 +9,7 @@ import {
 } from '../../lib/printFormatting';
 import type { GymProfileSnapshot, Language } from '../../types/ragnos';
 import { BrandLogo } from './BrandLogo';
+import { useDialogFocus } from './useDialogFocus';
 
 /**
  * Dynamically injects an @page CSS rule matching the active print preview preset
@@ -67,14 +68,7 @@ export function PrintPreviewShell({
 }) {
   const sheetContainerRef = useRef<HTMLDivElement>(null);
   const [exportingPdf, setExportingPdf] = useState(false);
-
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [onClose]);
+  const dialogRef = useDialogFocus(true, onClose);
 
   const findPrintableElement = (): HTMLElement | null => {
     return (
@@ -138,41 +132,41 @@ export function PrintPreviewShell({
     downloadLabel ?? (language === 'ar' ? 'تحميل PDF' : 'Download PDF');
 
   return (
-    <div
-      className="print-overlay fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-5 bg-black/75 backdrop-blur-[2px] overflow-y-auto"
-      role="dialog"
-      aria-modal="true"
-      aria-label={title}
-    >
+    <div className="print-overlay fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-black/65 p-3 sm:p-5">
       <div
-        className={`print-dialog w-full ${maxWidth} rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-200/95 dark:bg-[#0B0F17] shadow-2xl my-auto max-h-[96vh] sm:max-h-[94vh] flex flex-col`}
+        ref={dialogRef}
+        role="dialog"
+        aria-modal="true"
+        aria-label={title}
+        tabIndex={-1}
+        data-desk-dialog
+        className={`print-dialog my-auto flex max-h-[94dvh] min-w-0 w-full flex-col overflow-hidden rounded-2xl border border-desk-line bg-desk-raised text-desk-ink outline-none ${maxWidth}`}
       >
-        {/* Studio Toolbar */}
-        <div className="no-print px-3.5 sm:px-5 py-2.5 sm:py-3 border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11161F] rounded-t-2xl space-y-2.5 shrink-0">
-          <div className="flex flex-wrap items-center justify-between gap-2 sm:gap-3">
-            <div className="min-w-0 flex-1">
-              <div className="text-xs sm:text-sm font-bold text-slate-900 dark:text-white truncate">
+        <div className="no-print shrink-0 space-y-3 border-b border-desk-line bg-desk-panel px-4 py-3 sm:px-5">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="min-w-0 basis-full sm:flex-1 sm:basis-auto">
+              <h2 className="text-base font-medium leading-tight">
                 {title}
-              </div>
+              </h2>
               {subtitle && (
-                <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                <p className="mt-1 text-sm text-desk-muted">
                   {subtitle}
-                </div>
+                </p>
               )}
             </div>
 
-            <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+            <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
                 onClick={handleDownloadPdf}
                 disabled={exportingPdf}
                 data-testid={downloadTestId}
-                className="inline-flex items-center gap-1.5 px-3 sm:px-4 py-1.5 rounded-xl bg-[#00AEEF] hover:bg-[#00D9F5] disabled:opacity-60 text-[#090D14] text-xs font-bold shadow-sm transition-colors whitespace-nowrap"
+                className="desk-primary text-sm whitespace-nowrap"
               >
                 {exportingPdf ? (
-                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  <Loader2 size={16} strokeWidth={1.5} className="animate-spin" />
                 ) : (
-                  <Download className="h-3.5 w-3.5" />
+                  <Download size={16} strokeWidth={1.5} />
                 )}
                 <span>
                   {exportingPdf
@@ -186,31 +180,31 @@ export function PrintPreviewShell({
                 type="button"
                 onClick={handleSafePrint}
                 data-testid={printTestId}
-                className="inline-flex items-center gap-1.5 px-3 sm:px-3.5 py-1.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#161D29] hover:border-[#00AEEF] text-slate-800 dark:text-slate-100 text-xs font-semibold transition-colors whitespace-nowrap"
+                className="desk-control text-sm whitespace-nowrap"
               >
-                <Printer className="h-3.5 w-3.5" />
+                <Printer size={16} strokeWidth={1.5} />
                 <span>{printLabel}</span>
               </button>
               <button
                 type="button"
                 onClick={onClose}
-                aria-label="Close print preview"
-                className="h-8 w-8 rounded-lg flex items-center justify-center text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+                aria-label={language === 'ar' ? 'إغلاق معاينة الطباعة' : 'Close print preview'}
+                className="desk-control w-9 shrink-0 px-0"
               >
-                <X className="h-4 w-4" />
+                <X size={16} strokeWidth={1.5} aria-hidden="true" />
               </button>
             </div>
           </div>
 
           {toolbarControls && (
-            <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-200/80 dark:border-slate-800/80 text-xs">
+            <div className="flex flex-wrap items-center gap-2 border-t border-desk-line pt-3 text-sm">
               {toolbarControls}
             </div>
           )}
         </div>
 
         {noticeText && (
-          <div className="no-print px-3.5 sm:px-5 py-1.5 bg-cyan-50 dark:bg-cyan-950/30 border-b border-cyan-200/70 dark:border-cyan-900/40 text-[11px] text-cyan-900 dark:text-cyan-200 shrink-0">
+          <div className="no-print shrink-0 border-b border-desk-line bg-desk-nav px-4 py-2 text-xs text-desk-muted sm:px-5">
             {noticeText}
           </div>
         )}
@@ -258,8 +252,7 @@ export function PrintLetterhead({
 
   return (
     <div className="print-avoid-break">
-      {/* Top Executive Accent Strip */}
-      <div className="h-1.5 w-full bg-gradient-to-r from-[#0077B6] via-[#00AEEF] to-[#0077B6] rounded-t-sm mb-4 print:mb-3" />
+      <div className="mb-4 h-1 w-full bg-[#006484] print:mb-3" />
 
       <div className="flex flex-nowrap items-start justify-between gap-4 pb-4 print:pb-3 border-b-2 border-slate-900">
         {/* Club Identity */}

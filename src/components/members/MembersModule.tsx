@@ -738,11 +738,11 @@ export function MembersModule() {
   };
 
   return (
-    <div className="space-y-5">
-      <div className="flex flex-wrap items-center justify-between gap-3">
+    <div className="space-y-6">
+      <div className="desk-module-header">
         <div>
-          <h1 className="text-xl font-bold tracking-tight">{t.members.title}</h1>
-          <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+          <h1 className="desk-heading">{t.members.title}</h1>
+          <p className="desk-caption">
             {!canViewUnmaskedCivilId
               ? t.members.civilIdMaskedNote
               : `${filteredMembers.length} ${t.nav.members}`}
@@ -755,7 +755,7 @@ export function MembersModule() {
               type="button"
               onClick={() => setExportModalOpen(true)}
               data-testid="export-members-btn"
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-desk-panel hover:border-[#00D9F5] text-xs font-semibold transition-colors whitespace-nowrap"
+              className="desk-control text-sm whitespace-nowrap"
             >
               <Download className="h-3.5 w-3.5 text-[#00AEEF]" />
               <span>{t.members.exportMembers}</span>
@@ -772,7 +772,7 @@ export function MembersModule() {
                   setImportModalOpen(true);
                 }}
                 data-testid="import-members-btn"
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-desk-panel hover:border-[#00D9F5] text-xs font-semibold transition-colors whitespace-nowrap"
+                className="desk-control text-sm whitespace-nowrap"
               >
                 <Upload className="h-3.5 w-3.5 text-[#FF6B2C]" />
                 <span>{t.members.importMembers}</span>
@@ -780,7 +780,7 @@ export function MembersModule() {
               <button
                 type="button"
                 onClick={openAddModal}
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#00AEEF] hover:bg-[#00D9F5] text-[#090D14] text-xs font-semibold transition-colors whitespace-nowrap"
+                className="desk-primary text-sm whitespace-nowrap"
               >
                 <Plus className="h-4 w-4" />
                 <span>{t.members.addMember}</span>
@@ -791,8 +791,8 @@ export function MembersModule() {
       </div>
 
       {/* Filters & Search Toolbar */}
-      <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-desk-panel p-4 flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-1 p-1 rounded-xl bg-slate-100 dark:bg-[#090D14]">
+      <div className="desk-panel p-4 flex flex-wrap items-center justify-between gap-3">
+        <div className="desk-choices">
           {filterOptions.map((opt) => (
             <button
               key={opt.id}
@@ -801,11 +801,8 @@ export function MembersModule() {
                 setFilter(opt.id);
                 setPage(1);
               }}
-              className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors whitespace-nowrap ${
-                filter === opt.id
-                  ? 'bg-white dark:bg-[#1A2230] text-slate-900 dark:text-[#00D9F5] shadow-sm'
-                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-              }`}
+              aria-pressed={filter === opt.id}
+              className="desk-choice whitespace-nowrap"
             >
               {opt.label}
             </button>
@@ -823,13 +820,13 @@ export function MembersModule() {
             }}
             placeholder={t.common.search}
             aria-label={t.common.search}
-            className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#090D14] ps-9 pe-3 py-2 text-xs focus:outline-none focus:ring-2 focus:ring-[#00D9F5]"
+            className="desk-field w-full ps-9 pe-3"
           />
         </div>
       </div>
 
       {/* Members Table */}
-      <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-desk-panel overflow-hidden">
+      <div className="desk-panel overflow-hidden">
         {paginated.length === 0 ? (
           <EmptyState
             title={t.common.emptyTitle}
@@ -839,7 +836,7 @@ export function MembersModule() {
                 <button
                   type="button"
                   onClick={openAddModal}
-                  className="px-4 py-2 rounded-xl bg-[#00AEEF] text-[#090D14] text-xs font-semibold"
+                  className="desk-primary text-sm"
                 >
                   {t.members.addMember}
                 </button>
@@ -850,8 +847,8 @@ export function MembersModule() {
           <div className="overflow-x-auto">
             <table className="w-full text-start border-collapse">
               <thead>
-                <tr className="border-b border-slate-200 dark:border-slate-800 text-[11px] font-semibold text-slate-500 dark:text-slate-400 bg-slate-50/70 dark:bg-[#0E1116]">
-                  <th className="py-3 px-4 text-start">
+                <tr className="desk-table-head">
+                  <th scope="col" className="py-3 px-4 text-start">
                     <button
                       type="button"
                       onClick={() => toggleSort('code')}
@@ -861,7 +858,7 @@ export function MembersModule() {
                       <ArrowUpDown className="h-3 w-3" />
                     </button>
                   </th>
-                  <th className="py-3 px-4 text-start">
+                  <th scope="col" className="py-3 px-4 text-start">
                     <button
                       type="button"
                       onClick={() => toggleSort('name')}
@@ -871,10 +868,10 @@ export function MembersModule() {
                       <ArrowUpDown className="h-3 w-3" />
                     </button>
                   </th>
-                  <th className="py-3 px-4 text-start">{t.members.phone}</th>
-                  <th className="py-3 px-4 text-start">{t.members.civilId}</th>
-                  <th className="py-3 px-4 text-start">{t.members.plan}</th>
-                  <th className="py-3 px-4 text-start">
+                  <th scope="col" className="py-3 px-4 text-start">{t.members.phone}</th>
+                  <th scope="col" className="py-3 px-4 text-start">{t.members.civilId}</th>
+                  <th scope="col" className="py-3 px-4 text-start">{t.members.plan}</th>
+                  <th scope="col" className="py-3 px-4 text-start">
                     <button
                       type="button"
                       onClick={() => toggleSort('endDate')}
@@ -884,19 +881,19 @@ export function MembersModule() {
                       <ArrowUpDown className="h-3 w-3" />
                     </button>
                   </th>
-                  <th className="py-3 px-4 text-start">{t.common.status}</th>
-                  <th className="py-3 px-4 text-end">{t.common.actions}</th>
+                  <th scope="col" className="py-3 px-4 text-start">{t.common.status}</th>
+                  <th scope="col" className="py-3 px-4 text-end">{t.common.actions}</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-200 dark:divide-slate-800/80 text-xs">
+              <tbody className="divide-y divide-desk-line text-xs">
                 {paginated.map((m) => {
                   const plan = plans.find((p) => p.id === m.planId);
                   return (
                     <tr
                       key={m.id}
-                      className="hover:bg-slate-50 dark:hover:bg-[#161D29]/70 transition-colors"
+                      className="hover:bg-desk-raised transition-colors"
                     >
-                      <td className="py-3 px-4 font-mono tabular-nums font-medium text-[#00AEEF]">
+                      <td className="py-3 px-4 font-mono tabular-nums font-medium text-desk-muted">
                         {m.memberCode}
                       </td>
                       <td className="py-3 px-4">
@@ -907,10 +904,10 @@ export function MembersModule() {
                             size="sm"
                           />
                           <div>
-                            <div className="font-medium text-slate-900 dark:text-white">
-                              {language === 'ar' ? m.fullNameAr : m.fullNameEn}
+                            <div className="font-medium text-desk-ink">
+                              <bdi>{language === 'ar' ? m.fullNameAr : m.fullNameEn}</bdi>
                             </div>
-                            <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                            <div className="text-[11px] text-desk-muted">
                               {t.common[m.gender]} ·{' '}
                               {language === 'ar'
                                 ? ({ Kuwaiti: 'كويتي', Egyptian: 'مصري', Saudi: 'سعودي', Lebanese: 'لبناني', Jordanian: 'أردني', Indian: 'هندي' }[
@@ -921,10 +918,10 @@ export function MembersModule() {
                           </div>
                         </div>
                       </td>
-                      <td className="py-3 px-4 font-mono tabular-nums whitespace-nowrap" dir="ltr">
-                        {m.phone}
+                      <td className="py-3 px-4 font-mono tabular-nums whitespace-nowrap">
+                        <bdi dir="ltr">{m.phone}</bdi>
                       </td>
-                      <td className="py-3 px-4 font-mono tabular-nums text-slate-500 dark:text-slate-400">
+                      <td className="py-3 px-4 font-mono tabular-nums text-desk-muted">
                         {maskCivilIdWithPermission(m.civilId, auth.role, canViewUnmaskedCivilId)}
                       </td>
                       <td className="py-3 px-4">
@@ -953,7 +950,7 @@ export function MembersModule() {
                             type="button"
                             onClick={() => setProfileMember(m)}
                             aria-label={`${t.members.viewProfile} ${m.fullNameEn}`}
-                            className="px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 hover:border-[#00D9F5] text-[11px] font-medium inline-flex items-center gap-1"
+                            className="px-2.5 py-1.5 rounded-lg border border-desk-line hover:border-[#00D9F5] text-[11px] font-medium inline-flex items-center gap-1"
                           >
                             <Eye className="h-3 w-3" />
                             <span>{t.members.viewProfile}</span>
@@ -966,7 +963,7 @@ export function MembersModule() {
                                 title={t.common.edit}
                                 aria-label={`${t.common.edit} ${m.fullNameEn}`}
                                 data-testid={`edit-member-${m.memberCode}`}
-                                className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 hover:border-[#00D9F5] text-slate-600 dark:text-slate-300"
+                                className="p-1.5 rounded-lg border border-desk-line hover:border-[#00D9F5] text-desk-secondary"
                               >
                                 <Edit3 className="h-3.5 w-3.5" />
                               </button>
@@ -977,7 +974,7 @@ export function MembersModule() {
                                   title={t.members.cancelMembership}
                                   aria-label={`${t.members.cancelMembership} ${m.fullNameEn}`}
                                   data-testid={`cancel-member-${m.memberCode}`}
-                                  className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 hover:border-amber-500 text-amber-600 dark:text-amber-400"
+                                  className="p-1.5 rounded-lg border border-desk-line hover:border-amber-500 text-amber-600 dark:text-amber-400"
                                 >
                                   <Ban className="h-3.5 w-3.5" />
                                 </button>
@@ -988,7 +985,7 @@ export function MembersModule() {
                                 title={t.members.deleteMember}
                                 aria-label={`${t.members.deleteMember} ${m.fullNameEn}`}
                                 data-testid={`delete-member-${m.memberCode}`}
-                                className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 hover:border-red-500 text-red-500"
+                                className="p-1.5 rounded-lg border border-desk-line hover:border-red-500 text-red-500"
                               >
                                 <Trash2 className="h-3.5 w-3.5" />
                               </button>
@@ -1005,7 +1002,7 @@ export function MembersModule() {
         )}
 
         {/* Pagination */}
-        <div className="px-4 py-3 border-t border-slate-200 dark:border-slate-800 flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
+        <div className="px-4 py-3 border-t border-desk-line flex items-center justify-between text-xs text-desk-muted">
           <span className="tabular-nums">
             {t.common.page} {safePage} {t.common.of} {totalPages} ({filteredMembers.length})
           </span>
@@ -1014,7 +1011,7 @@ export function MembersModule() {
               type="button"
               disabled={safePage <= 1}
               onClick={() => setPage((p) => Math.max(1, p - 1))}
-              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 disabled:opacity-40 hover:border-[#00D9F5]"
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-desk-line disabled:opacity-40 hover:border-[#00D9F5]"
             >
               <ChevronLeft className="h-3.5 w-3.5 rtl:rotate-180" />
               <span>{t.common.previous}</span>
@@ -1023,7 +1020,7 @@ export function MembersModule() {
               type="button"
               disabled={safePage >= totalPages}
               onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 disabled:opacity-40 hover:border-[#00D9F5]"
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-desk-line disabled:opacity-40 hover:border-[#00D9F5]"
             >
               <span>{t.common.next}</span>
               <ChevronRight className="h-3.5 w-3.5 rtl:rotate-180" />
@@ -1050,7 +1047,7 @@ export function MembersModule() {
                 type="text"
                 value={fullNameEn}
                 onChange={(e) => setFullNameEn(e.target.value)}
-                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#090D14] px-3 py-2 text-xs focus:outline-none focus:ring-2 focus:ring-[#00D9F5]"
+                className="desk-field w-full"
               />
               {formErrors.fullNameEn && (
                 <p className="text-[11px] text-red-500 mt-1">{formErrors.fullNameEn}</p>
@@ -1067,7 +1064,7 @@ export function MembersModule() {
                 dir="rtl"
                 value={fullNameAr}
                 onChange={(e) => setFullNameAr(e.target.value)}
-                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#090D14] px-3 py-2 text-xs focus:outline-none focus:ring-2 focus:ring-[#00D9F5]"
+                className="desk-field w-full"
               />
               <ArabicSuggestHelper
                 englishValue={fullNameEn}
@@ -1113,7 +1110,7 @@ export function MembersModule() {
                 id="m-gender"
                 value={gender}
                 onChange={(e) => setGender(e.target.value as GenderSection)}
-                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#090D14] px-3 py-2 text-xs focus:outline-none focus:ring-2 focus:ring-[#00D9F5]"
+                className="desk-field w-full"
               >
                 <option value="men">{t.common.men}</option>
               </select>
@@ -1128,7 +1125,7 @@ export function MembersModule() {
                 type="text"
                 value={nationality}
                 onChange={(e) => setNationality(e.target.value)}
-                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#090D14] px-3 py-2 text-xs focus:outline-none focus:ring-2 focus:ring-[#00D9F5]"
+                className="desk-field w-full"
               />
             </div>
 
@@ -1141,7 +1138,7 @@ export function MembersModule() {
                 type="text"
                 value={address}
                 onChange={(e) => setAddress(e.target.value)}
-                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#090D14] px-3 py-2 text-xs focus:outline-none focus:ring-2 focus:ring-[#00D9F5]"
+                className="desk-field w-full"
               />
               {formErrors.address && (
                 <p className="text-[11px] text-red-500 mt-1">{formErrors.address}</p>
@@ -1171,7 +1168,7 @@ export function MembersModule() {
                 id="m-plan"
                 value={planId}
                 onChange={(e) => handlePlanChange(e.target.value)}
-                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#090D14] px-3 py-2 text-xs focus:outline-none focus:ring-2 focus:ring-[#00D9F5]"
+                className="desk-field w-full"
               >
                 {plans.map((p) => (
                   <option key={p.id} value={p.id}>
@@ -1190,7 +1187,7 @@ export function MembersModule() {
                 type="date"
                 value={dob}
                 onChange={(e) => setDob(e.target.value)}
-                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#090D14] px-3 py-2 text-xs font-mono focus:outline-none focus:ring-2 focus:ring-[#00D9F5]"
+                className="desk-field w-full font-mono"
               />
             </div>
 
@@ -1204,7 +1201,7 @@ export function MembersModule() {
                 placeholder={language === 'ar' ? 'مثال: مهندس بترول' : 'e.g. Petroleum Engineer'}
                 value={occupation}
                 onChange={(e) => setOccupation(e.target.value)}
-                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#090D14] px-3 py-2 text-xs focus:outline-none focus:ring-2 focus:ring-[#00D9F5]"
+                className="desk-field w-full"
               />
             </div>
 
@@ -1237,7 +1234,7 @@ export function MembersModule() {
                   <img
                     src={civilIdPhotoUrl}
                     alt="Civil ID Preview"
-                    className="h-9 w-14 rounded object-cover border border-slate-300 dark:border-slate-700 shrink-0"
+                    className="h-9 w-14 rounded object-cover border border-desk-line shrink-0"
                   />
                 )}
               </div>
@@ -1253,7 +1250,7 @@ export function MembersModule() {
                   type="date"
                   value={endDate}
                   onChange={(e) => setEndDate(e.target.value)}
-                  className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#090D14] px-3 py-2 text-xs font-mono focus:outline-none focus:ring-2 focus:ring-[#00D9F5]"
+                  className="desk-field w-full font-mono"
                 />
               </div>
             )}
@@ -1262,13 +1259,13 @@ export function MembersModule() {
           {/* Acquisition & Referral Container: Where did you hear about the gym? */}
           <div
             data-testid="member-referral-container"
-            className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-[#090D14]/70 p-3.5 space-y-3"
+            className="rounded-xl border border-desk-line bg-desk-nav p-3.5 space-y-3"
           >
             <div>
-              <div className="text-[11px] font-bold uppercase tracking-wider text-[#00AEEF]">
+              <div className="text-sm font-medium text-desk-secondary">
                 {t.members.referralTitle}
               </div>
-              <div className="text-xs font-semibold mt-0.5 text-slate-900 dark:text-slate-100">
+              <div className="text-xs font-semibold mt-0.5 text-desk-ink">
                 {t.members.referralQuestion} <span className="text-red-500">*</span>
               </div>
             </div>
@@ -1284,8 +1281,8 @@ export function MembersModule() {
                     data-testid={`referral-option-${src}`}
                     className={`px-2.5 py-2 rounded-lg border text-[11px] font-medium text-start transition-colors ${
                       selected
-                        ? 'border-[#00D9F5] bg-[#00D9F5]/15 text-[#0077B6] dark:text-[#00D9F5] font-semibold'
-                        : 'border-slate-200 dark:border-slate-700 bg-desk-panel text-slate-600 dark:text-slate-300 hover:border-[#00D9F5]/50'
+                        ? 'border-[#00D9F5] bg-[#00D9F5]/15 text-desk-accent font-semibold'
+                        : 'border-desk-line bg-desk-panel text-desk-secondary hover:border-[#00D9F5]/50'
                     }`}
                   >
                     {t.members.referralOptions[src]}
@@ -1304,22 +1301,22 @@ export function MembersModule() {
                 value={referralDetails}
                 onChange={(e) => setReferralDetails(e.target.value)}
                 placeholder={t.members.referralDetailsPlaceholder}
-                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#090D14] px-3 py-2 text-xs focus:outline-none focus:ring-2 focus:ring-[#00D9F5]"
+                className="desk-field w-full"
               />
             </div>
           </div>
 
-          <div className="flex justify-end gap-2 pt-4 border-t border-slate-200 dark:border-slate-800">
+          <div className="flex justify-end gap-2 pt-4 border-t border-desk-line">
             <button
               type="button"
               onClick={() => setFormModalOpen(false)}
-              className="px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-medium"
+              className="desk-control text-sm"
             >
               {t.common.cancel}
             </button>
             <button
               type="submit"
-              className="px-4 py-2 rounded-xl bg-[#00AEEF] hover:bg-[#00D9F5] text-[#090D14] text-xs font-semibold"
+              className="desk-primary text-sm"
             >
               {t.common.save}
             </button>
@@ -1364,7 +1361,7 @@ export function MembersModule() {
 
           return (
             <div className="space-y-5" data-testid="member-360-profile">
-              <div className="flex flex-wrap items-center justify-between gap-4 pb-4 border-b border-slate-200 dark:border-slate-800">
+              <div className="flex flex-wrap items-center justify-between gap-4 pb-4 border-b border-desk-line">
                 <div className="flex items-center gap-3">
                   <Avatar
                     src={liveProfileMember.photoUrl}
@@ -1381,7 +1378,7 @@ export function MembersModule() {
                         ? liveProfileMember.fullNameAr
                         : liveProfileMember.fullNameEn}
                     </div>
-                    <div className="text-xs text-slate-500 dark:text-slate-400">
+                    <div className="text-xs text-desk-muted">
                       <span dir="ltr">{liveProfileMember.phone}</span> ·{' '}
                       {t.common[liveProfileMember.gender]} · {liveProfileMember.nationality} ·{' '}
                       {liveProfileMember.address}
@@ -1408,7 +1405,7 @@ export function MembersModule() {
                     type="button"
                     data-testid="open-member-pdf-btn"
                     onClick={() => setPrintDossierMember(liveProfileMember)}
-                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-[#00AEEF]/60 bg-[#00AEEF]/10 text-[#0077B6] dark:text-[#00D9F5] hover:bg-[#00AEEF]/20 text-xs font-semibold"
+                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-[#00AEEF]/60 bg-[#00AEEF]/10 text-desk-accent hover:bg-[#00AEEF]/20 text-xs font-semibold"
                   >
                     <Printer className="h-3.5 w-3.5" />
                     <span>{t.printStudio.memberDossierBtn}</span>
@@ -1419,7 +1416,7 @@ export function MembersModule() {
                       <button
                         type="button"
                         onClick={() => openEditModal(liveProfileMember)}
-                        className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 hover:border-[#00D9F5] text-xs font-medium"
+                        className="desk-control text-sm"
                       >
                         <Edit3 className="h-3.5 w-3.5" />
                         <span>{t.common.edit}</span>
@@ -1462,7 +1459,7 @@ export function MembersModule() {
                               planId: liveProfileMember.planId,
                             });
                           }}
-                          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#00AEEF] text-[#090D14] text-xs font-semibold"
+                          className="desk-primary text-sm"
                         >
                           <RefreshCw className="h-3.5 w-3.5" />
                           <span>{t.members.renew}</span>
@@ -1471,7 +1468,7 @@ export function MembersModule() {
                           type="button"
                           data-testid="profile-upgrade-member-btn"
                           onClick={() => openUpgradeModal(liveProfileMember)}
-                          className="px-3 py-1.5 rounded-lg border border-[#00AEEF]/60 bg-[#00AEEF]/10 text-[#0077B6] dark:text-[#00D9F5] hover:bg-[#00AEEF]/20 text-xs font-semibold"
+                          className="px-3 py-1.5 rounded-lg border border-[#00AEEF]/60 bg-[#00AEEF]/10 text-desk-accent hover:bg-[#00AEEF]/20 text-xs font-semibold"
                         >
                           {t.members.upgrade}
                         </button>
@@ -1496,7 +1493,7 @@ export function MembersModule() {
                         setTransferPhone('');
                         setTransferTarget(liveProfileMember);
                       }}
-                      className="px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-medium"
+                      className="desk-control text-sm"
                     >
                       {t.members.transfer}
                     </button>
@@ -1526,7 +1523,7 @@ export function MembersModule() {
               {/* Active Plan & Assigned Coach Card */}
               <div className="p-4 rounded-xl bg-[#00AEEF]/[0.06] border border-[#00D9F5]/30 flex flex-wrap items-center justify-between gap-4 text-xs">
                 <div>
-                  <div className="text-[11px] uppercase tracking-wider text-[#00AEEF] font-bold">
+                  <div className="text-sm font-medium text-desk-secondary">
                     {t.members.plan}
                   </div>
                   <div className="text-sm font-bold mt-0.5">
@@ -1536,7 +1533,7 @@ export function MembersModule() {
                         : memberPlan.nameEn
                       : '—'}
                   </div>
-                  <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-1 font-mono tabular-nums">
+                  <div className="text-[11px] text-desk-muted mt-1 font-mono tabular-nums">
                     {liveProfileMember.startDate} → {liveProfileMember.endDate} ·{' '}
                     {t.members.freeze}: {liveProfileMember.freezeDaysUsed}/
                     {memberPlan?.freezeDaysAllowed ?? 0} {t.common.days}
@@ -1544,12 +1541,12 @@ export function MembersModule() {
                 </div>
                 <div className="text-end space-y-1">
                   {memberPlan && (
-                    <div className="font-mono font-bold text-sm text-[#0077B6] dark:text-[#00D9F5] tabular-nums">
+                    <div className="font-mono font-bold text-sm text-desk-accent tabular-nums">
                       {formatKwd(memberPlan.priceKwd, language)}
                     </div>
                   )}
                   {memberCoach && (
-                    <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                    <div className="text-[11px] text-desk-muted">
                       {t.members.assignedCoach}:{' '}
                       <span className="font-semibold text-slate-800 dark:text-slate-200">
                         {language === 'ar' ? memberCoach.fullNameAr : memberCoach.fullNameEn}
@@ -1607,12 +1604,12 @@ export function MembersModule() {
                 return (
                   <div
                     data-testid="member-gate-sync-panel"
-                    className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/80 dark:bg-[#0B0F17] p-4 space-y-3 text-xs"
+                    className="rounded-xl border border-desk-line bg-slate-50/80 dark:bg-[#0B0F17] p-4 space-y-3 text-xs"
                   >
                     <div className="flex flex-wrap items-center justify-between gap-3">
                       <div className="flex items-center gap-2">
                         <ShieldCheck className="h-4 w-4 text-[#00AEEF]" />
-                        <span className="font-bold text-slate-900 dark:text-white">
+                        <span className="font-bold text-desk-ink">
                           {language === 'ar'
                             ? 'حالة الاشتراك وتزامن بوابة الدخول (ZKBio CVSecurity)'
                             : 'Membership Save & ZKBio CVSecurity Gate Access Sync'}
@@ -1624,7 +1621,7 @@ export function MembersModule() {
                           disabled={isSyncingNow}
                           data-testid="sync-gate-access-btn"
                           onClick={() => void handleSyncGateAccess(liveProfileMember.id)}
-                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#00AEEF] hover:bg-[#00D9F5] disabled:opacity-60 text-[#090D14] text-xs font-semibold transition-colors"
+                          className="desk-primary text-sm disabled:opacity-60"
                         >
                           <Wifi className={`h-3.5 w-3.5 ${isSyncingNow ? 'animate-pulse' : ''}`} />
                           <span>
@@ -1643,7 +1640,7 @@ export function MembersModule() {
                     {/* Two explicit answers: (1) Membership Saved? (2) Access System Received Validity? */}
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                       <div className="rounded-lg border border-emerald-500/30 bg-desk-panel p-3 space-y-1">
-                        <div className="text-[10.5px] uppercase tracking-wider text-slate-500 font-semibold">
+                        <div className="text-xs font-medium text-desk-muted">
                           {language === 'ar' ? '١. هل تم حفظ الاشتراك؟' : '1. Was the membership saved?'}
                         </div>
                         <div className="flex items-center gap-1.5 text-emerald-600 dark:text-emerald-400 font-bold">
@@ -1659,8 +1656,8 @@ export function MembersModule() {
                         </div>
                       </div>
 
-                      <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-desk-panel p-3 space-y-1">
-                        <div className="text-[10.5px] uppercase tracking-wider text-slate-500 font-semibold">
+                      <div className="rounded-lg border border-desk-line bg-desk-panel p-3 space-y-1">
+                        <div className="text-xs font-medium text-desk-muted">
                           {language === 'ar'
                             ? '٢. هل استلم نظام الدخول الصلاحية الجديدة؟'
                             : '2. Has ZKBio received the new validity?'}
@@ -1673,7 +1670,7 @@ export function MembersModule() {
                             {syncBadge.icon}
                             <span>{syncBadge.label}</span>
                           </span>
-                          <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                          <span className="text-[11px] text-desk-muted">
                             {language === 'ar' ? 'توصيل الجهاز:' : 'Device:'}{' '}
                             <strong className="text-slate-700 dark:text-slate-200">{devLabel}</strong>
                           </span>
@@ -1681,7 +1678,7 @@ export function MembersModule() {
                         {latestSyncMessage && (
                           <div
                             data-testid="gate-sync-message"
-                            className="text-[11px] text-slate-600 dark:text-slate-300"
+                            className="text-[11px] text-desk-secondary"
                           >
                             {latestSyncMessage}
                           </div>
@@ -1704,11 +1701,11 @@ export function MembersModule() {
                     </div>
 
                     {syncHistory.length > 0 && (
-                      <div className="pt-2 border-t border-slate-200 dark:border-slate-800 space-y-1">
-                        <div className="text-[10.5px] font-semibold uppercase tracking-wider text-slate-500">
+                      <div className="pt-2 border-t border-desk-line space-y-1">
+                        <div className="text-xs font-medium text-desk-muted">
                           {language === 'ar' ? 'سجل محاولات تزامن البوابة' : 'Recent Gate Sync History'}
                         </div>
-                        <div className="divide-y divide-slate-200 dark:divide-slate-800/80 rounded-lg border border-slate-200 dark:border-slate-800 bg-desk-panel">
+                        <div className="divide-y divide-desk-line rounded-lg border border-desk-line bg-desk-panel">
                           {syncHistory.slice(0, 4).map((entry) => (
                             <div
                               key={entry.id}
@@ -1721,7 +1718,7 @@ export function MembersModule() {
                                 <span className="font-semibold uppercase text-[10px] px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800">
                                   {entry.action}
                                 </span>
-                                <span className="truncate text-slate-600 dark:text-slate-300">
+                                <span className="truncate text-desk-secondary">
                                   {entry.message}
                                 </span>
                               </div>
@@ -1739,7 +1736,7 @@ export function MembersModule() {
 
               {/* Personal & Identity Details */}
               <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3 text-xs">
-                <div className="p-3 rounded-xl bg-slate-50 dark:bg-[#090D14] border border-slate-200 dark:border-slate-800">
+                <div className="p-3 rounded-xl bg-desk-nav border border-desk-line">
                   <div className="text-slate-500">{t.members.civilId}</div>
                   <div className="font-mono font-semibold mt-1">
                     {maskCivilIdWithPermission(
@@ -1749,32 +1746,32 @@ export function MembersModule() {
                     )}
                   </div>
                 </div>
-                <div className="p-3 rounded-xl bg-slate-50 dark:bg-[#090D14] border border-slate-200 dark:border-slate-800">
+                <div className="p-3 rounded-xl bg-desk-nav border border-desk-line">
                   <div className="text-slate-500">{t.members.dob}</div>
                   <div className="font-mono font-semibold mt-1">
                     {liveProfileMember.dob || '—'}
                     {memberAge !== null ? ` (${memberAge} ${t.trainers.yearsOld})` : ''}
                   </div>
                 </div>
-                <div className="p-3 rounded-xl bg-slate-50 dark:bg-[#090D14] border border-slate-200 dark:border-slate-800">
+                <div className="p-3 rounded-xl bg-desk-nav border border-desk-line">
                   <div className="text-slate-500">{t.members.occupation}</div>
                   <div className="font-semibold mt-1">{liveProfileMember.occupation || '—'}</div>
                 </div>
-                <div className="p-3 rounded-xl bg-slate-50 dark:bg-[#090D14] border border-slate-200 dark:border-slate-800">
+                <div className="p-3 rounded-xl bg-desk-nav border border-desk-line">
                   <div className="text-slate-500">{t.members.nationality}</div>
                   <div className="font-semibold mt-1">{liveProfileMember.nationality}</div>
                 </div>
-                <div className="p-3 rounded-xl bg-slate-50 dark:bg-[#090D14] border border-slate-200 dark:border-slate-800">
+                <div className="p-3 rounded-xl bg-desk-nav border border-desk-line">
                   <div className="text-slate-500">{t.members.address}</div>
                   <div className="font-semibold mt-1">{liveProfileMember.address}</div>
                 </div>
-                <div className="p-3 rounded-xl bg-slate-50 dark:bg-[#090D14] border border-slate-200 dark:border-slate-800">
+                <div className="p-3 rounded-xl bg-desk-nav border border-desk-line">
                   <div className="text-slate-500">{t.members.emergencyContact}</div>
                   <div className="font-mono font-semibold mt-1" dir="ltr">
                     {liveProfileMember.emergencyContact}
                   </div>
                 </div>
-                <div className="sm:col-span-2 md:col-span-3 p-3 rounded-xl bg-slate-50 dark:bg-[#090D14] border border-slate-200 dark:border-slate-800">
+                <div className="sm:col-span-2 md:col-span-3 p-3 rounded-xl bg-desk-nav border border-desk-line">
                   <div className="text-slate-500">{t.members.referralQuestion}</div>
                   <div className="font-semibold mt-1">
                     {liveProfileMember.referralSource
@@ -1786,7 +1783,7 @@ export function MembersModule() {
               </div>
 
               {liveProfileMember.civilIdPhotoUrl && (
-                <div className="p-3 rounded-xl bg-slate-50 dark:bg-[#090D14] border border-slate-200 dark:border-slate-800">
+                <div className="p-3 rounded-xl bg-desk-nav border border-desk-line">
                   <div className="text-xs font-medium text-slate-500 mb-2">
                     {t.members.civilIdPhoto}
                   </div>
@@ -1794,7 +1791,7 @@ export function MembersModule() {
                     <img
                       src={liveProfileMember.civilIdPhotoUrl}
                       alt="Member Civil ID"
-                      className="max-h-40 rounded-lg border border-slate-200 dark:border-slate-700 object-contain"
+                      className="max-h-40 rounded-lg border border-desk-line object-contain"
                     />
                   ) : (
                     <div className="text-xs text-amber-600 dark:text-amber-400">
@@ -1810,7 +1807,7 @@ export function MembersModule() {
                   <Lock className="h-3.5 w-3.5 text-[#FF6B2C]" />
                   <span>{t.members.assignedLocker}</span>
                 </h3>
-                <div className="rounded-xl border border-slate-200 dark:border-slate-800 divide-y divide-slate-200 dark:divide-slate-800 text-xs">
+                <div className="rounded-xl border border-desk-line divide-y divide-desk-line text-xs">
                   {memberLockers.length === 0 ? (
                     <div className="p-3 text-slate-500">{t.members.noLockerAssigned}</div>
                   ) : (
@@ -1852,7 +1849,7 @@ export function MembersModule() {
                               <button
                                 type="button"
                                 onClick={() => setUpgradedReceipt(linkedLockerReceipt)}
-                                className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-slate-200 dark:border-slate-700 hover:border-[#00D9F5] text-[10.5px] font-medium"
+                                className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-desk-line hover:border-[#00D9F5] text-[10.5px] font-medium"
                               >
                                 <Printer className="h-3 w-3 text-[#00AEEF]" />
                                 <span>{linkedLockerReceipt.receiptNumber}</span>
@@ -1872,7 +1869,7 @@ export function MembersModule() {
                   <Dumbbell className="h-3.5 w-3.5 text-[#00AEEF]" />
                   <span>{t.members.personalTrainingPackages}</span>
                 </h3>
-                <div className="rounded-xl border border-slate-200 dark:border-slate-800 divide-y divide-slate-200 dark:divide-slate-800 text-xs">
+                <div className="rounded-xl border border-desk-line divide-y divide-desk-line text-xs">
                   {memberPtPackages.length === 0 ? (
                     <div className="p-3 text-slate-500">{t.members.noPtPackages}</div>
                   ) : (
@@ -1896,7 +1893,7 @@ export function MembersModule() {
                               }
                             />
                           </div>
-                          <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500 dark:text-slate-400">
+                          <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-desk-muted">
                             <span>
                               {t.personalTraining.trainer}:{' '}
                               <strong className="text-slate-700 dark:text-slate-200">
@@ -1918,14 +1915,14 @@ export function MembersModule() {
                     })
                   )}
                   {memberPtLogs.length > 0 && (
-                    <div className="px-3.5 py-2.5 bg-slate-50/70 dark:bg-[#090D14] space-y-1">
+                    <div className="px-3.5 py-2.5 bg-desk-nav space-y-1">
                       <div className="text-[11px] font-semibold text-slate-500">
                         {t.personalTraining.recentSessions}
                       </div>
                       {memberPtLogs.map((log) => (
                         <div
                           key={log.id}
-                          className="flex items-center justify-between text-[11px] text-slate-600 dark:text-slate-300"
+                          className="flex items-center justify-between text-[11px] text-desk-secondary"
                         >
                           <span>{log.notes}</span>
                           <span className="font-mono text-slate-400">
@@ -1944,7 +1941,7 @@ export function MembersModule() {
                   <GraduationCap className="h-3.5 w-3.5 text-emerald-500" />
                   <span>{t.members.academyEnrollments}</span>
                 </h3>
-                <div className="rounded-xl border border-slate-200 dark:border-slate-800 divide-y divide-slate-200 dark:divide-slate-800 text-xs">
+                <div className="rounded-xl border border-desk-line divide-y divide-desk-line text-xs">
                   {memberAcademy.length === 0 ? (
                     <div className="p-3 text-slate-500">{t.members.noAcademyEnrollments}</div>
                   ) : (
@@ -1987,7 +1984,7 @@ export function MembersModule() {
                   <History className="h-3.5 w-3.5 text-[#00AEEF]" />
                   <span>{t.members.planHistoryTitle}</span>
                 </h3>
-                <div className="rounded-xl border border-slate-200 dark:border-slate-800 divide-y divide-slate-200 dark:divide-slate-800 text-xs">
+                <div className="rounded-xl border border-desk-line divide-y divide-desk-line text-xs">
                   {memberPlanHistory.length === 0 ? (
                     <div className="p-3 text-slate-500">{t.members.noPlanHistory}</div>
                   ) : (
@@ -2013,7 +2010,7 @@ export function MembersModule() {
                               <span
                                 className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase ${
                                   h.action === 'upgrade'
-                                    ? 'bg-[#00AEEF]/15 text-[#0077B6] dark:text-[#00D9F5]'
+                                    ? 'bg-[#00AEEF]/15 text-desk-accent'
                                     : h.action === 'complimentary_days'
                                       ? 'bg-purple-500/15 text-purple-700 dark:text-purple-300'
                                       : h.action === 'visitor_conversion'
@@ -2023,7 +2020,7 @@ export function MembersModule() {
                               >
                                 {actionLabel}
                               </span>
-                              <span className="font-bold text-slate-900 dark:text-white">
+                              <span className="font-bold text-desk-ink">
                                 {h.oldPlanNameEn
                                   ? `${language === 'ar' ? h.oldPlanNameAr : h.oldPlanNameEn} → ${language === 'ar' ? h.newPlanNameAr : h.newPlanNameEn}`
                                   : language === 'ar'
@@ -2035,7 +2032,7 @@ export function MembersModule() {
                               {formatKwd(h.netKwd, language)}
                             </span>
                           </div>
-                          <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500 dark:text-slate-400 font-mono">
+                          <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-desk-muted font-mono">
                             <span>
                               {h.newStartDate} → {h.newEndDate}
                               {h.oldEndDate ? ` (prev ${h.oldEndDate})` : ''} ·{' '}
@@ -2047,7 +2044,7 @@ export function MembersModule() {
                             </span>
                           </div>
                           {h.note && (
-                            <div className="text-[11px] text-slate-600 dark:text-slate-300">
+                            <div className="text-[11px] text-desk-secondary">
                               {h.note}
                             </div>
                           )}
@@ -2062,7 +2059,7 @@ export function MembersModule() {
               {!isTrainer && canViewBilling && (
                 <div>
                   <h3 className="text-xs font-semibold mb-2">{t.members.paymentHistory}</h3>
-                  <div className="rounded-xl border border-slate-200 dark:border-slate-800 divide-y divide-slate-200 dark:divide-slate-800 text-xs">
+                  <div className="rounded-xl border border-desk-line divide-y divide-desk-line text-xs">
                     {memberReceipts.length === 0 ? (
                       <div className="p-3 text-slate-500">{t.common.emptyTitle}</div>
                     ) : (
@@ -2086,7 +2083,7 @@ export function MembersModule() {
               {/* Attendance History */}
               <div>
                 <h3 className="text-xs font-semibold mb-2">{t.members.attendanceHistory}</h3>
-                <div className="rounded-xl border border-slate-200 dark:border-slate-800 divide-y divide-slate-200 dark:divide-slate-800 text-xs">
+                <div className="rounded-xl border border-desk-line divide-y divide-desk-line text-xs">
                   {memberAttendance.length === 0 ? (
                     <div className="p-3 text-slate-500">{t.common.emptyTitle}</div>
                   ) : (
@@ -2144,7 +2141,7 @@ export function MembersModule() {
                 type="text"
                 value={transferNameEn}
                 onChange={(e) => setTransferNameEn(e.target.value)}
-                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#090D14] px-3 py-2 text-xs"
+                className="desk-field w-full"
               />
             </div>
             <div>
@@ -2157,7 +2154,7 @@ export function MembersModule() {
                 dir="rtl"
                 value={transferNameAr}
                 onChange={(e) => setTransferNameAr(e.target.value)}
-                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#090D14] px-3 py-2 text-xs"
+                className="desk-field w-full"
               />
               <ArabicSuggestHelper
                 englishValue={transferNameEn}
@@ -2180,13 +2177,13 @@ export function MembersModule() {
               <button
                 type="button"
                 onClick={() => setTransferTarget(null)}
-                className="px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 text-xs"
+                className="desk-control text-sm"
               >
                 {t.common.cancel}
               </button>
               <button
                 type="submit"
-                className="px-4 py-1.5 rounded-xl bg-[#00AEEF] text-[#090D14] text-xs font-semibold inline-flex items-center gap-1"
+                className="desk-primary text-sm"
               >
                 <UserCheck className="h-3.5 w-3.5" />
                 <span>{t.common.save}</span>
@@ -2217,7 +2214,7 @@ export function MembersModule() {
         confirmTestId="confirm-cancel-member-btn"
       >
         {cancelTarget && (
-          <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#090D14] p-3 text-xs">
+          <div className="rounded-xl border border-desk-line bg-desk-nav p-3 text-xs">
             <div className="font-bold">
               {language === 'ar' ? cancelTarget.fullNameAr : cancelTarget.fullNameEn}
             </div>
@@ -2250,7 +2247,7 @@ export function MembersModule() {
         confirmTestId="confirm-delete-member-btn"
       >
         {deleteTarget && (
-          <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#090D14] p-3 text-xs">
+          <div className="rounded-xl border border-desk-line bg-desk-nav p-3 text-xs">
             <div className="font-bold">
               {language === 'ar' ? deleteTarget.fullNameAr : deleteTarget.fullNameEn}
             </div>
@@ -2267,30 +2264,24 @@ export function MembersModule() {
         maxWidth="max-w-lg"
       >
         <div className="space-y-4">
-          <p className="text-xs text-slate-500 dark:text-slate-400">
+          <p className="text-xs text-desk-muted">
             {t.members.exportSubtitle}
           </p>
 
-          <div className="grid grid-cols-2 gap-2 p-1 rounded-xl bg-slate-100 dark:bg-[#090D14]">
+          <div className="grid grid-cols-2 gap-2 p-1 rounded-xl bg-desk-nav">
             <button
               type="button"
               onClick={() => setExportScope('all')}
-              className={`px-3 py-2 rounded-lg text-xs font-semibold transition-colors ${
-                exportScope === 'all'
-                  ? 'bg-white dark:bg-[#1A2230] text-[#00AEEF] shadow-sm'
-                  : 'text-slate-500'
-              }`}
+              aria-pressed={exportScope === 'all'}
+              className="desk-choice"
             >
               {t.members.exportAll} ({members.length})
             </button>
             <button
               type="button"
               onClick={() => setExportScope('filtered')}
-              className={`px-3 py-2 rounded-lg text-xs font-semibold transition-colors ${
-                exportScope === 'filtered'
-                  ? 'bg-white dark:bg-[#1A2230] text-[#00AEEF] shadow-sm'
-                  : 'text-slate-500'
-              }`}
+              aria-pressed={exportScope === 'filtered'}
+              className="desk-choice"
             >
               {t.members.exportFiltered} ({filteredMembers.length})
             </button>
@@ -2336,13 +2327,13 @@ export function MembersModule() {
                 type="button"
                 onClick={() => handleExportFormat(opt.fmt)}
                 data-testid={`export-format-${opt.fmt}`}
-                className="rounded-xl border border-slate-200 dark:border-slate-800 hover:border-[#00D9F5] bg-slate-50/70 dark:bg-[#090D14] p-3 text-start transition-colors"
+                className="rounded-xl border border-desk-line hover:border-[#00D9F5] bg-desk-nav p-3 text-start transition-colors"
               >
-                <div className="flex items-center gap-1.5 text-xs font-bold text-slate-900 dark:text-white">
+                <div className="flex items-center gap-1.5 text-xs font-bold text-desk-ink">
                   <FileSpreadsheet className="h-3.5 w-3.5 text-[#00AEEF] shrink-0" />
                   <span>{opt.label}</span>
                 </div>
-                <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">
+                <div className="text-[11px] text-desk-muted mt-1">
                   {opt.sub}
                 </div>
               </button>
@@ -2359,11 +2350,11 @@ export function MembersModule() {
         maxWidth="max-w-3xl"
       >
         <div className="space-y-4">
-          <p className="text-xs text-slate-500 dark:text-slate-400">
+          <p className="text-xs text-desk-muted">
             {t.members.importSubtitle}
           </p>
 
-          <label className="block rounded-2xl border-2 border-dashed border-slate-300 dark:border-slate-700 hover:border-[#00D9F5] bg-slate-50/60 dark:bg-[#090D14] p-5 text-center cursor-pointer transition-colors">
+          <label className="block rounded-2xl border-2 border-dashed border-desk-line hover:border-[#00D9F5] bg-desk-nav p-5 text-center cursor-pointer transition-colors">
             <input
               type="file"
               accept=".xlsx,.xls,.xlsm,.xlsb,.ods,.csv,.tsv,.sql,.json,.xml,.txt,*"
@@ -2375,12 +2366,12 @@ export function MembersModule() {
               className="hidden"
             />
             <Upload className="h-6 w-6 text-[#00AEEF] mx-auto mb-2" />
-            <div className="text-xs font-semibold text-slate-900 dark:text-white">
+            <div className="text-xs font-semibold text-desk-ink">
               {importLoading
                 ? 'Reading file...'
                 : importFileName || t.members.selectFile}
             </div>
-            <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">
+            <div className="text-[11px] text-desk-muted mt-1">
               {t.members.selectFileHint}
             </div>
           </label>
@@ -2388,21 +2379,21 @@ export function MembersModule() {
           {importResult && (
             <div className="space-y-3">
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs">
-                <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-2.5">
+                <div className="rounded-xl border border-desk-line p-2.5">
                   <div className="text-[11px] text-slate-500">{t.members.detectedFormat}</div>
                   <div className="font-bold mt-0.5">{importResult.detectedFormat}</div>
                 </div>
-                <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-2.5">
+                <div className="rounded-xl border border-desk-line p-2.5">
                   <div className="text-[11px] text-slate-500">{t.members.validRows}</div>
                   <div className="font-bold font-mono mt-0.5">{importResult.rows.length}</div>
                 </div>
-                <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-2.5">
+                <div className="rounded-xl border border-desk-line p-2.5">
                   <div className="text-[11px] text-slate-500">{t.members.newRecords}</div>
                   <div className="font-bold font-mono text-emerald-600 dark:text-emerald-400 mt-0.5">
                     {importResult.rows.filter((r) => !r.isDuplicate).length}
                   </div>
                 </div>
-                <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-2.5">
+                <div className="rounded-xl border border-desk-line p-2.5">
                   <div className="text-[11px] text-slate-500">{t.members.duplicateRows}</div>
                   <div className="font-bold font-mono text-amber-600 dark:text-amber-400 mt-0.5">
                     {importResult.rows.filter((r) => r.isDuplicate).length}
@@ -2412,7 +2403,7 @@ export function MembersModule() {
 
               {importResult.rows.length > 0 && (
                 <>
-                  <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-3 space-y-2">
+                  <div className="rounded-xl border border-desk-line p-3 space-y-2">
                     <div className="text-xs font-semibold">{t.members.importModeLabel}</div>
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
                       <label className="flex items-center gap-2 cursor-pointer">
@@ -2436,18 +2427,18 @@ export function MembersModule() {
                     </div>
                   </div>
 
-                  <div className="max-h-60 overflow-auto rounded-xl border border-slate-200 dark:border-slate-800">
+                  <div className="max-h-60 overflow-auto rounded-xl border border-desk-line">
                     <table className="w-full text-start border-collapse text-[11px]">
-                      <thead className="sticky top-0 bg-slate-100 dark:bg-[#0E1116] text-slate-600 dark:text-slate-300">
+                      <thead className="sticky top-0 bg-desk-nav text-desk-secondary">
                         <tr>
-                          <th className="py-2 px-3 text-start">{t.members.memberCode}</th>
-                          <th className="py-2 px-3 text-start">{t.members.fullNameEn}</th>
-                          <th className="py-2 px-3 text-start">{t.members.phone}</th>
-                          <th className="py-2 px-3 text-start">{t.members.civilId}</th>
-                          <th className="py-2 px-3 text-start">{t.common.status}</th>
+                          <th scope="col" className="py-2 px-3 text-start">{t.members.memberCode}</th>
+                          <th scope="col" className="py-2 px-3 text-start">{t.members.fullNameEn}</th>
+                          <th scope="col" className="py-2 px-3 text-start">{t.members.phone}</th>
+                          <th scope="col" className="py-2 px-3 text-start">{t.members.civilId}</th>
+                          <th scope="col" className="py-2 px-3 text-start">{t.common.status}</th>
                         </tr>
                       </thead>
-                      <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
+                      <tbody className="divide-y divide-desk-line">
                         {importResult.rows.slice(0, 25).map((row) => (
                           <tr key={`${row.rowIndex}-${row.member.memberCode}`}>
                             <td className="py-1.5 px-3 font-mono font-bold text-[#00AEEF]">
@@ -2487,7 +2478,7 @@ export function MembersModule() {
             <button
               type="button"
               onClick={() => setImportModalOpen(false)}
-              className="px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-xs"
+              className="desk-control text-sm"
             >
               {t.common.cancel}
             </button>
@@ -2496,7 +2487,7 @@ export function MembersModule() {
               disabled={!importResult || importResult.rows.length === 0}
               onClick={handleConfirmImport}
               data-testid="confirm-import-members-btn"
-              className="px-4 py-2 rounded-xl bg-[#00AEEF] hover:bg-[#00D9F5] disabled:opacity-50 text-[#090D14] text-xs font-bold"
+              className="desk-primary text-sm disabled:opacity-50"
             >
               {t.members.importAction}
             </button>
@@ -2590,7 +2581,7 @@ export function MembersModule() {
                       );
                     }
                   }}
-                  className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#090D14] px-3 py-2 text-xs"
+                  className="desk-field w-full"
                 >
                   {plans
                     .filter((p) => p.isActive)
@@ -2616,7 +2607,7 @@ export function MembersModule() {
                   value={upgradeFormat}
                   disabled={!upgradePreview.allowed || isSubmittingUpgrade}
                   onChange={(e) => setUpgradeFormat(e.target.value as ReceiptFormat)}
-                  className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#090D14] px-3 py-2 text-xs"
+                  className="desk-field w-full"
                 >
                   <option value="80mm">{t.billing.format80mm}</option>
                   <option value="A4">{t.billing.formatA4}</option>
@@ -2637,7 +2628,7 @@ export function MembersModule() {
                       setUpgradeProposedStart(e.target.value);
                       upgradeIdemKeyRef.current = freshUpgradeKey(liveUpgradeTarget.id);
                     }}
-                    className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#090D14] px-3 py-2 text-xs font-mono"
+                    className="desk-field w-full font-mono"
                   />
                 </div>
               )}
@@ -2657,7 +2648,7 @@ export function MembersModule() {
                     setUpgradeDiscountKwd(e.target.value);
                     upgradeIdemKeyRef.current = freshUpgradeKey(liveUpgradeTarget.id);
                   }}
-                  className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#090D14] px-3 py-2 text-xs font-mono"
+                  className="desk-field w-full font-mono"
                 />
               </div>
 
@@ -2673,7 +2664,7 @@ export function MembersModule() {
                   disabled={!upgradePreview.allowed || isSubmittingUpgrade}
                   onChange={(e) => setUpgradeDiscountReason(e.target.value)}
                   placeholder={language === 'ar' ? 'سبب الخصم (اختياري)' : 'Optional reason'}
-                  className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#090D14] px-3 py-2 text-xs"
+                  className="desk-field w-full"
                 />
               </div>
             </div>
@@ -2695,7 +2686,7 @@ export function MembersModule() {
               </div>
               <div>
                 <div className="text-[11px] text-slate-500">{t.members.newPlan}</div>
-                <div className="font-bold text-[#0077B6] dark:text-[#00D9F5]">
+                <div className="font-bold text-desk-accent">
                   {language === 'ar' ? upgradePreview.newPlanNameAr : upgradePreview.newPlanNameEn}
                 </div>
               </div>
@@ -2716,7 +2707,7 @@ export function MembersModule() {
               </div>
               <div>
                 <div className="text-[11px] text-slate-500">{t.members.upgradeCoverageDates}</div>
-                <div className="font-mono font-bold text-[#0077B6] dark:text-[#00D9F5]">
+                <div className="font-mono font-bold text-desk-accent">
                   {upgradePreview.upgradeStartDate} → {upgradePreview.upgradeEndDate}
                 </div>
               </div>
@@ -2728,7 +2719,7 @@ export function MembersModule() {
                   {upgradePreview.profileStartDate} → {upgradePreview.profileEndDate}
                 </div>
               </div>
-              <div className="sm:col-span-2 pt-2 border-t border-slate-200 dark:border-slate-800 grid grid-cols-3 gap-2">
+              <div className="sm:col-span-2 pt-2 border-t border-desk-line grid grid-cols-3 gap-2">
                 <div>
                   <div className="text-[11px] text-slate-500">{t.billing.grossAmount}</div>
                   <div className="font-mono font-semibold">
@@ -2753,7 +2744,7 @@ export function MembersModule() {
             {/* Payment Method (Module 7 — Permitted Methods Only) */}
             {upgradePreview.allowed && (
               <div className="space-y-3">
-                <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-[#090D14]/70 p-3.5">
+                <div className="rounded-xl border border-desk-line bg-desk-nav p-3.5">
                   <PaymentMethodSelector
                     amountKwd={upgradePreview.finalPayableKwd}
                     selectedMethodId={upgradeSelectedPm?.id ?? ''}
@@ -2778,7 +2769,7 @@ export function MembersModule() {
                     disabled={isSubmittingUpgrade}
                     onChange={(e) => setUpgradeRemarks(e.target.value)}
                     placeholder={t.billing.remarksPlaceholder}
-                    className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#090D14] px-3 py-2 text-xs focus:outline-none focus:ring-2 focus:ring-[#00D9F5]"
+                    className="desk-field w-full"
                   />
                 </div>
               </div>
@@ -2790,12 +2781,12 @@ export function MembersModule() {
               </p>
             )}
 
-            <div className="flex justify-end gap-2 pt-3 border-t border-slate-200 dark:border-slate-800">
+            <div className="flex justify-end gap-2 pt-3 border-t border-desk-line">
               <button
                 type="button"
                 disabled={isSubmittingUpgrade}
                 onClick={() => setUpgradeTarget(null)}
-                className="px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-xs"
+                className="desk-control text-sm"
               >
                 {t.common.cancel}
               </button>
@@ -2803,7 +2794,7 @@ export function MembersModule() {
                 type="submit"
                 data-testid="confirm-upgrade-plan-btn"
                 disabled={!upgradePreview.allowed || !hasPermittedMethod || isSubmittingUpgrade}
-                className="px-4 py-2 rounded-xl bg-[#00AEEF] hover:bg-[#00D9F5] disabled:opacity-50 text-[#090D14] text-xs font-semibold"
+                className="desk-primary text-sm disabled:opacity-50"
               >
                 {t.members.upgradeConfirmBtn}
               </button>
@@ -2853,7 +2844,7 @@ export function MembersModule() {
                     setCompDays(e.target.value);
                     setCompError(null);
                   }}
-                  className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#090D14] px-3 py-2 text-xs font-mono"
+                  className="desk-field w-full font-mono"
                 />
               </div>
 
@@ -2876,14 +2867,14 @@ export function MembersModule() {
                       ? 'مثال: تعويض صيانة المسبح / تقدير ولاء العضو'
                       : 'e.g. Pool maintenance compensation / loyalty goodwill'
                   }
-                  className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#090D14] px-3 py-2 text-xs"
+                  className="desk-field w-full"
                 />
               </div>
 
               {compPreview && compPreview.ok && (
                 <div
                   data-testid="comp-days-preview"
-                  className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#090D14] p-3.5 grid grid-cols-2 gap-2.5 text-xs"
+                  className="rounded-xl border border-desk-line bg-desk-nav p-3.5 grid grid-cols-2 gap-2.5 text-xs"
                 >
                   <div>
                     <div className="text-[11px] text-slate-500">
@@ -2924,12 +2915,12 @@ export function MembersModule() {
                 </p>
               )}
 
-              <div className="flex justify-end gap-2 pt-3 border-t border-slate-200 dark:border-slate-800">
+              <div className="flex justify-end gap-2 pt-3 border-t border-desk-line">
                 <button
                   type="button"
                   disabled={submittingComp}
                   onClick={() => setCompTarget(null)}
-                  className="px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-xs"
+                  className="desk-control text-sm"
                 >
                   {t.common.cancel}
                 </button>

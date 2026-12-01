@@ -374,36 +374,30 @@ export function TrainersModule() {
   };
 
   return (
-    <div className="space-y-5">
-      <div className="flex flex-wrap items-center justify-between gap-3">
+    <div className="space-y-6">
+      <div className="desk-module-header">
         <div>
-          <h1 className="text-xl font-bold tracking-tight">{t.trainers.title}</h1>
-          <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+          <h1 className="desk-heading">{t.trainers.title}</h1>
+          <p className="desk-caption">
             {staff.length} {t.nav.trainers} · {activeClockedInCount} {t.trainers.loggedIn}
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <div className="flex items-center gap-1 p-1 rounded-xl bg-slate-200/70 dark:bg-[#0E1116]">
+          <div className="desk-choices">
             <button
               type="button"
               onClick={() => setTab('directory')}
-              className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors whitespace-nowrap ${
-                tab === 'directory'
-                  ? 'bg-white dark:bg-[#1A2230] text-slate-900 dark:text-[#00D9F5] shadow-sm'
-                  : 'text-slate-600 dark:text-slate-400'
-              }`}
+              aria-pressed={tab === 'directory'}
+              className="desk-choice whitespace-nowrap"
             >
               {t.trainers.staffDirectory}
             </button>
             <button
               type="button"
               onClick={() => setTab('attendance')}
-              className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors whitespace-nowrap ${
-                tab === 'attendance'
-                  ? 'bg-white dark:bg-[#1A2230] text-slate-900 dark:text-[#00D9F5] shadow-sm'
-                  : 'text-slate-600 dark:text-slate-400'
-              }`}
+              aria-pressed={tab === 'attendance'}
+              className="desk-choice whitespace-nowrap"
             >
               {t.trainers.staffAttendance}
             </button>
@@ -414,7 +408,7 @@ export function TrainersModule() {
               type="button"
               onClick={openAdd}
               data-testid="add-staff-btn"
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#00AEEF] hover:bg-[#00D9F5] text-[#090D14] text-xs font-semibold transition-colors whitespace-nowrap"
+              className="desk-primary text-sm whitespace-nowrap"
             >
               <Plus className="h-4 w-4" />
               <span>{t.trainers.addStaff}</span>
@@ -424,7 +418,7 @@ export function TrainersModule() {
       </div>
 
       {/* Search & Filters Bar (scales to 1,000+ employees by name) */}
-      <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11161F] p-4 flex flex-wrap items-center gap-3">
+      <div className="desk-panel p-4 flex flex-wrap items-center gap-3">
         <div className="relative flex-1 min-w-[240px]">
           <Search className="h-4 w-4 text-slate-400 absolute start-3.5 top-1/2 -translate-y-1/2" />
           <input
@@ -437,7 +431,7 @@ export function TrainersModule() {
             }}
             placeholder={t.trainers.searchPlaceholder}
             data-testid="staff-search-input"
-            className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-[#090D14] ps-10 pe-4 py-2 text-xs focus:outline-none focus:ring-2 focus:ring-[#00D9F5]"
+            className="desk-field w-full ps-10 pe-4"
           />
         </div>
 
@@ -450,7 +444,7 @@ export function TrainersModule() {
                 setRoleFilter(e.target.value as 'all' | StaffRole);
                 setDirPage(1);
               }}
-              className="rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-[#090D14] px-3 py-2 text-xs"
+              className="desk-field"
             >
               <option value="all">{t.trainers.allRoles}</option>
               <option value="Senior Coach">Senior Coach</option>
@@ -466,7 +460,7 @@ export function TrainersModule() {
                 setStatusFilter(e.target.value as 'all' | StaffStatus);
                 setDirPage(1);
               }}
-              className="rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-[#090D14] px-3 py-2 text-xs"
+              className="desk-field"
             >
               <option value="all">{t.trainers.allStatuses}</option>
               <option value="active">{t.common.active}</option>
@@ -476,7 +470,7 @@ export function TrainersModule() {
           </>
         )}
 
-        <div className="text-[11px] font-mono text-slate-500 dark:text-slate-400 ms-auto">
+        <div className="text-[11px] font-mono text-desk-muted ms-auto">
           {tab === 'directory'
             ? `${filteredStaff.length} / ${staff.length}`
             : `${filteredStaffAttendance.length} / ${staffAttendance.length}`}
@@ -493,7 +487,7 @@ export function TrainersModule() {
                 <button
                   type="button"
                   onClick={openAdd}
-                  className="px-4 py-2 rounded-xl bg-[#00AEEF] text-[#090D14] text-xs font-semibold"
+                  className="desk-primary text-sm"
                 >
                   {t.trainers.addStaff}
                 </button>
@@ -507,7 +501,7 @@ export function TrainersModule() {
               <div
                 key={st.id}
                 data-testid={`staff-card-${st.staffCode}`}
-                className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11161F] p-5 flex flex-col justify-between"
+                className="desk-panel p-5 flex flex-col justify-between"
               >
                 <div>
                   <div className="flex items-start justify-between gap-3">
@@ -519,10 +513,10 @@ export function TrainersModule() {
                       />
                       <div className="min-w-0">
                         <div className="flex flex-wrap items-center gap-1.5">
-                          <span className="font-mono text-[10.5px] font-bold px-1.5 py-0.5 rounded bg-[#00AEEF]/15 text-[#0077B6] dark:text-[#00D9F5]">
+                          <span className="font-mono text-[10.5px] font-bold px-1.5 py-0.5 rounded bg-[#00AEEF]/15 text-desk-accent">
                             {st.staffCode}
                           </span>
-                          <span className="inline-flex items-center gap-1 text-[11px] text-slate-500 dark:text-slate-400">
+                          <span className="inline-flex items-center gap-1 text-[11px] text-desk-muted">
                             {st.shiftType === 'day' ? (
                               <Sun className="h-3 w-3 text-amber-500" />
                             ) : (
@@ -537,7 +531,7 @@ export function TrainersModule() {
                           {language === 'ar' ? st.fullNameAr : st.fullNameEn}
                         </h2>
                         <div className="text-xs text-[#00AEEF] font-medium">{st.role}</div>
-                        <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate mt-0.5">
+                        <div className="text-[11px] text-desk-muted truncate mt-0.5">
                           {language === 'ar' ? st.specialtyAr : st.specialtyEn}
                         </div>
                       </div>
@@ -560,7 +554,7 @@ export function TrainersModule() {
                     />
                   </div>
 
-                  <div className="mt-4 pt-4 border-t border-slate-200 dark:border-slate-800 space-y-2 text-xs text-slate-600 dark:text-slate-300">
+                  <div className="mt-4 pt-4 border-t border-desk-line space-y-2 text-xs text-desk-secondary">
                     <div className="flex items-center justify-between gap-2">
                       <span className="inline-flex items-center gap-2 font-mono">
                         <Phone className="h-3.5 w-3.5 text-slate-400" />
@@ -577,7 +571,7 @@ export function TrainersModule() {
                       <span className="truncate">{st.email || '—'}</span>
                     </div>
                     <div className="flex items-center justify-between pt-1">
-                      <span className="inline-flex items-center gap-1.5 text-slate-500 dark:text-slate-400 font-mono">
+                      <span className="inline-flex items-center gap-1.5 text-desk-muted font-mono">
                         <Clock className="h-3.5 w-3.5" />
                         <span>{language === 'ar' ? st.shiftAr : st.shiftEn}</span>
                       </span>
@@ -585,7 +579,7 @@ export function TrainersModule() {
                     </div>
 
                     {/* Upfront Admin-Configured Break Schedule */}
-                    <div className="mt-2 rounded-xl bg-slate-50 dark:bg-[#090D14] border border-slate-200 dark:border-slate-800/80 p-2.5 space-y-1 text-[11px]">
+                    <div className="mt-2 rounded-xl bg-desk-nav border border-desk-line p-2.5 space-y-1 text-[11px]">
                       <div className="flex items-start justify-between gap-2">
                         <span className="text-slate-500 inline-flex items-center gap-1 shrink-0">
                           <Coffee className="h-3 w-3 text-[#00AEEF]" />
@@ -613,12 +607,12 @@ export function TrainersModule() {
                   </div>
                 </div>
 
-                <div className="mt-4 pt-3 border-t border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2">
+                <div className="mt-4 pt-3 border-t border-desk-line flex flex-wrap items-center justify-between gap-2">
                   <button
                     type="button"
                     onClick={() => setIdCardStaff(st)}
                     data-testid={`view-staff-id-${st.staffCode}`}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-medium hover:border-[#00D9F5] text-slate-700 dark:text-slate-200"
+                    className="desk-control text-sm"
                   >
                     <IdCard className="h-3.5 w-3.5 text-[#00AEEF]" />
                     <span>{t.trainers.viewStaffId}</span>
@@ -630,7 +624,7 @@ export function TrainersModule() {
                         type="button"
                         onClick={() => openEdit(st)}
                         data-testid={`edit-staff-${st.staffCode}`}
-                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-medium hover:border-[#00D9F5]"
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-desk-line text-xs font-medium hover:border-[#00D9F5]"
                       >
                         <Edit3 className="h-3.5 w-3.5" />
                         <span>{t.common.edit}</span>
@@ -676,7 +670,7 @@ export function TrainersModule() {
             ))}
           </div>
           {totalDirPages > 1 && (
-            <div className="flex items-center justify-between gap-3 px-4 py-3 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11161F] text-xs">
+            <div className="flex items-center justify-between gap-3 px-4 py-3 desk-panel text-xs">
               <span className="font-mono text-slate-500">
                 {safeDirPage} / {totalDirPages}
               </span>
@@ -685,7 +679,7 @@ export function TrainersModule() {
                   type="button"
                   disabled={safeDirPage <= 1}
                   onClick={() => setDirPage((p) => Math.max(1, p - 1))}
-                  className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 disabled:opacity-40"
+                  className="p-1.5 rounded-lg border border-desk-line disabled:opacity-40"
                 >
                   <ChevronLeft className="h-4 w-4 rtl:rotate-180" />
                 </button>
@@ -693,7 +687,7 @@ export function TrainersModule() {
                   type="button"
                   disabled={safeDirPage >= totalDirPages}
                   onClick={() => setDirPage((p) => Math.min(totalDirPages, p + 1))}
-                  className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 disabled:opacity-40"
+                  className="p-1.5 rounded-lg border border-desk-line disabled:opacity-40"
                 >
                   <ChevronRight className="h-4 w-4 rtl:rotate-180" />
                 </button>
@@ -706,7 +700,7 @@ export function TrainersModule() {
         /* Staff Attendance, Login/Logout & Shift Breaks Monitor */
         <div className="space-y-4">
           {/* Quick Staff Clock-In Bar (searchable by Name) */}
-          <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11161F] p-4 flex flex-wrap items-center justify-between gap-3">
+          <div className="desk-panel p-4 flex flex-wrap items-center justify-between gap-3">
             <div className="flex flex-wrap items-center gap-2 flex-1 min-w-[260px]">
               <input
                 type="search"
@@ -725,14 +719,14 @@ export function TrainersModule() {
                   if (first) setClockInStaffId(first.id);
                 }}
                 placeholder={t.trainers.searchPlaceholder}
-                className="w-48 sm:w-56 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-[#090D14] px-3 py-2 text-xs"
+                className="desk-field w-48 sm:w-56"
               />
               <select
                 id="clockin-staff"
                 aria-label={t.trainers.staffDirectory}
                 value={clockInStaffId}
                 onChange={(e) => setClockInStaffId(e.target.value)}
-                className="flex-1 min-w-[220px] max-w-md rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-[#090D14] px-3 py-2 text-xs"
+                className="desk-field flex-1 min-w-[220px] max-w-md"
               >
                 {clockInOptions.map((st) => (
                   <option key={st.id} value={st.id}>
@@ -752,7 +746,7 @@ export function TrainersModule() {
                 else toast.error(res.message);
               }}
               data-testid="staff-clock-in-btn"
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#00AEEF] hover:bg-[#00D9F5] text-[#090D14] text-xs font-semibold transition-colors whitespace-nowrap"
+              className="desk-primary text-sm whitespace-nowrap"
             >
               <LogIn className="h-3.5 w-3.5" />
               <span>{t.trainers.clockIn}</span>
@@ -760,26 +754,26 @@ export function TrainersModule() {
           </div>
 
           {/* Staff Attendance & Breaks Log Table */}
-          <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11161F] overflow-hidden">
+          <div className="desk-panel overflow-hidden">
             {filteredStaffAttendance.length === 0 ? (
               <EmptyState title={t.common.emptyTitle} description={t.common.emptyDesc} />
             ) : (
               <div className="overflow-x-auto">
                 <table className="w-full text-start border-collapse">
                   <thead>
-                    <tr className="border-b border-slate-200 dark:border-slate-800 text-[11px] font-semibold text-slate-500 dark:text-slate-400 bg-slate-50/70 dark:bg-[#0E1116]">
-                      <th className="py-3 px-4 text-start">{t.members.fullNameEn}</th>
-                      <th className="py-3 px-4 text-start">{t.trainers.shiftType}</th>
-                      <th className="py-3 px-4 text-start">{t.trainers.loginTime}</th>
-                      <th className="py-3 px-4 text-start">{t.trainers.prayerBreak}</th>
-                      <th className="py-3 px-4 text-start">
+                    <tr className="desk-table-head">
+                      <th scope="col" className="py-3 px-4 text-start">{t.members.fullNameEn}</th>
+                      <th scope="col" className="py-3 px-4 text-start">{t.trainers.shiftType}</th>
+                      <th scope="col" className="py-3 px-4 text-start">{t.trainers.loginTime}</th>
+                      <th scope="col" className="py-3 px-4 text-start">{t.trainers.prayerBreak}</th>
+                      <th scope="col" className="py-3 px-4 text-start">
                         {t.trainers.lunchBreak} / {t.trainers.dinnerBreak}
                       </th>
-                      <th className="py-3 px-4 text-start">{t.trainers.logoutTime}</th>
-                      <th className="py-3 px-4 text-end">{t.common.actions}</th>
+                      <th scope="col" className="py-3 px-4 text-start">{t.trainers.logoutTime}</th>
+                      <th scope="col" className="py-3 px-4 text-end">{t.common.actions}</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-slate-200 dark:divide-slate-800/80 text-xs">
+                  <tbody className="divide-y divide-desk-line text-xs">
                     {paginatedStaffAttendance.map((rec) => {
                       const isCancelled = rec.status === 'cancelled';
                       const prayerInProgress = Boolean(rec.prayerBreakStart && !rec.prayerBreakEnd);
@@ -792,7 +786,7 @@ export function TrainersModule() {
                       return (
                         <tr
                           key={rec.id}
-                          className={`hover:bg-slate-50 dark:hover:bg-[#161D29]/70 ${
+                          className={`hover:bg-desk-raised ${
                             isCancelled ? 'opacity-65' : ''
                           }`}
                         >
@@ -844,7 +838,7 @@ export function TrainersModule() {
                                   className={`px-2 py-0.5 rounded border text-[10px] font-medium ${
                                     prayerInProgress
                                       ? 'border-amber-500 text-amber-600 dark:text-amber-400'
-                                      : 'border-slate-300 dark:border-slate-700 hover:border-[#00D9F5]'
+                                      : 'border-desk-line hover:border-[#00D9F5]'
                                   }`}
                                 >
                                   {prayerInProgress ? t.trainers.endBreak : t.trainers.startBreak}
@@ -875,7 +869,7 @@ export function TrainersModule() {
                                   className={`px-2 py-0.5 rounded border text-[10px] font-medium ${
                                     mealInProgress
                                       ? 'border-[#FF6B2C] text-[#FF6B2C]'
-                                      : 'border-slate-300 dark:border-slate-700 hover:border-[#00D9F5]'
+                                      : 'border-desk-line hover:border-[#00D9F5]'
                                   }`}
                                 >
                                   {mealInProgress ? t.trainers.endBreak : t.trainers.startBreak}
@@ -903,7 +897,7 @@ export function TrainersModule() {
                                       `${language === 'ar' ? rec.staffNameAr : rec.staffNameEn} ${t.trainers.clockOut}`
                                     );
                                   }}
-                                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 hover:border-[#FF6B2C] hover:text-[#FF6B2C] text-[11px] font-medium"
+                                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-desk-line hover:border-[#FF6B2C] hover:text-[#FF6B2C] text-[11px] font-medium"
                                 >
                                   <LogOut className="h-3 w-3" />
                                   <span>{t.trainers.clockOut}</span>
@@ -918,7 +912,7 @@ export function TrainersModule() {
                                 onClick={() => openEditStaffAtt(rec)}
                                 aria-label={`${t.trainers.editAttendance} ${rec.staffNameEn}`}
                                 title={t.trainers.editAttendance}
-                                className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 hover:border-[#00D9F5]"
+                                className="p-1.5 rounded-lg border border-desk-line hover:border-[#00D9F5]"
                               >
                                 <Edit3 className="h-3 w-3" />
                               </button>
@@ -953,7 +947,7 @@ export function TrainersModule() {
             )}
           </div>
           {totalAttPages > 1 && (
-            <div className="flex items-center justify-between gap-3 px-4 py-3 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#11161F] text-xs">
+            <div className="flex items-center justify-between gap-3 px-4 py-3 desk-panel text-xs">
               <span className="font-mono text-slate-500">
                 {safeAttPage} / {totalAttPages}
               </span>
@@ -962,7 +956,7 @@ export function TrainersModule() {
                   type="button"
                   disabled={safeAttPage <= 1}
                   onClick={() => setAttPage((p) => Math.max(1, p - 1))}
-                  className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 disabled:opacity-40"
+                  className="p-1.5 rounded-lg border border-desk-line disabled:opacity-40"
                 >
                   <ChevronLeft className="h-4 w-4 rtl:rotate-180" />
                 </button>
@@ -970,7 +964,7 @@ export function TrainersModule() {
                   type="button"
                   disabled={safeAttPage >= totalAttPages}
                   onClick={() => setAttPage((p) => Math.min(totalAttPages, p + 1))}
-                  className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 disabled:opacity-40"
+                  className="p-1.5 rounded-lg border border-desk-line disabled:opacity-40"
                 >
                   <ChevronRight className="h-4 w-4 rtl:rotate-180" />
                 </button>
@@ -1000,7 +994,7 @@ export function TrainersModule() {
                 min={0}
                 value={salaryKwd}
                 onChange={(e) => setSalaryKwd(e.target.value)}
-                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#090D14] px-3 py-2 text-xs font-mono"
+                className="desk-field w-full font-mono"
               />
             </div>
 
@@ -1013,7 +1007,7 @@ export function TrainersModule() {
                 type="text"
                 value={fullNameEn}
                 onChange={(e) => setFullNameEn(e.target.value)}
-                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#090D14] px-3 py-2 text-xs"
+                className="desk-field w-full"
               />
             </div>
             <div>
@@ -1026,7 +1020,7 @@ export function TrainersModule() {
                 dir="rtl"
                 value={fullNameAr}
                 onChange={(e) => setFullNameAr(e.target.value)}
-                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#090D14] px-3 py-2 text-xs"
+                className="desk-field w-full"
               />
               <ArabicSuggestHelper
                 englishValue={fullNameEn}
@@ -1043,7 +1037,7 @@ export function TrainersModule() {
                 id="st-role"
                 value={role}
                 onChange={(e) => setRole(e.target.value as StaffRole)}
-                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#090D14] px-3 py-2 text-xs"
+                className="desk-field w-full"
               >
                 <option value="Senior Coach">Senior Coach</option>
                 <option value="Trainer">Trainer</option>
@@ -1059,7 +1053,7 @@ export function TrainersModule() {
                 id="st-status"
                 value={status}
                 onChange={(e) => setStatus(e.target.value as StaffStatus)}
-                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#090D14] px-3 py-2 text-xs"
+                className="desk-field w-full"
               >
                 <option value="active">{t.common.active}</option>
                 <option value="on_leave">{t.common.onLeave}</option>
@@ -1094,7 +1088,7 @@ export function TrainersModule() {
                 type="email"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#090D14] px-3 py-2 text-xs"
+                className="desk-field w-full"
               />
             </div>
             <div>
@@ -1113,7 +1107,7 @@ export function TrainersModule() {
                 type="date"
                 value={dob}
                 onChange={(e) => setDob(e.target.value)}
-                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#090D14] px-3 py-2 text-xs font-mono"
+                className="desk-field w-full font-mono"
               />
             </div>
             <div>
@@ -1125,7 +1119,7 @@ export function TrainersModule() {
                 type="date"
                 value={hireDate}
                 onChange={(e) => setHireDate(e.target.value)}
-                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#090D14] px-3 py-2 text-xs font-mono"
+                className="desk-field w-full font-mono"
               />
             </div>
             <div>
@@ -1137,7 +1131,7 @@ export function TrainersModule() {
                 type="date"
                 value={idCardValidThru}
                 onChange={(e) => setIdCardValidThru(e.target.value)}
-                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#090D14] px-3 py-2 text-xs font-mono"
+                className="desk-field w-full font-mono"
               />
               <div className="mt-1 text-[10px] text-slate-400 font-mono" dir="ltr">
                 Auto: {computeActiveStaffIdDates({ hireDate, todayIso: TODAY_ISO }).validThru}
@@ -1153,7 +1147,7 @@ export function TrainersModule() {
                 type="text"
                 value={nationality}
                 onChange={(e) => setNationality(e.target.value)}
-                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#090D14] px-3 py-2 text-xs"
+                className="desk-field w-full"
               />
             </div>
             <div>
@@ -1166,7 +1160,7 @@ export function TrainersModule() {
                 placeholder={settings.addressEn || 'Kuwait'}
                 value={address}
                 onChange={(e) => setAddress(e.target.value)}
-                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#090D14] px-3 py-2 text-xs"
+                className="desk-field w-full"
               />
             </div>
             <div className="sm:col-span-2">
@@ -1177,7 +1171,7 @@ export function TrainersModule() {
                 id="st-gender"
                 value={genderAssignment}
                 onChange={(e) => setGenderAssignment(e.target.value as PlanGenderEligibility)}
-                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#090D14] px-3 py-2 text-xs"
+                className="desk-field w-full"
               >
                 <option value="men">{t.common.men}</option>
               </select>
@@ -1198,7 +1192,7 @@ export function TrainersModule() {
                   id="st-shift-type"
                   value={shiftType}
                   onChange={(e) => handleShiftTypeChange(e.target.value as ShiftType)}
-                  className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#090D14] px-3 py-2 text-xs"
+                  className="desk-field w-full"
                 >
                   <option value="day">{t.trainers.dayShift}</option>
                   <option value="night">{t.trainers.nightShift}</option>
@@ -1213,7 +1207,7 @@ export function TrainersModule() {
                   type="text"
                   value={shiftEn}
                   onChange={(e) => setShiftEn(e.target.value)}
-                  className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#090D14] px-3 py-2 text-xs font-mono"
+                  className="desk-field w-full font-mono"
                 />
               </div>
               <div>
@@ -1225,7 +1219,7 @@ export function TrainersModule() {
                   type="text"
                   value={prayerBreakTime}
                   onChange={(e) => setPrayerBreakTime(e.target.value)}
-                  className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#090D14] px-3 py-2 text-xs font-mono"
+                  className="desk-field w-full font-mono"
                 />
               </div>
               <div>
@@ -1237,7 +1231,7 @@ export function TrainersModule() {
                   type="text"
                   value={mealBreakTime}
                   onChange={(e) => setMealBreakTime(e.target.value)}
-                  className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#090D14] px-3 py-2 text-xs font-mono"
+                  className="desk-field w-full font-mono"
                 />
               </div>
             </div>
@@ -1253,7 +1247,7 @@ export function TrainersModule() {
                 type="text"
                 value={specialtyEn}
                 onChange={(e) => setSpecialtyEn(e.target.value)}
-                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#090D14] px-3 py-2 text-xs"
+                className="desk-field w-full"
               />
             </div>
             <div>
@@ -1266,7 +1260,7 @@ export function TrainersModule() {
                 dir="rtl"
                 value={specialtyAr}
                 onChange={(e) => setSpecialtyAr(e.target.value)}
-                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#090D14] px-3 py-2 text-xs"
+                className="desk-field w-full"
               />
               <ArabicSuggestHelper
                 englishValue={specialtyEn}
@@ -1288,17 +1282,17 @@ export function TrainersModule() {
             </div>
           </div>
 
-          <div className="flex justify-end gap-2 pt-3 border-t border-slate-200 dark:border-slate-800">
+          <div className="flex justify-end gap-2 pt-3 border-t border-desk-line">
             <button
               type="button"
               onClick={() => setModalOpen(false)}
-              className="px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-xs"
+              className="desk-control text-sm"
             >
               {t.common.cancel}
             </button>
             <button
               type="submit"
-              className="px-4 py-2 rounded-xl bg-[#00AEEF] text-[#090D14] text-xs font-semibold"
+              className="desk-primary text-sm"
             >
               {t.common.save}
             </button>
@@ -1343,18 +1337,15 @@ export function TrainersModule() {
           return (
             <div className="space-y-4">
               {/* Print Mode Controls */}
-              <div className="no-print flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-slate-200 dark:border-slate-800">
+              <div className="no-print flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-desk-line">
                 <div className="flex flex-wrap items-center gap-2">
-                  <div className="flex items-center gap-1 p-1 rounded-lg bg-slate-100 dark:bg-[#090D14]">
+                  <div className="desk-choices">
                     <button
                       type="button"
                       onClick={() => setIdCardLayout('a4-id-sheet')}
                       data-testid="id-layout-a4-btn"
-                      className={`px-2.5 py-1 rounded-md text-xs font-semibold ${
-                        idCardLayout === 'a4-id-sheet'
-                          ? 'bg-white dark:bg-[#1A2230] text-slate-900 dark:text-[#00D9F5] shadow-sm'
-                          : 'text-slate-500'
-                      }`}
+                      aria-pressed={idCardLayout === 'a4-id-sheet'}
+                      className="desk-choice"
                     >
                       {t.printStudio.a4Cutout}
                     </button>
@@ -1362,42 +1353,33 @@ export function TrainersModule() {
                       type="button"
                       onClick={() => setIdCardLayout('cr80-portrait')}
                       data-testid="id-layout-cr80-btn"
-                      className={`px-2.5 py-1 rounded-md text-xs font-semibold ${
-                        idCardLayout === 'cr80-portrait'
-                          ? 'bg-white dark:bg-[#1A2230] text-slate-900 dark:text-[#00D9F5] shadow-sm'
-                          : 'text-slate-500'
-                      }`}
+                      aria-pressed={idCardLayout === 'cr80-portrait'}
+                      className="desk-choice"
                     >
                       {t.printStudio.cr80Direct}
                     </button>
                   </div>
 
-                  <div className="flex items-center gap-1 p-1 rounded-lg bg-slate-100 dark:bg-[#090D14]">
+                  <div className="desk-choices">
                     <button
                       type="button"
                       onClick={() => setIdCardSides('both')}
-                      className={`px-2.5 py-1 rounded-md text-xs font-medium ${
-                        idCardSides === 'both'
-                          ? 'bg-white dark:bg-[#1A2230] text-slate-900 dark:text-[#00D9F5] shadow-sm'
-                          : 'text-slate-500'
-                      }`}
+                      aria-pressed={idCardSides === 'both'}
+                      className="desk-choice"
                     >
                       {t.printStudio.frontSide} + {t.printStudio.backSide}
                     </button>
                     <button
                       type="button"
                       onClick={() => setIdCardSides('front')}
-                      className={`px-2.5 py-1 rounded-md text-xs font-medium ${
-                        idCardSides === 'front'
-                          ? 'bg-white dark:bg-[#1A2230] text-slate-900 dark:text-[#00D9F5] shadow-sm'
-                          : 'text-slate-500'
-                      }`}
+                      aria-pressed={idCardSides === 'front'}
+                      className="desk-choice"
                     >
                       {t.printStudio.frontSide}
                     </button>
                   </div>
 
-                  <label className="inline-flex items-center gap-1.5 text-[11px] text-slate-600 dark:text-slate-300">
+                  <label className="inline-flex items-center gap-1.5 text-[11px] text-desk-secondary">
                     <span>{t.printStudio.docLanguage}:</span>
                     <select
                       value={idCardDocLang}
@@ -1405,7 +1387,7 @@ export function TrainersModule() {
                         setIdCardDocLang(e.target.value as 'bilingual' | 'en' | 'ar')
                       }
                       data-testid="staff-id-doc-lang-select"
-                      className="rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-[#090D14] px-2 py-1 text-xs font-medium"
+                      className="desk-field font-medium"
                     >
                       <option value="bilingual">{t.printStudio.bilingual}</option>
                       <option value="en">{t.printStudio.englishOnly}</option>
@@ -1431,7 +1413,7 @@ export function TrainersModule() {
                       }
                     }}
                     data-testid="download-staff-id-pdf-btn"
-                    className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-[#00AEEF] hover:bg-[#00D9F5] text-[#090D14] text-xs font-bold shadow-sm"
+                    className="desk-primary text-sm"
                   >
                     <Download className="h-3.5 w-3.5" />
                     <span>{t.printStudio.downloadPdf}</span>
@@ -1454,7 +1436,7 @@ export function TrainersModule() {
                       });
                     }}
                     data-testid="print-staff-id-btn"
-                    className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#161D29] hover:border-[#00AEEF] text-slate-800 dark:text-slate-100 text-xs font-semibold"
+                    className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl border border-desk-line bg-white dark:bg-[#161D29] hover:border-[#00AEEF] text-slate-800 dark:text-slate-100 text-xs font-semibold"
                   >
                     <Printer className="h-3.5 w-3.5" />
                     <span>{t.trainers.printIdCard}</span>
@@ -1496,7 +1478,7 @@ export function TrainersModule() {
                     >
                       <div className="rounded-xl overflow-hidden border border-slate-300 bg-white flex flex-col h-full">
                         {/* Lanyard Slot & Corporate Brand Banner */}
-                        <div className="bg-gradient-to-br from-[#0B1220] via-[#101B2E] to-[#0B1220] text-white px-4 pt-2.5 pb-3.5 relative border-b-4 border-[#00AEEF]">
+                        <div className="bg-[#191c1d] text-white px-4 pt-2.5 pb-3.5 relative border-b-2 border-[#006484]">
                           <div className="mx-auto w-14 h-2 rounded-full bg-slate-800 border border-slate-600 mb-2.5" />
                           <div className="flex items-start justify-between gap-2">
                             <div className="flex items-center gap-2 min-w-0 flex-1">
@@ -1813,10 +1795,10 @@ export function TrainersModule() {
       >
         {removeTarget && (
           <div className="space-y-4">
-            <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+            <p className="text-xs text-desk-secondary leading-relaxed">
               {t.trainers.confirmRemoveDesc}
             </p>
-            <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#090D14] p-3 flex items-center gap-3">
+            <div className="rounded-xl border border-desk-line bg-desk-nav p-3 flex items-center gap-3">
               <Avatar
                 src={removeTarget.photoUrl}
                 name={language === 'ar' ? removeTarget.fullNameAr : removeTarget.fullNameEn}
@@ -1835,7 +1817,7 @@ export function TrainersModule() {
               <button
                 type="button"
                 onClick={() => setRemoveTarget(null)}
-                className="px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-xs"
+                className="desk-control text-sm"
               >
                 {t.common.cancel}
               </button>
@@ -1894,7 +1876,7 @@ export function TrainersModule() {
                 type="text"
                 value={attLoginTime}
                 onChange={(e) => setAttLoginTime(e.target.value)}
-                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#090D14] px-3 py-2 text-xs font-mono"
+                className="desk-field w-full font-mono"
               />
             </div>
             <div>
@@ -1907,7 +1889,7 @@ export function TrainersModule() {
                 placeholder="16:00"
                 value={attLogoutTime}
                 onChange={(e) => setAttLogoutTime(e.target.value)}
-                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#090D14] px-3 py-2 text-xs font-mono"
+                className="desk-field w-full font-mono"
               />
             </div>
             <div>
@@ -1920,7 +1902,7 @@ export function TrainersModule() {
                 placeholder="12:00"
                 value={attPrayerStart}
                 onChange={(e) => setAttPrayerStart(e.target.value)}
-                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#090D14] px-3 py-2 text-xs font-mono"
+                className="desk-field w-full font-mono"
               />
             </div>
             <div>
@@ -1933,7 +1915,7 @@ export function TrainersModule() {
                 placeholder="12:20"
                 value={attPrayerEnd}
                 onChange={(e) => setAttPrayerEnd(e.target.value)}
-                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#090D14] px-3 py-2 text-xs font-mono"
+                className="desk-field w-full font-mono"
               />
             </div>
             <div>
@@ -1946,7 +1928,7 @@ export function TrainersModule() {
                 placeholder="13:00"
                 value={attMealStart}
                 onChange={(e) => setAttMealStart(e.target.value)}
-                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#090D14] px-3 py-2 text-xs font-mono"
+                className="desk-field w-full font-mono"
               />
             </div>
             <div>
@@ -1959,7 +1941,7 @@ export function TrainersModule() {
                 placeholder="13:45"
                 value={attMealEnd}
                 onChange={(e) => setAttMealEnd(e.target.value)}
-                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#090D14] px-3 py-2 text-xs font-mono"
+                className="desk-field w-full font-mono"
               />
             </div>
           </div>
@@ -1967,13 +1949,13 @@ export function TrainersModule() {
             <button
               type="button"
               onClick={() => setEditingStaffAtt(null)}
-              className="px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 text-xs"
+              className="desk-control text-sm"
             >
               {t.common.cancel}
             </button>
             <button
               type="submit"
-              className="px-4 py-1.5 rounded-xl bg-[#00AEEF] text-[#090D14] text-xs font-semibold"
+              className="desk-primary text-sm"
             >
               {t.common.save}
             </button>

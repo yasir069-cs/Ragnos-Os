@@ -368,16 +368,16 @@ export function SettingsModule() {
   };
 
   return (
-    <div className="space-y-5">
-      <div>
-        <h1 className="text-xl font-bold tracking-tight">{t.settings.title}</h1>
-        <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+    <div className="space-y-6">
+      <header className="desk-module-header block">
+        <h1 className="desk-heading">{t.settings.title}</h1>
+        <p className="desk-caption">
           {t.settings.snapshotHint}
         </p>
-      </div>
+      </header>
 
       {/* Tabs */}
-      <div className="flex flex-wrap gap-1.5 p-1 rounded-xl bg-slate-200/70 dark:bg-[#0E1116] w-full sm:w-fit">
+      <div className="desk-choices w-fit">
         {(
           [
             ['profile', t.settings.gymProfile],
@@ -394,11 +394,8 @@ export function SettingsModule() {
             type="button"
             data-testid={`settings-tab-${id}`}
             onClick={() => setTab(id)}
-            className={`px-3.5 py-2 rounded-lg text-xs font-medium transition-colors whitespace-nowrap ${
-              tab === id
-                ? 'bg-white dark:bg-[#1A2230] text-slate-900 dark:text-[#00D9F5] shadow-sm'
-                : 'text-slate-600 dark:text-slate-400'
-            }`}
+            aria-pressed={tab === id}
+            className="desk-choice whitespace-nowrap"
           >
             {label}
           </button>
@@ -407,14 +404,14 @@ export function SettingsModule() {
 
       {tab === 'payments' && canEditPayments ? (
         <div className="space-y-4" data-testid="settings-payment-methods-panel">
-          <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-desk-panel overflow-hidden">
-            <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3">
+          <div className="desk-panel overflow-hidden">
+            <div className="px-5 py-4 border-b border-desk-line flex flex-wrap items-center justify-between gap-3">
               <div>
                 <h2 className="text-sm font-bold flex items-center gap-2">
                   <CreditCard className="h-4 w-4 text-[#00AEEF]" />
                   <span>{language === 'ar' ? 'إدارة وسائل الدفع وصلاحيات الموظفين' : 'Payment Methods & Staff Access'}</span>
                 </h2>
-                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                <p className="text-xs text-desk-muted mt-0.5">
                   {language === 'ar'
                     ? 'متاح للمدير العام والمالك فقط. لا يظهر للموظف في شاشات التحصيل إلا الوسائل المفعّلة والمسموحة لدوره أو حسابه. الوسائل المرتبطة بإيصالات سابقة تُؤرشف لحماية السجل.'
                     : 'Admin & Owner only. Staff only see enabled methods allowed for their role or user account across all payment flows. Methods referenced by receipts are archived to protect history.'}
@@ -424,7 +421,7 @@ export function SettingsModule() {
                 type="button"
                 onClick={openAddPaymentMethod}
                 data-testid="add-payment-method-btn"
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#00AEEF] hover:bg-[#00D9F5] text-[#090D14] text-xs font-semibold whitespace-nowrap"
+                className="desk-primary text-sm whitespace-nowrap"
               >
                 <Plus className="h-3.5 w-3.5" />
                 <span>{language === 'ar' ? 'إضافة وسيلة دفع' : 'Add Payment Method'}</span>
@@ -434,27 +431,27 @@ export function SettingsModule() {
             <div className="overflow-x-auto">
               <table className="w-full text-start border-collapse">
                 <thead>
-                  <tr className="border-b border-slate-200 dark:border-slate-800 text-[11px] font-semibold text-slate-500 dark:text-slate-400 bg-slate-50/70 dark:bg-[#0E1116]">
-                    <th className="py-3 px-4 text-start">{language === 'ar' ? 'الاسم' : 'Method Name'}</th>
-                    <th className="py-3 px-4 text-start">{language === 'ar' ? 'القناة المحاسبية' : 'Accounting Channel'}</th>
-                    <th className="py-3 px-4 text-start">{language === 'ar' ? 'الأدوار المسموحة' : 'Allowed Roles'}</th>
-                    <th className="py-3 px-4 text-start">{language === 'ar' ? 'موظفون محددون' : 'Specific Staff'}</th>
-                    <th className="py-3 px-4 text-start">{t.common.status}</th>
-                    <th className="py-3 px-4 text-end">{t.common.actions}</th>
+                  <tr className="desk-table-head">
+                    <th scope="col" className="py-3 px-4 text-start">{language === 'ar' ? 'الاسم' : 'Method Name'}</th>
+                    <th scope="col" className="py-3 px-4 text-start">{language === 'ar' ? 'القناة المحاسبية' : 'Accounting Channel'}</th>
+                    <th scope="col" className="py-3 px-4 text-start">{language === 'ar' ? 'الأدوار المسموحة' : 'Allowed Roles'}</th>
+                    <th scope="col" className="py-3 px-4 text-start">{language === 'ar' ? 'موظفون محددون' : 'Specific Staff'}</th>
+                    <th scope="col" className="py-3 px-4 text-start">{t.common.status}</th>
+                    <th scope="col" className="py-3 px-4 text-end">{t.common.actions}</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-200 dark:divide-slate-800/80 text-xs">
+                <tbody className="divide-y divide-desk-line text-xs">
                   {paymentMethods.map((pm) => {
                     const referenced = isPaymentMethodReferencedByReceipts(pm, receipts);
                     return (
                       <tr key={pm.id} data-testid={`payment-method-row-${pm.id}`}>
                         <td className="py-3 px-4">
-                          <div className="font-semibold text-slate-900 dark:text-white">{pm.nameEn}</div>
+                          <div className="font-semibold text-desk-ink">{pm.nameEn}</div>
                           <div className="text-[11px] text-slate-500" dir="rtl">
                             {pm.nameAr}
                           </div>
                         </td>
-                        <td className="py-3 px-4 font-mono uppercase text-[11px] text-slate-600 dark:text-slate-300">
+                        <td className="py-3 px-4 font-mono uppercase text-[11px] text-desk-secondary">
                           {pm.channelBucket.replace('_', ' ')}
                         </td>
                         <td className="py-3 px-4">
@@ -475,7 +472,7 @@ export function SettingsModule() {
                             )}
                           </div>
                         </td>
-                        <td className="py-3 px-4 text-[11px] text-slate-500 dark:text-slate-400">
+                        <td className="py-3 px-4 text-[11px] text-desk-muted">
                           {pm.allowedUserIds.length === 0
                             ? '—'
                             : pm.allowedUserIds
@@ -509,7 +506,7 @@ export function SettingsModule() {
                               type="button"
                               onClick={() => openEditPaymentMethod(pm)}
                               data-testid={`edit-pm-${pm.id}`}
-                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 hover:border-[#00D9F5] text-[11px]"
+                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-desk-line hover:border-[#00D9F5] text-[11px]"
                             >
                               <Edit3 className="h-3 w-3" />
                               <span>{t.common.edit}</span>
@@ -532,7 +529,7 @@ export function SettingsModule() {
                                   }
                                 }}
                                 data-testid={`toggle-pm-${pm.id}`}
-                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 text-[11px]"
+                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-desk-line text-[11px]"
                               >
                                 <Power className="h-3 w-3" />
                                 <span>
@@ -593,12 +590,12 @@ export function SettingsModule() {
       ) : tab !== 'users' ? (
         <form
           onSubmit={handleSave}
-          className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-desk-panel p-4 sm:p-6 space-y-5"
+          className="desk-panel p-4 sm:p-6 space-y-5"
         >
           {tab === 'profile' && (
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               {/* Live Brand Identity Preview Banner */}
-              <div className="sm:col-span-2 rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0B0F17] p-4 flex flex-wrap items-center justify-between gap-4">
+              <div className="sm:col-span-2 rounded-2xl border border-desk-line bg-slate-50 dark:bg-[#0B0F17] p-4 flex flex-wrap items-center justify-between gap-4">
                 <div className="flex items-center gap-3.5 min-w-0 flex-1">
                   <BrandLogo
                     src={form.logoUrl}
@@ -609,20 +606,20 @@ export function SettingsModule() {
                     initialsClassName="text-base"
                   />
                   <div className="min-w-0 flex-1">
-                    <div className="text-[10px] font-bold uppercase tracking-wider text-[#00AEEF]">
+                    <div className="text-xs font-medium text-desk-muted">
                       {language === 'ar'
                         ? 'معاينة الترويسة والفواتير الحية'
                         : 'Live Header, Invoice & Receipt Identity Preview'}
                     </div>
-                    <div className="text-base font-extrabold text-slate-900 dark:text-white truncate mt-0.5">
+                    <div className="text-base font-extrabold text-desk-ink truncate mt-0.5">
                       {form.gymNameEn || '—'}
                     </div>
-                    <div className="text-xs font-semibold text-slate-600 dark:text-slate-300 truncate" dir="rtl">
+                    <div className="text-xs font-semibold text-desk-secondary truncate" dir="rtl">
                       {form.gymNameAr || '—'}
                     </div>
                   </div>
                 </div>
-                <div className="text-[11px] font-mono text-slate-500 dark:text-slate-400 text-end shrink-0">
+                <div className="text-[11px] font-mono text-desk-muted text-end shrink-0">
                   <div>{form.stampLabel}</div>
                   <div dir="ltr">{form.phone}</div>
                 </div>
@@ -638,7 +635,7 @@ export function SettingsModule() {
                   required
                   value={form.gymNameEn}
                   onChange={(e) => applyBrandPatch({ gymNameEn: e.target.value })}
-                  className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#090D14] px-3 py-2 text-xs"
+                  className="desk-field w-full"
                 />
               </div>
               <div>
@@ -651,7 +648,7 @@ export function SettingsModule() {
                   dir="rtl"
                   value={form.gymNameAr}
                   onChange={(e) => applyBrandPatch({ gymNameAr: e.target.value })}
-                  className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#090D14] px-3 py-2 text-xs"
+                  className="desk-field w-full"
                 />
                 <ArabicSuggestHelper
                   englishValue={form.gymNameEn}
@@ -668,7 +665,7 @@ export function SettingsModule() {
                   type="text"
                   value={form.taglineEn}
                   onChange={(e) => setForm({ ...form, taglineEn: e.target.value })}
-                  className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#090D14] px-3 py-2 text-xs"
+                  className="desk-field w-full"
                 />
               </div>
               <div>
@@ -681,7 +678,7 @@ export function SettingsModule() {
                   dir="rtl"
                   value={form.taglineAr}
                   onChange={(e) => setForm({ ...form, taglineAr: e.target.value })}
-                  className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#090D14] px-3 py-2 text-xs"
+                  className="desk-field w-full"
                 />
               </div>
               <div>
@@ -693,7 +690,7 @@ export function SettingsModule() {
                   type="text"
                   value={form.addressEn}
                   onChange={(e) => setForm({ ...form, addressEn: e.target.value })}
-                  className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#090D14] px-3 py-2 text-xs"
+                  className="desk-field w-full"
                 />
               </div>
               <div>
@@ -706,7 +703,7 @@ export function SettingsModule() {
                   dir="rtl"
                   value={form.addressAr}
                   onChange={(e) => setForm({ ...form, addressAr: e.target.value })}
-                  className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#090D14] px-3 py-2 text-xs"
+                  className="desk-field w-full"
                 />
                 <ArabicSuggestHelper
                   englishValue={form.addressEn}
@@ -733,7 +730,7 @@ export function SettingsModule() {
                   type="text"
                   value={form.crNumber}
                   onChange={(e) => setForm({ ...form, crNumber: e.target.value })}
-                  className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#090D14] px-3 py-2 text-xs font-mono"
+                  className="desk-field w-full font-mono"
                 />
               </div>
               <div>
@@ -745,7 +742,7 @@ export function SettingsModule() {
                   type="email"
                   value={form.email}
                   onChange={(e) => setForm({ ...form, email: e.target.value })}
-                  className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#090D14] px-3 py-2 text-xs"
+                  className="desk-field w-full"
                 />
               </div>
               <div>
@@ -758,7 +755,7 @@ export function SettingsModule() {
                   value={form.operatingHoursEn ?? ''}
                   onChange={(e) => setForm({ ...form, operatingHoursEn: e.target.value })}
                   placeholder="Gym 24 Hours · Pool 5:00 AM – 2:00 AM"
-                  className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#090D14] px-3 py-2 text-xs"
+                  className="desk-field w-full"
                 />
               </div>
               <div>
@@ -772,7 +769,7 @@ export function SettingsModule() {
                   value={form.operatingHoursAr ?? ''}
                   onChange={(e) => setForm({ ...form, operatingHoursAr: e.target.value })}
                   placeholder="النادي ٢٤ ساعة · المسبح ٥:٠٠ ص – ٢:٠٠ ص"
-                  className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#090D14] px-3 py-2 text-xs"
+                  className="desk-field w-full"
                 />
               </div>
               <div>
@@ -786,7 +783,7 @@ export function SettingsModule() {
                   value={form.instagram ?? ''}
                   onChange={(e) => setForm({ ...form, instagram: e.target.value })}
                   placeholder="@stretch_fc"
-                  className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#090D14] px-3 py-2 text-xs font-mono"
+                  className="desk-field w-full font-mono"
                 />
               </div>
               <div>
@@ -798,16 +795,16 @@ export function SettingsModule() {
                   type="text"
                   value={form.website}
                   onChange={(e) => setForm({ ...form, website: e.target.value })}
-                  className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#090D14] px-3 py-2 text-xs"
+                  className="desk-field w-full"
                 />
               </div>
-              <div className="sm:col-span-2 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-[#090D14] p-4 space-y-3">
+              <div className="sm:col-span-2 rounded-xl border border-desk-line bg-desk-nav p-4 space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
                     <div className="text-xs font-semibold">
                       {language === 'ar' ? 'شعار الشركة / النادي وخلفيته' : 'Company / Gym Logo & Backdrop'}
                     </div>
-                    <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                    <div className="text-[11px] text-desk-muted">
                       {language === 'ar'
                         ? 'ارفع شعاراً (PNG/JPG/SVG) أو أدخل رابطاً مباشراً واختر خلفية مناسبة بدون اقتصاص'
                         : 'Upload PNG/JPG/SVG or paste an image URL. Pick Dark or Light logo frame so dark or light logos always show crisply.'}
@@ -821,7 +818,7 @@ export function SettingsModule() {
                       className={`px-2.5 py-1 rounded-lg border text-[11px] font-medium ${
                         resolveLogoBackdrop(form) === 'dark'
                           ? 'border-[#00AEEF] bg-[#0B0F17] text-[#00D9F5]'
-                          : 'border-slate-300 dark:border-slate-700 text-slate-500'
+                          : 'border-desk-line text-slate-500'
                       }`}
                     >
                       {language === 'ar' ? 'خلفية داكنة' : 'Dark Frame'}
@@ -833,7 +830,7 @@ export function SettingsModule() {
                       className={`px-2.5 py-1 rounded-lg border text-[11px] font-medium ${
                         resolveLogoBackdrop(form) === 'light'
                           ? 'border-[#00AEEF] bg-white text-slate-900 shadow-sm'
-                          : 'border-slate-300 dark:border-slate-700 text-slate-500'
+                          : 'border-desk-line text-slate-500'
                       }`}
                     >
                       {language === 'ar' ? 'خلفية فاتحة' : 'Light Frame'}
@@ -845,7 +842,7 @@ export function SettingsModule() {
                   <div className="sm:col-span-5">
                     <label
                       htmlFor="s-logo"
-                      className="flex items-center justify-center gap-2 px-3 py-2 rounded-xl border border-dashed border-slate-300 dark:border-slate-700 bg-desk-panel text-xs font-medium cursor-pointer hover:border-[#00D9F5]"
+                      className="flex items-center justify-center gap-2 px-3 py-2 rounded-xl border border-dashed border-desk-line bg-desk-panel text-xs font-medium cursor-pointer hover:border-[#00D9F5]"
                     >
                       <Upload className="h-3.5 w-3.5 text-[#00AEEF]" />
                       <span>{language === 'ar' ? 'اختر ملف الشعار' : 'Upload Logo File'}</span>
@@ -867,14 +864,14 @@ export function SettingsModule() {
                       placeholder="https://... or /assets/..."
                       value={form.logoUrl.startsWith('data:') ? '' : form.logoUrl}
                       onChange={(e) => applyBrandPatch({ logoUrl: e.target.value })}
-                      className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-desk-panel px-3 py-2 text-xs font-mono"
+                      className="desk-field w-full desk-panel font-mono"
                     />
                   </div>
                   <div className="sm:col-span-2 flex justify-end">
                     <button
                       type="button"
                       onClick={() => applyBrandPatch({ logoUrl: GYM_LOGO_PATH, logoBackdrop: 'dark' })}
-                      className="inline-flex items-center gap-1 px-2.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-[11px] font-medium hover:border-[#FF6B2C] hover:text-[#FF6B2C] whitespace-nowrap"
+                      className="inline-flex items-center gap-1 px-2.5 py-2 rounded-xl border border-desk-line text-[11px] font-medium hover:border-[#FF6B2C] hover:text-[#FF6B2C] whitespace-nowrap"
                     >
                       <RotateCcw className="h-3 w-3" />
                       <span>{language === 'ar' ? 'افتراضي' : 'Reset'}</span>
@@ -896,7 +893,7 @@ export function SettingsModule() {
                   type="text"
                   value={form.receiptPrefix}
                   onChange={(e) => setForm({ ...form, receiptPrefix: e.target.value })}
-                  className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#090D14] px-3 py-2 text-xs font-mono"
+                  className="desk-field w-full font-mono"
                 />
               </div>
               <div>
@@ -909,7 +906,7 @@ export function SettingsModule() {
                   onChange={(e) =>
                     setForm({ ...form, defaultReceiptFormat: e.target.value as ReceiptFormat })
                   }
-                  className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#090D14] px-3 py-2 text-xs"
+                  className="desk-field w-full"
                 >
                   <option value="A4">{t.billing.formatA4}</option>
                   <option value="80mm">{t.billing.format80mm}</option>
@@ -925,7 +922,7 @@ export function SettingsModule() {
                   step="0.1"
                   value={form.taxRatePercent}
                   onChange={(e) => setForm({ ...form, taxRatePercent: Number(e.target.value) || 0 })}
-                  className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#090D14] px-3 py-2 text-xs font-mono"
+                  className="desk-field w-full font-mono"
                 />
               </div>
               <div>
@@ -939,7 +936,7 @@ export function SettingsModule() {
                   onChange={(e) =>
                     setForm({ ...form, maxDiscountPercent: Number(e.target.value) || 0 })
                   }
-                  className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#090D14] px-3 py-2 text-xs font-mono"
+                  className="desk-field w-full font-mono"
                 />
               </div>
               <div>
@@ -951,7 +948,7 @@ export function SettingsModule() {
                   type="text"
                   value={form.signatureName}
                   onChange={(e) => setForm({ ...form, signatureName: e.target.value })}
-                  className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#090D14] px-3 py-2 text-xs"
+                  className="desk-field w-full"
                 />
               </div>
               <div>
@@ -963,7 +960,7 @@ export function SettingsModule() {
                   type="text"
                   value={form.stampLabel}
                   onChange={(e) => setForm({ ...form, stampLabel: e.target.value })}
-                  className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#090D14] px-3 py-2 text-xs font-mono"
+                  className="desk-field w-full font-mono"
                 />
               </div>
               <div className="sm:col-span-2">
@@ -975,7 +972,7 @@ export function SettingsModule() {
                   rows={2}
                   value={form.termsEn}
                   onChange={(e) => setForm({ ...form, termsEn: e.target.value })}
-                  className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#090D14] px-3 py-2 text-xs"
+                  className="desk-field w-full"
                 />
               </div>
               <div className="sm:col-span-2">
@@ -988,7 +985,7 @@ export function SettingsModule() {
                   dir="rtl"
                   value={form.termsAr}
                   onChange={(e) => setForm({ ...form, termsAr: e.target.value })}
-                  className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#090D14] px-3 py-2 text-xs"
+                  className="desk-field w-full"
                 />
               </div>
               <div>
@@ -1000,7 +997,7 @@ export function SettingsModule() {
                   type="text"
                   value={form.receiptFooterEn}
                   onChange={(e) => setForm({ ...form, receiptFooterEn: e.target.value })}
-                  className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#090D14] px-3 py-2 text-xs"
+                  className="desk-field w-full"
                 />
               </div>
               <div>
@@ -1013,7 +1010,7 @@ export function SettingsModule() {
                   dir="rtl"
                   value={form.receiptFooterAr}
                   onChange={(e) => setForm({ ...form, receiptFooterAr: e.target.value })}
-                  className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#090D14] px-3 py-2 text-xs"
+                  className="desk-field w-full"
                 />
               </div>
               <label className="inline-flex items-center gap-2 text-xs cursor-pointer sm:col-span-2">
@@ -1021,7 +1018,7 @@ export function SettingsModule() {
                   type="checkbox"
                   checked={form.showStamp}
                   onChange={(e) => setForm({ ...form, showStamp: e.target.checked })}
-                  className="rounded border-slate-300 dark:border-slate-700"
+                  className="rounded border-desk-line"
                 />
                 <span>{t.settings.showStamp}</span>
               </label>
@@ -1035,7 +1032,7 @@ export function SettingsModule() {
                   type="checkbox"
                   checked={form.ramadanModeEnabled}
                   onChange={(e) => setForm({ ...form, ramadanModeEnabled: e.target.checked })}
-                  className="rounded border-slate-300 dark:border-slate-700"
+                  className="rounded border-desk-line"
                 />
                 <span>{t.settings.ramadanEnabled}</span>
               </label>
@@ -1048,7 +1045,7 @@ export function SettingsModule() {
                   type="text"
                   value={form.ramadanHoursEn}
                   onChange={(e) => setForm({ ...form, ramadanHoursEn: e.target.value })}
-                  className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#090D14] px-3 py-2 text-xs"
+                  className="desk-field w-full"
                 />
               </div>
               <div>
@@ -1061,16 +1058,16 @@ export function SettingsModule() {
                   dir="rtl"
                   value={form.ramadanHoursAr}
                   onChange={(e) => setForm({ ...form, ramadanHoursAr: e.target.value })}
-                  className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#090D14] px-3 py-2 text-xs"
+                  className="desk-field w-full"
                 />
               </div>
             </div>
           )}
 
-          <div className="pt-4 border-t border-slate-200 dark:border-slate-800 flex justify-end">
+          <div className="pt-4 border-t border-desk-line flex justify-end">
             <button
               type="submit"
-              className="inline-flex items-center gap-1.5 px-5 py-2 rounded-xl bg-[#00AEEF] hover:bg-[#00D9F5] text-[#090D14] text-xs font-semibold"
+              className="desk-primary text-sm"
             >
               <Save className="h-3.5 w-3.5" />
               <span>{t.settings.saveSettings}</span>
@@ -1087,7 +1084,7 @@ export function SettingsModule() {
           {/* Change Own Password Card */}
           <form
             onSubmit={handleOwnPasswordSubmit}
-            className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-desk-panel p-5 space-y-3"
+            className="desk-panel p-5 space-y-3"
           >
             <div className="flex items-center gap-2 text-sm font-bold">
               <KeyRound className="h-4 w-4 text-[#00AEEF]" />
@@ -1103,7 +1100,7 @@ export function SettingsModule() {
                   type="password"
                   value={ownCurrentPw}
                   onChange={(e) => setOwnCurrentPw(e.target.value)}
-                  className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#090D14] px-3 py-2 text-xs font-mono"
+                  className="desk-field w-full font-mono"
                 />
               </div>
               <div>
@@ -1116,7 +1113,7 @@ export function SettingsModule() {
                   minLength={8}
                   value={ownNewPw}
                   onChange={(e) => setOwnNewPw(e.target.value)}
-                  className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#090D14] px-3 py-2 text-xs font-mono"
+                  className="desk-field w-full font-mono"
                 />
               </div>
               <div>
@@ -1124,7 +1121,7 @@ export function SettingsModule() {
                   type="submit"
                   disabled={changingOwnPw}
                   data-testid="change-own-password-btn"
-                  className="px-4 py-2 rounded-xl bg-[#00AEEF] hover:bg-[#00D9F5] text-[#090D14] text-xs font-semibold disabled:opacity-60"
+                  className="desk-primary text-sm disabled:opacity-60"
                 >
                   {t.settings.changeMyPassword}
                 </button>
@@ -1132,11 +1129,11 @@ export function SettingsModule() {
             </div>
           </form>
 
-          <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-desk-panel overflow-hidden">
-            <div className="px-5 py-3.5 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3">
+          <div className="desk-panel overflow-hidden">
+            <div className="px-5 py-3.5 border-b border-desk-line flex flex-wrap items-center justify-between gap-3">
               <div>
                 <h2 className="text-sm font-bold">{t.settings.usersRoles}</h2>
-                <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                <p className="text-[11px] text-desk-muted">
                   {systemUsers.length}{' '}
                   {language === 'ar' ? 'حساب مستخدم نشط/مسجل' : 'system accounts'}
                 </p>
@@ -1145,7 +1142,7 @@ export function SettingsModule() {
                 type="button"
                 onClick={openAddUserModal}
                 data-testid="add-system-user-btn"
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#00AEEF] hover:bg-[#00D9F5] text-[#090D14] text-xs font-semibold transition-colors whitespace-nowrap"
+                className="desk-primary text-sm whitespace-nowrap"
               >
                 <UserPlus className="h-3.5 w-3.5" />
                 <span>{t.settings.addUser}</span>
@@ -1155,16 +1152,16 @@ export function SettingsModule() {
             <div className="overflow-x-auto">
               <table className="w-full text-start border-collapse">
                 <thead>
-                  <tr className="border-b border-slate-200 dark:border-slate-800 text-[11px] font-semibold text-slate-500 dark:text-slate-400 bg-slate-50/70 dark:bg-[#0E1116]">
-                    <th className="py-3 px-4 text-start">{t.login.username}</th>
-                    <th className="py-3 px-4 text-start">{t.members.fullNameEn}</th>
-                    <th className="py-3 px-4 text-start">{t.members.phone}</th>
-                    <th className="py-3 px-4 text-start">{t.trainers.role}</th>
-                    <th className="py-3 px-4 text-start">{t.common.status}</th>
-                    <th className="py-3 px-4 text-end">{t.common.actions}</th>
+                  <tr className="desk-table-head">
+                    <th scope="col" className="py-3 px-4 text-start">{t.login.username}</th>
+                    <th scope="col" className="py-3 px-4 text-start">{t.members.fullNameEn}</th>
+                    <th scope="col" className="py-3 px-4 text-start">{t.members.phone}</th>
+                    <th scope="col" className="py-3 px-4 text-start">{t.trainers.role}</th>
+                    <th scope="col" className="py-3 px-4 text-start">{t.common.status}</th>
+                    <th scope="col" className="py-3 px-4 text-end">{t.common.actions}</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-200 dark:divide-slate-800/80 text-xs">
+                <tbody className="divide-y divide-desk-line text-xs">
                   {systemUsers.map((u) => {
                     const isSelf = u.username.toLowerCase() === auth.username.toLowerCase();
                     return (
@@ -1185,7 +1182,7 @@ export function SettingsModule() {
                               updateSystemUserRole(u.id, nextRole);
                               toast.success(`${u.username} → ${t.roles[nextRole]}`);
                             }}
-                            className="rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#090D14] px-2 py-1 text-[11px] font-medium"
+                            className="desk-field font-medium"
                           >
                             <option value="master_key">{t.roles.master_key}</option>
                             <option value="admin">{t.roles.admin}</option>
@@ -1211,7 +1208,7 @@ export function SettingsModule() {
                               data-testid={`reset-pw-${u.username}`}
                               aria-label={`${t.settings.resetUserPassword} ${u.username}`}
                               title={t.settings.resetUserPassword}
-                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 hover:border-[#00D9F5] text-[11px]"
+                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-desk-line hover:border-[#00D9F5] text-[11px]"
                             >
                               <KeyRound className="h-3 w-3 text-[#00AEEF]" />
                               <span>{t.settings.resetUserPassword}</span>
@@ -1219,7 +1216,7 @@ export function SettingsModule() {
                             <button
                               type="button"
                               onClick={() => toggleSystemUserActive(u.id)}
-                              className="px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 text-[11px]"
+                              className="px-2.5 py-1 rounded-lg border border-desk-line text-[11px]"
                             >
                               {u.active ? t.plans.deactivate : t.plans.activate}
                             </button>
@@ -1247,30 +1244,30 @@ export function SettingsModule() {
           </div>
 
           {/* Tick-Based Role & Module Permission Matrix */}
-          <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-desk-panel overflow-hidden">
-            <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-800">
+          <div className="desk-panel overflow-hidden">
+            <div className="px-5 py-4 border-b border-desk-line">
               <h2 className="text-sm font-bold">{t.roles.permissionMatrix}</h2>
-              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+              <p className="text-xs text-desk-muted mt-0.5">
                 {t.roles.roleNotice}
               </p>
             </div>
             <div className="overflow-x-auto">
               <table className="w-full text-start border-collapse">
                 <thead>
-                  <tr className="border-b border-slate-200 dark:border-slate-800 text-[11px] font-semibold text-slate-500 dark:text-slate-400 bg-slate-50/70 dark:bg-[#0E1116]">
-                    <th className="py-3 px-4 text-start">{t.roles.permissionMatrix}</th>
-                    <th className="py-3 px-3 text-center text-[#D4AF37]">{t.roles.master_key}</th>
-                    <th className="py-3 px-3 text-center">{t.roles.admin}</th>
-                    <th className="py-3 px-3 text-center">{t.roles.manager}</th>
-                    <th className="py-3 px-3 text-center">{t.roles.reception}</th>
-                    <th className="py-3 px-3 text-center">{t.roles.trainer}</th>
+                  <tr className="desk-table-head">
+                    <th scope="col" className="py-3 px-4 text-start">{t.roles.permissionMatrix}</th>
+                    <th scope="col" className="py-3 px-3 text-center text-[#D4AF37]">{t.roles.master_key}</th>
+                    <th scope="col" className="py-3 px-3 text-center">{t.roles.admin}</th>
+                    <th scope="col" className="py-3 px-3 text-center">{t.roles.manager}</th>
+                    <th scope="col" className="py-3 px-3 text-center">{t.roles.reception}</th>
+                    <th scope="col" className="py-3 px-3 text-center">{t.roles.trainer}</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-200 dark:divide-slate-800/80 text-xs">
+                <tbody className="divide-y divide-desk-line text-xs">
                   {ALL_SECTIONS.map((sec) => {
                     const isActivityLogs = sec === 'activity_logs';
                     return (
-                      <tr key={sec} className="hover:bg-slate-50 dark:hover:bg-[#161D29]/60">
+                      <tr key={sec} className="hover:bg-desk-raised">
                         <td className="py-2.5 px-4 font-medium">
                           <div className="flex items-center gap-1.5">
                             <span>{t.nav[sec]}</span>
@@ -1298,7 +1295,7 @@ export function SettingsModule() {
                                 aria-label={`${t.roles[role]} ${t.nav[sec]}`}
                                 data-testid={`perm-${role}-${sec}`}
                                 onChange={() => toggleRoleSectionPermission(role, sec)}
-                                className="h-4 w-4 rounded border-slate-300 dark:border-slate-600 text-[#00AEEF] focus:ring-[#00D9F5] disabled:opacity-50 cursor-pointer"
+                                className="h-4 w-4 rounded border-slate-300 dark:border-slate-600 text-[#00AEEF] focus:ring-desk-accent disabled:opacity-50 cursor-pointer"
                               />
                             </td>
                           );
@@ -1317,7 +1314,7 @@ export function SettingsModule() {
                   </tr>
 
                   {CAPABILITIES.map((cap) => (
-                    <tr key={cap} className="hover:bg-slate-50 dark:hover:bg-[#161D29]/60">
+                    <tr key={cap} className="hover:bg-desk-raised">
                       <td className="py-2.5 px-4 font-medium">{t.roles[cap]}</td>
                       {(['master_key', 'admin', 'manager', 'reception', 'trainer'] as UserRole[]).map((role) => (
                         <td key={role} className="py-2.5 px-3 text-center">
@@ -1327,7 +1324,7 @@ export function SettingsModule() {
                             aria-label={`${t.roles[role]} ${t.roles[cap]}`}
                             data-testid={`perm-${role}-${cap}`}
                             onChange={() => toggleRoleCapabilityPermission(role, cap)}
-                            className="h-4 w-4 rounded border-slate-300 dark:border-slate-600 text-[#00AEEF] focus:ring-[#00D9F5] cursor-pointer"
+                            className="h-4 w-4 rounded border-slate-300 dark:border-slate-600 text-[#00AEEF] focus:ring-desk-accent cursor-pointer"
                           />
                         </td>
                       ))}
@@ -1364,7 +1361,7 @@ export function SettingsModule() {
                 placeholder="Salman Al-Hajri"
                 value={newFullNameEn}
                 onChange={(e) => setNewFullNameEn(e.target.value)}
-                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#090D14] px-3 py-2 text-xs"
+                className="desk-field w-full"
               />
             </div>
             <div>
@@ -1378,7 +1375,7 @@ export function SettingsModule() {
                 placeholder="سلمان الهاجري"
                 value={newFullNameAr}
                 onChange={(e) => setNewFullNameAr(e.target.value)}
-                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#090D14] px-3 py-2 text-xs"
+                className="desk-field w-full"
               />
               <ArabicSuggestHelper
                 englishValue={newFullNameEn}
@@ -1398,7 +1395,7 @@ export function SettingsModule() {
                 placeholder="salman@thegym.kw"
                 value={newUsername}
                 onChange={(e) => setNewUsername(e.target.value)}
-                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#090D14] px-3 py-2 text-xs font-mono"
+                className="desk-field w-full font-mono"
               />
             </div>
             <div>
@@ -1415,7 +1412,7 @@ export function SettingsModule() {
                   placeholder="••••••••"
                   value={newPassword}
                   onChange={(e) => setNewPassword(e.target.value)}
-                  className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#090D14] px-3 py-2 pe-9 text-xs font-mono"
+                  className="desk-field w-full pe-9 font-mono"
                 />
                 <button
                   type="button"
@@ -1445,7 +1442,7 @@ export function SettingsModule() {
                 id="u-role"
                 value={newRole}
                 onChange={(e) => setNewRole(e.target.value as UserRole)}
-                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#090D14] px-3 py-2 text-xs"
+                className="desk-field w-full"
               >
                 <option value="master_key">{t.roles.master_key}</option>
                 <option value="admin">{t.roles.admin}</option>
@@ -1461,16 +1458,16 @@ export function SettingsModule() {
               type="checkbox"
               checked={newUserActive}
               onChange={(e) => setNewUserActive(e.target.checked)}
-              className="rounded border-slate-300 dark:border-slate-700"
+              className="rounded border-desk-line"
             />
             <span>{t.common.active}</span>
           </label>
 
-          <div className="flex justify-end gap-2 pt-3 border-t border-slate-200 dark:border-slate-800">
+          <div className="flex justify-end gap-2 pt-3 border-t border-desk-line">
             <button
               type="button"
               onClick={() => setUserModalOpen(false)}
-              className="px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-xs"
+              className="desk-control text-sm"
             >
               {t.common.cancel}
             </button>
@@ -1478,7 +1475,7 @@ export function SettingsModule() {
               type="submit"
               disabled={savingUser}
               data-testid="save-system-user-btn"
-              className="px-4 py-2 rounded-xl bg-[#00AEEF] hover:bg-[#00D9F5] text-[#090D14] text-xs font-semibold disabled:opacity-60"
+              className="desk-primary text-sm disabled:opacity-60"
             >
               {t.common.save}
             </button>
@@ -1507,14 +1504,14 @@ export function SettingsModule() {
               placeholder="••••••••"
               value={resetPwValue}
               onChange={(e) => setResetPwValue(e.target.value)}
-              className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#090D14] px-3 py-2 text-xs font-mono"
+              className="desk-field w-full font-mono"
             />
           </div>
-          <div className="flex justify-end gap-2 pt-2 border-t border-slate-200 dark:border-slate-800">
+          <div className="flex justify-end gap-2 pt-2 border-t border-desk-line">
             <button
               type="button"
               onClick={() => setResetTargetUser(null)}
-              className="px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-xs"
+              className="desk-control text-sm"
             >
               {t.common.cancel}
             </button>
@@ -1522,7 +1519,7 @@ export function SettingsModule() {
               type="submit"
               disabled={savingResetPw}
               data-testid="confirm-reset-user-pw-btn"
-              className="px-4 py-2 rounded-xl bg-[#00AEEF] hover:bg-[#00D9F5] text-[#090D14] text-xs font-semibold disabled:opacity-60"
+              className="desk-primary text-sm disabled:opacity-60"
             >
               {t.common.save}
             </button>
@@ -1559,7 +1556,7 @@ export function SettingsModule() {
                 placeholder="e.g. Apple Pay / Link"
                 value={pmNameEn}
                 onChange={(e) => setPmNameEn(e.target.value)}
-                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#090D14] px-3 py-2 text-xs"
+                className="desk-field w-full"
               />
             </div>
             <div>
@@ -1574,7 +1571,7 @@ export function SettingsModule() {
                 placeholder="مثال: أبل باي / رابط"
                 value={pmNameAr}
                 onChange={(e) => setPmNameAr(e.target.value)}
-                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#090D14] px-3 py-2 text-xs"
+                className="desk-field w-full"
               />
             </div>
           </div>
@@ -1588,7 +1585,7 @@ export function SettingsModule() {
                 id="pm-channel"
                 value={pmChannel}
                 onChange={(e) => setPmChannel(e.target.value as Exclude<PaymentMethod, 'split'>)}
-                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#090D14] px-3 py-2 text-xs"
+                className="desk-field w-full"
               >
                 <option value="knet">{t.billing.paymentChannelKnet}</option>
                 <option value="cash">{t.billing.paymentChannelCash}</option>
@@ -1601,14 +1598,14 @@ export function SettingsModule() {
                 type="checkbox"
                 checked={pmEnabled}
                 onChange={(e) => setPmEnabled(e.target.checked)}
-                className="rounded border-slate-300 dark:border-slate-700"
+                className="rounded border-desk-line"
               />
               <span>{language === 'ar' ? 'مفعّلة في شاشات الدفع' : 'Enabled for payment collection'}</span>
             </label>
           </div>
 
           {/* Allowed Roles */}
-          <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-3 space-y-2">
+          <div className="rounded-xl border border-desk-line p-3 space-y-2">
             <div className="text-xs font-semibold">
               {language === 'ar' ? 'الأدوار المسموح لها باستخدام هذه الوسيلة' : 'Allowed Roles'}
             </div>
@@ -1627,7 +1624,7 @@ export function SettingsModule() {
                             : prev.filter((x) => x !== r)
                         );
                       }}
-                      className="rounded border-slate-300 dark:border-slate-700"
+                      className="rounded border-desk-line"
                     />
                     <span>{t.roles[r]}</span>
                   </label>
@@ -1637,7 +1634,7 @@ export function SettingsModule() {
           </div>
 
           {/* Specific Staff Users */}
-          <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-3 space-y-2">
+          <div className="rounded-xl border border-desk-line p-3 space-y-2">
             <div className="text-xs font-semibold">
               {language === 'ar'
                 ? 'صلاحية لموظفين محددين (اختياري — تُضاف إلى الأدوار المختارة)'
@@ -1658,7 +1655,7 @@ export function SettingsModule() {
                             : prev.filter((x) => x !== u.id)
                         );
                       }}
-                      className="rounded border-slate-300 dark:border-slate-700"
+                      className="rounded border-desk-line"
                     />
                     <span className="truncate">
                       {language === 'ar' ? u.fullNameAr : u.fullNameEn}{' '}
@@ -1670,11 +1667,11 @@ export function SettingsModule() {
             </div>
           </div>
 
-          <div className="flex justify-end gap-2 pt-3 border-t border-slate-200 dark:border-slate-800">
+          <div className="flex justify-end gap-2 pt-3 border-t border-desk-line">
             <button
               type="button"
               onClick={() => setPmModalOpen(false)}
-              className="px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-xs"
+              className="desk-control text-sm"
             >
               {t.common.cancel}
             </button>
@@ -1682,7 +1679,7 @@ export function SettingsModule() {
               type="submit"
               disabled={savingPm}
               data-testid="save-payment-method-btn"
-              className="px-4 py-2 rounded-xl bg-[#00AEEF] hover:bg-[#00D9F5] text-[#090D14] text-xs font-semibold disabled:opacity-60"
+              className="desk-primary text-sm disabled:opacity-60"
             >
               {t.common.save}
             </button>

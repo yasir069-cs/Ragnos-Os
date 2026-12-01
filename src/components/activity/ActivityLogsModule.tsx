@@ -69,10 +69,10 @@ export const ActivityLogsModule: React.FC = () => {
     return (
       <div className="rounded-2xl border border-rose-500/30 bg-rose-500/10 p-8 text-center max-w-xl mx-auto mt-10">
         <ShieldAlert className="w-10 h-10 text-rose-500 mx-auto mb-3" />
-        <h2 className="text-lg font-bold text-slate-900 dark:text-white">
+        <h2 className="text-lg font-bold text-desk-ink">
           {isAr ? 'الوصول مقصور على المدير العام والمالك' : 'Restricted to Admin & Owner'}
         </h2>
-        <p className="text-sm text-slate-600 dark:text-slate-300 mt-1">
+        <p className="text-sm text-desk-secondary mt-1">
           {isAr
             ? 'سجلات نشاط الموظفين غير متاحة لصلاحية حسابك.'
             : 'Staff Activity Logs are available exclusively to Admin and Owner accounts.'}
@@ -99,15 +99,15 @@ export const ActivityLogsModule: React.FC = () => {
   };
 
   return (
-    <div className="space-y-5" data-testid="activity-logs-module">
+    <div className="space-y-6" data-testid="activity-logs-module">
       {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+      <div className="desk-module-header">
         <div>
-          <h1 className="text-2xl font-bold text-slate-900 dark:text-white flex items-center gap-2.5">
-            <ClipboardList className="w-6 h-6 text-teal-600 dark:text-teal-400" />
-            {isAr ? 'سجل نشاط الموظفين' : 'Staff Activity Logs'}
+          <h1 className="desk-heading flex items-center gap-3">
+            <ClipboardList className="size-5 text-desk-muted" />
+            {isAr ? 'سجل نشاط الموظفين' : 'Staff activity logs'}
           </h1>
-          <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 flex items-center gap-1.5">
+          <p className="desk-caption flex items-center gap-2">
             <Lock className="w-3.5 h-3.5 text-slate-400" />
             {isAr
               ? 'سجل تدقيق غير قابل للتعديل أو الحذف — مقتصر على المدير العام والمالك (توقيت الكويت)'
@@ -118,7 +118,7 @@ export const ActivityLogsModule: React.FC = () => {
           type="button"
           onClick={handleRefresh}
           disabled={isRefreshing}
-          className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-xs font-semibold shadow-sm transition-colors disabled:opacity-60"
+          className="desk-control text-sm disabled:opacity-60"
         >
           <RefreshCw className={`w-3.5 h-3.5 ${isRefreshing ? 'animate-spin' : ''}`} />
           {isAr ? 'تحديث السجل' : 'Refresh Logs'}
@@ -126,11 +126,11 @@ export const ActivityLogsModule: React.FC = () => {
       </div>
 
       {/* Filters Card */}
-      <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-4 space-y-4 shadow-sm">
+      <div className="desk-panel space-y-4 p-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300">
+          <div className="flex items-center gap-2 text-sm font-medium text-desk-secondary">
             <Filter className="w-3.5 h-3.5" />
-            {isAr ? 'تصفية السجل' : 'Audit Filters'}
+            {isAr ? 'تصفية السجل' : 'Audit filters'}
           </div>
           <div className="flex flex-wrap items-center gap-1.5">
             <button
@@ -142,7 +142,7 @@ export const ActivityLogsModule: React.FC = () => {
               className={`px-2.5 py-1 rounded-lg text-xs font-semibold border transition-colors ${
                 fromDate === todayIso && toDate === todayIso
                   ? 'bg-teal-600 text-white border-teal-600'
-                  : 'border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+                  : 'border-desk-line text-desk-secondary hover:bg-desk-raised'
               }`}
             >
               {isAr ? 'اليوم (الكويت)' : 'Today (Kuwait)'}
@@ -153,7 +153,7 @@ export const ActivityLogsModule: React.FC = () => {
                 setFromDate(shiftIsoDate(todayIso, -6));
                 setToDate(todayIso);
               }}
-              className="px-2.5 py-1 rounded-lg text-xs font-semibold border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
+              className="px-2.5 py-1 rounded-lg text-xs font-semibold border border-desk-line text-desk-secondary hover:bg-desk-raised"
             >
               {isAr ? 'آخر ٧ أيام' : 'Last 7 Days'}
             </button>
@@ -163,7 +163,7 @@ export const ActivityLogsModule: React.FC = () => {
                 setFromDate(shiftIsoDate(todayIso, -29));
                 setToDate(todayIso);
               }}
-              className="px-2.5 py-1 rounded-lg text-xs font-semibold border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
+              className="px-2.5 py-1 rounded-lg text-xs font-semibold border border-desk-line text-desk-secondary hover:bg-desk-raised"
             >
               {isAr ? 'آخر ٣٠ يوم' : 'Last 30 Days'}
             </button>
@@ -173,7 +173,7 @@ export const ActivityLogsModule: React.FC = () => {
                 setFromDate('');
                 setToDate('');
               }}
-              className="px-2.5 py-1 rounded-lg text-xs font-semibold border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
+              className="px-2.5 py-1 rounded-lg text-xs font-semibold border border-desk-line text-desk-secondary hover:bg-desk-raised"
             >
               {isAr ? 'كل التواريخ' : 'All Dates'}
             </button>
@@ -182,31 +182,31 @@ export const ActivityLogsModule: React.FC = () => {
 
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-7 gap-3">
           <label className="block text-xs">
-            <span className="text-slate-500 dark:text-slate-400 font-medium">
+            <span className="text-desk-muted font-medium">
               {isAr ? 'من تاريخ' : 'From Date'}
             </span>
             <input
               type="date"
               value={fromDate}
               onChange={(e) => setFromDate(e.target.value)}
-              className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-2.5 py-2 text-xs text-slate-900 dark:text-white"
+              className="desk-field mt-1 w-full text-desk-ink"
             />
           </label>
 
           <label className="block text-xs">
-            <span className="text-slate-500 dark:text-slate-400 font-medium">
+            <span className="text-desk-muted font-medium">
               {isAr ? 'إلى تاريخ' : 'To Date'}
             </span>
             <input
               type="date"
               value={toDate}
               onChange={(e) => setToDate(e.target.value)}
-              className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-2.5 py-2 text-xs text-slate-900 dark:text-white"
+              className="desk-field mt-1 w-full text-desk-ink"
             />
           </label>
 
           <label className="block text-xs">
-            <span className="text-slate-500 dark:text-slate-400 font-medium">
+            <span className="text-desk-muted font-medium">
               {isAr ? 'الموظف' : 'Employee'}
             </span>
             <input
@@ -214,18 +214,18 @@ export const ActivityLogsModule: React.FC = () => {
               value={employee}
               onChange={(e) => setEmployee(e.target.value)}
               placeholder={isAr ? 'الاسم أو البريد...' : 'Name or email...'}
-              className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-2.5 py-2 text-xs text-slate-900 dark:text-white"
+              className="desk-field mt-1 w-full text-desk-ink"
             />
           </label>
 
           <label className="block text-xs">
-            <span className="text-slate-500 dark:text-slate-400 font-medium">
+            <span className="text-desk-muted font-medium">
               {isAr ? 'الصلاحية' : 'Role'}
             </span>
             <select
               value={role}
               onChange={(e) => setRole(e.target.value as UserRole | 'ALL')}
-              className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-2.5 py-2 text-xs text-slate-900 dark:text-white"
+              className="desk-field mt-1 w-full text-desk-ink"
             >
               <option value="ALL">{isAr ? 'كل الصلاحيات' : 'All Roles'}</option>
               {(['master_key', 'admin', 'manager', 'reception', 'trainer'] as UserRole[]).map(
@@ -239,13 +239,13 @@ export const ActivityLogsModule: React.FC = () => {
           </label>
 
           <label className="block text-xs">
-            <span className="text-slate-500 dark:text-slate-400 font-medium">
+            <span className="text-desk-muted font-medium">
               {isAr ? 'القسم' : 'Module'}
             </span>
             <select
               value={moduleFilter}
               onChange={(e) => setModuleFilter(e.target.value)}
-              className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-2.5 py-2 text-xs text-slate-900 dark:text-white capitalize"
+              className="desk-field mt-1 w-full text-desk-ink capitalize"
             >
               <option value="ALL">{isAr ? 'كل الأقسام' : 'All Modules'}</option>
               {uniqueModules.map((mod) => (
@@ -257,7 +257,7 @@ export const ActivityLogsModule: React.FC = () => {
           </label>
 
           <label className="block text-xs">
-            <span className="text-slate-500 dark:text-slate-400 font-medium">
+            <span className="text-desk-muted font-medium">
               {isAr ? 'الإجراء / الهدف' : 'Action / Target'}
             </span>
             <input
@@ -265,12 +265,12 @@ export const ActivityLogsModule: React.FC = () => {
               value={actionQuery}
               onChange={(e) => setActionQuery(e.target.value)}
               placeholder={isAr ? 'بحث بالإجراء...' : 'Filter action...'}
-              className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-2.5 py-2 text-xs text-slate-900 dark:text-white"
+              className="desk-field mt-1 w-full text-desk-ink"
             />
           </label>
 
           <label className="block text-xs">
-            <span className="text-slate-500 dark:text-slate-400 font-medium">
+            <span className="text-desk-muted font-medium">
               {isAr ? 'النتيجة' : 'Result'}
             </span>
             <select
@@ -278,7 +278,7 @@ export const ActivityLogsModule: React.FC = () => {
               onChange={(e) =>
                 setResultFilter(e.target.value as 'ALL' | 'success' | 'denied' | 'failed')
               }
-              className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-2.5 py-2 text-xs text-slate-900 dark:text-white"
+              className="desk-field mt-1 w-full text-desk-ink"
             >
               <option value="ALL">{isAr ? 'الكل' : 'All Results'}</option>
               <option value="success">{isAr ? 'ناجح' : 'Success'}</option>
@@ -290,32 +290,32 @@ export const ActivityLogsModule: React.FC = () => {
       </div>
 
       {/* Immutable Audit Table */}
-      <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm overflow-hidden">
-        <div className="px-5 py-3.5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
-          <span className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+      <div className="rounded-2xl bg-white dark:bg-slate-900 border border-desk-line shadow-sm overflow-hidden">
+        <div className="px-5 py-3.5 border-b border-desk-line flex items-center justify-between">
+          <span className="text-sm font-medium text-desk-muted">
             {isAr ? 'سجلات التدقيق' : 'Audit Entries'} ({filteredLogs.length})
           </span>
-          <span className="text-[11px] text-slate-500 dark:text-slate-400">
+          <span className="text-[11px] text-desk-muted">
             {isAr ? 'للقراءة فقط · لا يمكن الحذف أو التعديل' : 'Read-only · Append-only'}
           </span>
         </div>
 
         <div className="overflow-x-auto">
-          <table className="w-full text-start border-collapse text-xs">
+          <table className="desk-table">
             <thead>
-              <tr className="bg-slate-50 dark:bg-slate-950/60 border-b border-slate-200 dark:border-slate-800 text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-                <th className="py-3 px-4 text-start">{isAr ? 'التاريخ والوقت' : 'Timestamp'}</th>
-                <th className="py-3 px-4 text-start">{isAr ? 'الموظف' : 'Staff & Role'}</th>
-                <th className="py-3 px-4 text-start">{isAr ? 'القسم / الإجراء' : 'Module & Action'}</th>
-                <th className="py-3 px-4 text-start">{isAr ? 'الهدف' : 'Target'}</th>
-                <th className="py-3 px-4 text-start">{isAr ? 'النتيجة' : 'Result'}</th>
-                <th className="py-3 px-4 text-start">{isAr ? 'التفاصيل والتغييرات' : 'Details / Diff'}</th>
+              <tr className="desk-table-head">
+                <th scope="col" className="py-3 px-4 text-start">{isAr ? 'التاريخ والوقت' : 'Timestamp'}</th>
+                <th scope="col" className="py-3 px-4 text-start">{isAr ? 'الموظف' : 'Staff & Role'}</th>
+                <th scope="col" className="py-3 px-4 text-start">{isAr ? 'القسم / الإجراء' : 'Module & Action'}</th>
+                <th scope="col" className="py-3 px-4 text-start">{isAr ? 'الهدف' : 'Target'}</th>
+                <th scope="col" className="py-3 px-4 text-start">{isAr ? 'النتيجة' : 'Result'}</th>
+                <th scope="col" className="py-3 px-4 text-start">{isAr ? 'التفاصيل والتغييرات' : 'Details / Diff'}</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80">
               {filteredLogs.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="py-10 text-center text-slate-500 dark:text-slate-400">
+                  <td colSpan={6} className="py-10 text-center text-desk-muted">
                     {isAr
                       ? 'لا توجد سجلات نشاط ضمن الفلتر المحدد.'
                       : 'No staff activity logs match the selected filters.'}
@@ -325,10 +325,10 @@ export const ActivityLogsModule: React.FC = () => {
                 filteredLogs.map((log) => (
                   <tr
                     key={log.id}
-                    className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40 align-top"
+                    className="hover:bg-desk-raised align-top"
                   >
-                    <td className="py-3 px-4 font-mono whitespace-nowrap text-slate-600 dark:text-slate-300">
-                      <div className="font-semibold text-slate-900 dark:text-white">
+                    <td className="py-3 px-4 font-mono whitespace-nowrap text-desk-secondary">
+                      <div className="font-semibold text-desk-ink">
                         {log.kuwaitDate}
                       </div>
                       <div className="text-[11px] text-slate-500">
@@ -336,10 +336,10 @@ export const ActivityLogsModule: React.FC = () => {
                       </div>
                     </td>
                     <td className="py-3 px-4 whitespace-nowrap">
-                      <div className="font-bold text-slate-900 dark:text-white">
+                      <div className="font-bold text-desk-ink">
                         {isAr ? log.actorNameAr : log.actorNameEn}
                       </div>
-                      <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                      <div className="text-[11px] text-desk-muted">
                         {log.actorUsername} ·{' '}
                         <span className="font-semibold uppercase">
                           {isAr
@@ -349,7 +349,7 @@ export const ActivityLogsModule: React.FC = () => {
                       </div>
                     </td>
                     <td className="py-3 px-4 whitespace-nowrap">
-                      <span className="inline-block px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-[10px] font-bold uppercase text-slate-600 dark:text-slate-300">
+                      <span className="inline-block px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-[10px] font-bold uppercase text-desk-secondary">
                         {log.module}
                       </span>
                       <div className="font-mono font-semibold text-slate-800 dark:text-slate-200 mt-1">
@@ -383,7 +383,7 @@ export const ActivityLogsModule: React.FC = () => {
                     <td className="py-3 px-4 max-w-md">
                       <div className="text-slate-700 dark:text-slate-200">{log.details}</div>
                       {(log.beforeSummary || log.afterSummary) && (
-                        <div className="mt-1 text-[11px] text-slate-500 dark:text-slate-400 space-y-0.5">
+                        <div className="mt-1 text-[11px] text-desk-muted space-y-0.5">
                           {log.beforeSummary && (
                             <div>
                               <span className="font-semibold">{isAr ? 'قبل:' : 'Before:'}</span>{' '}

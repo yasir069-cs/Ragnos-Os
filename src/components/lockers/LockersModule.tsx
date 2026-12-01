@@ -393,13 +393,13 @@ export function LockersModule() {
     : undefined;
 
   return (
-    <div className="space-y-5" data-testid="lockers-module">
+    <div className="space-y-6" data-testid="lockers-module">
       {/* Header */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="desk-module-header">
         <div>
-          <h1 className="text-xl font-bold tracking-tight">{t.lockers.title}</h1>
-          <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 tabular-nums">
-            {lockers.length} {isAr ? 'خزانة مهيأة' : 'Configured Lockers'} ·{' '}
+          <h1 className="desk-heading">{t.lockers.title}</h1>
+          <p className="desk-caption tabular-nums">
+            {lockers.length} {isAr ? 'خزانة مهيأة' : 'lockers'} ·{' '}
             <span className="text-emerald-600 dark:text-emerald-400 font-semibold">
               {availableCount} {isAr ? 'متاحة' : 'Available'}
             </span>{' '}
@@ -419,7 +419,7 @@ export function LockersModule() {
             type="button"
             onClick={() => setBulkOpen(true)}
             data-testid="bulk-add-lockers-btn"
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-[#00AEEF]/40 bg-[#00AEEF]/10 text-[#0077B6] dark:text-[#00D9F5] hover:bg-[#00AEEF]/20 text-xs font-semibold transition-colors whitespace-nowrap"
+            className="desk-control text-sm"
           >
             <Layers className="h-4 w-4" />
             <span>{t.lockers.bulkAddBtn}</span>
@@ -429,7 +429,7 @@ export function LockersModule() {
             type="button"
             onClick={() => setAddOpen(true)}
             data-testid="add-locker-btn"
-            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#00AEEF] hover:bg-[#00D9F5] text-[#090D14] text-xs font-semibold transition-colors whitespace-nowrap"
+            className="desk-primary text-sm whitespace-nowrap"
           >
             <Plus className="h-4 w-4" />
             <span>{t.lockers.addLocker}</span>
@@ -438,12 +438,12 @@ export function LockersModule() {
       </div>
 
       {/* Module Tabs */}
-      <div className="flex flex-wrap items-center gap-1.5 p-1 rounded-xl bg-slate-200/70 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 w-fit">
+      <div className="desk-choices w-fit">
         {(
           [
-            { id: 'map', label: isAr ? `خريطة الخزائن (${lockers.length})` : `Visual Map (${lockers.length})`, icon: Grid },
-            { id: 'plans', label: isAr ? `خطط الخزائن (${lockerPlans.length})` : `Locker Plans (${lockerPlans.length})`, icon: Tag },
-            { id: 'history', label: isAr ? 'سجل التخصيصات' : 'Assignment History', icon: ClipboardList },
+            { id: 'map', label: isAr ? `خريطة الخزائن (${lockers.length})` : `Locker map (${lockers.length})`, icon: Grid },
+            { id: 'plans', label: isAr ? `خطط الخزائن (${lockerPlans.length})` : `Locker plans (${lockerPlans.length})`, icon: Tag },
+            { id: 'history', label: isAr ? 'سجل التخصيصات' : 'Assignment history', icon: ClipboardList },
           ] as const
         ).map(({ id, label, icon: Icon }) => (
           <button
@@ -451,11 +451,8 @@ export function LockersModule() {
             type="button"
             onClick={() => setActiveTab(id)}
             data-testid={`lockers-tab-${id}`}
-            className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold transition-colors ${
-              activeTab === id
-                ? 'bg-white dark:bg-[#1A2230] text-slate-900 dark:text-[#00D9F5] shadow-sm'
-                : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-            }`}
+            aria-pressed={activeTab === id}
+            className="desk-choice"
           >
             <Icon className="w-3.5 h-3.5" />
             <span>{label}</span>
@@ -467,11 +464,11 @@ export function LockersModule() {
       {activeTab === 'map' && (
         <div className="space-y-4">
           {/* Legend + Filters */}
-          <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-desk-panel p-4 space-y-3">
+          <div className="desk-panel p-4 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-3">
               {/* Zone / Status Filters */}
               <div className="flex flex-wrap items-center gap-2">
-                <div className="flex items-center gap-1 p-1 rounded-xl bg-slate-100 dark:bg-[#090D14]">
+                <div className="desk-choices">
                   {(
                     [
                       ['all', isAr ? 'كل الأقسام' : 'All Zones'],
@@ -483,18 +480,15 @@ export function LockersModule() {
                       key={val}
                       type="button"
                       onClick={() => setZoneFilter(val)}
-                      className={`px-3 py-1.5 rounded-lg text-xs font-semibold ${
-                        zoneFilter === val
-                          ? 'bg-white dark:bg-[#1A2230] text-slate-900 dark:text-[#00D9F5] shadow-sm'
-                          : 'text-slate-600 dark:text-slate-400'
-                      }`}
+                      aria-pressed={zoneFilter === val}
+                      className="desk-choice"
                     >
                       {lbl}
                     </button>
                   ))}
                 </div>
 
-                <div className="flex items-center gap-1 p-1 rounded-xl bg-slate-100 dark:bg-[#090D14]">
+                <div className="desk-choices">
                   {(
                     [
                       ['all', t.common.all],
@@ -507,11 +501,8 @@ export function LockersModule() {
                       key={val}
                       type="button"
                       onClick={() => setStatusFilter(val)}
-                      className={`px-3 py-1.5 rounded-lg text-xs font-semibold ${
-                        statusFilter === val
-                          ? 'bg-white dark:bg-[#1A2230] text-slate-900 dark:text-[#00D9F5] shadow-sm'
-                          : 'text-slate-600 dark:text-slate-400'
-                      }`}
+                      aria-pressed={statusFilter === val}
+                      className="desk-choice"
                     >
                       {lbl}
                     </button>
@@ -528,28 +519,28 @@ export function LockersModule() {
                   data-testid="locker-search-input"
                   placeholder={t.lockers.searchPlaceholder}
                   aria-label={t.lockers.searchPlaceholder}
-                  className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#090D14] ps-9 pe-3 py-2 text-xs focus:outline-none focus:ring-2 focus:ring-[#00D9F5]"
+                  className="desk-field w-full ps-9 pe-3"
                 />
               </div>
             </div>
 
             {/* Color + Text Status Legend */}
-            <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-slate-200 dark:border-slate-800 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-desk-line text-xs">
               <div className="flex flex-wrap items-center gap-4">
-                <span className="inline-flex items-center gap-2 font-semibold text-emerald-700 dark:text-emerald-300">
-                  <span className="w-3.5 h-3.5 rounded bg-emerald-500 border border-emerald-600 inline-block" />
-                  {isAr ? 'متاحة — قابلة للتخصيص' : 'Available (Green) — Can be assigned'}
+                <span className="inline-flex items-center gap-2 text-desk-secondary">
+                  <span className="inline-block size-2 rounded-full bg-emerald-600" />
+                  {isAr ? 'متاحة — قابلة للتخصيص' : 'Available to assign'}
                 </span>
-                <span className="inline-flex items-center gap-2 font-semibold text-rose-700 dark:text-rose-300">
-                  <span className="w-3.5 h-3.5 rounded bg-rose-500 border border-rose-600 inline-block" />
-                  {isAr ? 'محجوزة — عرض التفاصيل / منع التداخل' : 'Booked / Occupied (Red) — Prevents overlap'}
+                <span className="inline-flex items-center gap-2 text-desk-secondary">
+                  <span className="inline-block size-2 rounded-full bg-rose-600" />
+                  {isAr ? 'محجوزة — عرض التفاصيل / منع التداخل' : 'Booked'}
                 </span>
-                <span className="inline-flex items-center gap-2 font-semibold text-orange-700 dark:text-orange-300">
-                  <span className="w-3.5 h-3.5 rounded bg-orange-500 border border-orange-600 inline-block" />
-                  {isAr ? 'صيانة — محظورة مؤقتاً' : 'Maintenance (Orange) — Blocked until returned'}
+                <span className="inline-flex items-center gap-2 text-desk-secondary">
+                  <span className="inline-block size-2 rounded-full bg-amber-600" />
+                  {isAr ? 'صيانة — محظورة مؤقتاً' : 'Under maintenance'}
                 </span>
               </div>
-              <span className="font-mono text-[11px] text-slate-500 dark:text-slate-400">
+              <span className="font-mono text-[11px] text-desk-muted">
                 {isAr
                   ? `عرض ${filteredLockers.length} من ${lockers.length} خزانة`
                   : `Showing ${filteredLockers.length} of ${lockers.length} lockers`}
@@ -557,27 +548,20 @@ export function LockersModule() {
             </div>
           </div>
 
-          {/* 100-Box Visual Map Grid */}
+          {/* 100-Box Locker map Grid */}
           {filteredLockers.length === 0 ? (
-            <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-desk-panel">
+            <div className="desk-panel">
               <EmptyState title={t.common.emptyTitle} description={t.common.emptyDesc} />
             </div>
           ) : (
             <div
               data-testid="locker-visual-map"
-              className="grid grid-cols-3 sm:grid-cols-5 md:grid-cols-8 lg:grid-cols-10 gap-2"
+              className="grid grid-cols-[repeat(auto-fill,minmax(6.5rem,1fr))] gap-2"
             >
               {filteredLockers.map((locker) => {
                 const assignedMember = locker.assignedMemberId
                   ? memberMap.get(locker.assignedMemberId)
                   : undefined;
-
-                const styleClass =
-                  locker.status === 'available'
-                    ? 'bg-emerald-500/12 hover:bg-emerald-500/20 border-emerald-500/50 text-emerald-900 dark:text-emerald-100'
-                    : locker.status === 'occupied'
-                      ? 'bg-rose-500/14 hover:bg-rose-500/22 border-rose-500/60 text-rose-900 dark:text-rose-100'
-                      : 'bg-orange-500/15 hover:bg-orange-500/25 border-orange-500/60 text-orange-900 dark:text-orange-100';
 
                 const statusText =
                   locker.status === 'available'
@@ -605,29 +589,29 @@ export function LockersModule() {
                         setDetailTarget(locker);
                       }
                     }}
-                    className={`rounded-xl border-2 p-3 text-start transition-colors flex flex-col justify-between min-h-[84px] focus:outline-none focus:ring-2 focus:ring-[#00D9F5] ${styleClass}`}
+                    className="desk-panel flex min-h-24 flex-col justify-between px-3 py-3 text-start transition-colors hover:bg-desk-raised"
                   >
                     <div className="flex items-center justify-between gap-1">
-                      <span className="font-mono font-extrabold text-xs tracking-tight">
+                      <bdi dir="ltr" className="font-mono text-xs font-medium tabular-nums text-desk-ink">
                         {locker.lockerNumber}
-                      </span>
+                      </bdi>
                       {locker.status === 'available' ? (
-                        <Unlock className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                        <Unlock size={16} strokeWidth={1.5} className="shrink-0 text-emerald-700 dark:text-emerald-400" />
                       ) : locker.status === 'occupied' ? (
-                        <Lock className="w-3.5 h-3.5 text-rose-600 dark:text-rose-400 shrink-0" />
+                        <Lock size={16} strokeWidth={1.5} className="shrink-0 text-rose-700 dark:text-rose-400" />
                       ) : (
-                        <Wrench className="w-3.5 h-3.5 text-orange-600 dark:text-orange-400 shrink-0" />
+                        <Wrench size={16} strokeWidth={1.5} className="shrink-0 text-amber-700 dark:text-amber-400" />
                       )}
                     </div>
 
-                    <div className="mt-1.5">
-                      <div className="text-[10px] font-bold uppercase tracking-wider opacity-90">
+                    <div className="mt-2 w-full">
+                      <div className="break-words text-xs text-desk-secondary">
                         {statusText}
                       </div>
                       {locker.status === 'occupied' && assignedMember && (
-                        <div className="text-[10px] truncate font-medium opacity-85 mt-0.5">
-                          #{assignedMember.memberCode}{' '}
-                          {isAr ? assignedMember.fullNameAr : assignedMember.fullNameEn}
+                        <div className="mt-1 truncate text-xs text-desk-muted" title={isAr ? assignedMember.fullNameAr : assignedMember.fullNameEn}>
+                          <bdi dir="ltr">#{assignedMember.memberCode}</bdi>{' '}
+                          <bdi>{isAr ? assignedMember.fullNameAr : assignedMember.fullNameEn}</bdi>
                         </div>
                       )}
                     </div>
@@ -643,7 +627,7 @@ export function LockersModule() {
       {activeTab === 'plans' && (
         <div className="space-y-4">
           <div className="flex items-center justify-between">
-            <p className="text-xs text-slate-500 dark:text-slate-400">
+            <p className="text-xs text-desk-muted">
               {isAr
                 ? 'إدارة خطط إيجار الخزائن (المدة، الرسوم بالدينار الكويتي، وحالة التفعيل).'
                 : 'Configure reusable locker rental plans with duration, KWD fee, and active status.'}
@@ -653,7 +637,7 @@ export function LockersModule() {
                 type="button"
                 onClick={openAddPlan}
                 data-testid="add-locker-plan-btn"
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#00AEEF] hover:bg-[#00D9F5] text-[#090D14] text-xs font-semibold"
+                className="desk-primary text-sm"
               >
                 <Plus className="w-4 h-4" />
                 <span>{isAr ? 'إضافة خطة خزانة' : 'Add Locker Plan'}</span>
@@ -667,16 +651,16 @@ export function LockersModule() {
                 key={plan.id}
                 className={`rounded-2xl border p-5 bg-desk-panel flex flex-col justify-between gap-4 ${
                   plan.isActive
-                    ? 'border-slate-200 dark:border-slate-800'
-                    : 'border-slate-200/60 dark:border-slate-800/60 opacity-65'
+                    ? 'border-desk-line'
+                    : 'border-desk-line opacity-65'
                 }`}
               >
                 <div className="flex items-start justify-between gap-2">
                   <div>
-                    <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+                    <h3 className="text-sm font-bold text-desk-ink">
                       {isAr ? plan.nameAr : plan.nameEn}
                     </h3>
-                    <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                    <p className="text-xs text-desk-muted mt-0.5">
                       {plan.durationDays} {isAr ? 'يوم' : 'days'}
                     </p>
                   </div>
@@ -691,11 +675,11 @@ export function LockersModule() {
                 </div>
 
                 {canManagePlans && (
-                  <div className="flex items-center gap-2 pt-3 border-t border-slate-200 dark:border-slate-800">
+                  <div className="flex items-center gap-2 pt-3 border-t border-desk-line">
                     <button
                       type="button"
                       onClick={() => openEditPlan(plan)}
-                      className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 hover:border-[#00D9F5] text-xs font-semibold"
+                      className="desk-control text-sm flex-1"
                     >
                       <Edit3 className="w-3.5 h-3.5" />
                       <span>{t.common.edit}</span>
@@ -708,7 +692,7 @@ export function LockersModule() {
                           isActive: !plan.isActive,
                         })
                       }
-                      className="px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-semibold"
+                      className="desk-control text-sm"
                     >
                       {plan.isActive ? (isAr ? 'تعطيل' : 'Disable') : isAr ? 'تفعيل' : 'Enable'}
                     </button>
@@ -733,26 +717,26 @@ export function LockersModule() {
 
       {/* TAB 3: ASSIGNMENT HISTORY */}
       {activeTab === 'history' && (
-        <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-desk-panel overflow-hidden">
+        <div className="desk-panel overflow-hidden">
           {lockerAssignments.length === 0 ? (
             <EmptyState title={t.common.emptyTitle} description={t.common.emptyDesc} />
           ) : (
             <div className="overflow-x-auto">
-              <table className="w-full text-start border-collapse text-xs">
+              <table className="desk-table">
                 <thead>
-                  <tr className="border-b border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-[#0E1116] text-[11px] font-semibold text-slate-500 dark:text-slate-400">
-                    <th className="py-3 px-4 text-start">{t.lockers.lockerNo}</th>
-                    <th className="py-3 px-4 text-start">{t.billing.member}</th>
-                    <th className="py-3 px-4 text-start">{isAr ? 'الخطة' : 'Plan'}</th>
-                    <th className="py-3 px-4 text-start">{isAr ? 'فترة الإيجار' : 'Rental Dates'}</th>
-                    <th className="py-3 px-4 text-end">{isAr ? 'المدفوع' : 'Paid'}</th>
-                    <th className="py-3 px-4 text-start">{isAr ? 'الإجراء' : 'Action'}</th>
-                    <th className="py-3 px-4 text-end">{isAr ? 'الإيصال' : 'Receipt'}</th>
+                  <tr className="desk-table-head">
+                    <th scope="col" className="py-3 px-4 text-start">{t.lockers.lockerNo}</th>
+                    <th scope="col" className="py-3 px-4 text-start">{t.billing.member}</th>
+                    <th scope="col" className="py-3 px-4 text-start">{isAr ? 'الخطة' : 'Plan'}</th>
+                    <th scope="col" className="py-3 px-4 text-start">{isAr ? 'فترة الإيجار' : 'Rental Dates'}</th>
+                    <th scope="col" className="py-3 px-4 text-end">{isAr ? 'المدفوع' : 'Paid'}</th>
+                    <th scope="col" className="py-3 px-4 text-start">{isAr ? 'الإجراء' : 'Action'}</th>
+                    <th scope="col" className="py-3 px-4 text-end">{isAr ? 'الإيصال' : 'Receipt'}</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
+                <tbody className="divide-y divide-desk-line">
                   {lockerAssignments.map((row) => (
-                    <tr key={row.id} className="hover:bg-slate-50 dark:hover:bg-[#161D29]/60">
+                    <tr key={row.id} className="hover:bg-desk-raised">
                       <td className="py-3 px-4 font-mono font-bold text-[#00AEEF]">
                         {row.lockerNumber}
                         <div className="text-[10px] font-sans font-normal text-slate-500">
@@ -760,7 +744,7 @@ export function LockersModule() {
                         </div>
                       </td>
                       <td className="py-3 px-4">
-                        <div className="font-semibold text-slate-900 dark:text-white">
+                        <div className="font-semibold text-desk-ink">
                           {isAr ? row.memberNameAr : row.memberNameEn}
                         </div>
                         {row.memberCode && (
@@ -778,7 +762,7 @@ export function LockersModule() {
                         </div>
                       </td>
                       <td className="py-3 px-4">
-                        <span className="inline-block px-2 py-0.5 rounded-full text-[10px] font-bold uppercase bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300">
+                        <span className="inline-block px-2 py-0.5 rounded-full text-[10px] font-bold uppercase bg-slate-100 dark:bg-slate-800 text-desk-secondary">
                           {row.action.replace(/_/g, ' ')}
                         </span>
                       </td>
@@ -787,7 +771,7 @@ export function LockersModule() {
                           <button
                             type="button"
                             onClick={() => openReceiptById(row.receiptId, row.receiptNumber)}
-                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 hover:border-[#00D9F5] text-[11px] font-semibold"
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-desk-line hover:border-[#00D9F5] text-[11px] font-semibold"
                           >
                             <Printer className="w-3 h-3 text-[#00AEEF]" />
                             <span>#{row.receiptNumber}</span>
@@ -840,11 +824,11 @@ export function LockersModule() {
                 }}
                 data-testid="locker-member-search"
                 placeholder={t.lockers.quickMemberSearch}
-                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#090D14] ps-9 pe-3 py-2 text-xs disabled:opacity-60"
+                className="desk-field w-full ps-9 pe-3 disabled:opacity-60"
               />
             </div>
 
-            <div className="mt-2 max-h-40 overflow-y-auto rounded-xl border border-slate-200 dark:border-slate-800 divide-y divide-slate-200 dark:divide-slate-800">
+            <div className="mt-2 max-h-40 overflow-y-auto rounded-xl border border-desk-line divide-y divide-desk-line">
               {assignableMembers.map((m) => {
                 const isSelected = m.id === selectedMemberId;
                 if (isRenewalMode && !isSelected) return null;
@@ -857,7 +841,7 @@ export function LockersModule() {
                     className={`w-full px-3 py-2 text-start flex items-center justify-between gap-2 ${
                       isSelected
                         ? 'bg-[#00AEEF]/15 border-s-2 border-[#00AEEF]'
-                        : 'hover:bg-slate-50 dark:hover:bg-[#161D29]/70'
+                        : 'hover:bg-desk-raised'
                     }`}
                   >
                     <div className="flex items-center gap-2.5 min-w-0">
@@ -895,7 +879,7 @@ export function LockersModule() {
               value={selectedPlan?.id ?? ''}
               onChange={(e) => handlePlanChange(e.target.value)}
               data-testid="locker-plan-select"
-              className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#090D14] px-3 py-2 text-xs font-semibold"
+              className="desk-field w-full font-semibold"
             >
               {activePlans.map((p) => (
                 <option key={p.id} value={p.id}>
@@ -917,7 +901,7 @@ export function LockersModule() {
                 type="date"
                 value={startDate}
                 onChange={(e) => handleStartDateChange(e.target.value)}
-                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#090D14] px-3 py-2 text-xs font-mono"
+                className="desk-field w-full font-mono"
               />
             </div>
             <div>
@@ -929,7 +913,7 @@ export function LockersModule() {
                 type="date"
                 value={endDate}
                 onChange={(e) => setEndDate(e.target.value)}
-                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#090D14] px-3 py-2 text-xs font-mono"
+                className="desk-field w-full font-mono"
               />
             </div>
             <div>
@@ -944,7 +928,7 @@ export function LockersModule() {
                 step="0.001"
                 value={discountKwd}
                 onChange={(e) => setDiscountKwd(e.target.value)}
-                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#090D14] px-3 py-2 text-xs font-mono"
+                className="desk-field w-full font-mono"
               />
             </div>
           </div>
@@ -952,7 +936,7 @@ export function LockersModule() {
           {/* Summary Box */}
           <div className="rounded-xl border border-[#00AEEF]/30 bg-[#00AEEF]/5 p-3.5 text-xs flex items-center justify-between">
             <div>
-              <div className="font-bold text-slate-900 dark:text-white">
+              <div className="font-bold text-desk-ink">
                 {isAr ? 'إجمالي رسوم الخزانة (إيصال مرتبط)' : 'Locker Rental Payable (Linked Receipt)'}
               </div>
               <div className="text-[11px] text-slate-500 mt-0.5">
@@ -989,15 +973,15 @@ export function LockersModule() {
               value={lockerRemarks}
               onChange={(e) => setLockerRemarks(e.target.value)}
               placeholder={t.billing.remarksPlaceholder}
-              className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#090D14] px-3 py-2 text-xs focus:outline-none focus:ring-2 focus:ring-[#00D9F5]"
+              className="desk-field w-full"
             />
           </div>
 
-          <div className="flex justify-end gap-2 pt-3 border-t border-slate-200 dark:border-slate-800">
+          <div className="flex justify-end gap-2 pt-3 border-t border-desk-line">
             <button
               type="button"
               onClick={() => setAssignTarget(null)}
-              className="px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-xs"
+              className="desk-control text-sm"
             >
               {t.common.cancel}
             </button>
@@ -1005,7 +989,7 @@ export function LockersModule() {
               type="submit"
               disabled={!selectedMemberId || !selectedPlan || !hasPermittedMethod || isAssigning}
               data-testid="confirm-assign-locker-btn"
-              className="px-4 py-2 rounded-xl bg-[#00AEEF] hover:bg-[#00D9F5] text-[#090D14] text-xs font-bold disabled:opacity-40"
+              className="desk-primary text-sm disabled:opacity-40"
             >
               {isAssigning
                 ? isAr
@@ -1050,10 +1034,10 @@ export function LockersModule() {
                 </div>
                 {activeDetailMember && (
                   <div className="pt-2 border-t border-rose-500/20 space-y-1">
-                    <div className="font-bold text-sm text-slate-900 dark:text-white">
+                    <div className="font-bold text-sm text-desk-ink">
                       {isAr ? activeDetailMember.fullNameAr : activeDetailMember.fullNameEn}
                     </div>
-                    <div className="font-mono text-slate-600 dark:text-slate-300">
+                    <div className="font-mono text-desk-secondary">
                       ID #{activeDetailMember.memberCode} · {activeDetailMember.phone}
                     </div>
                   </div>
@@ -1061,7 +1045,7 @@ export function LockersModule() {
                 <div className="grid grid-cols-2 gap-2 pt-2 text-[11px]">
                   <div>
                     <span className="text-slate-500 block">{isAr ? 'الخطة' : 'Plan'}</span>
-                    <span className="font-semibold text-slate-900 dark:text-white">
+                    <span className="font-semibold text-desk-ink">
                       {isAr
                         ? activeDetailLocker.planNameAr || 'إيجار خزانة'
                         : activeDetailLocker.planNameEn || 'Locker Rental'}
@@ -1069,7 +1053,7 @@ export function LockersModule() {
                   </div>
                   <div>
                     <span className="text-slate-500 block">{isAr ? 'فترة الإيجار' : 'Rental Dates'}</span>
-                    <span className="font-mono font-semibold text-slate-900 dark:text-white">
+                    <span className="font-mono font-semibold text-desk-ink">
                       {activeDetailLocker.startDate} → {activeDetailLocker.endDate}
                     </span>
                   </div>
@@ -1090,7 +1074,7 @@ export function LockersModule() {
                         )
                       }
                       data-testid="reprint-locker-receipt-btn"
-                      className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-[#00AEEF] text-[#090D14] font-bold"
+                      className="desk-primary text-sm flex-1"
                     >
                       <Printer className="w-3.5 h-3.5" />
                       <span>
@@ -1201,7 +1185,7 @@ export function LockersModule() {
               value={planNameEn}
               onChange={(e) => setPlanNameEn(e.target.value)}
               placeholder="Monthly Locker"
-              className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#090D14] px-3 py-2 text-xs"
+              className="desk-field w-full"
             />
           </div>
           <div>
@@ -1215,7 +1199,7 @@ export function LockersModule() {
               value={planNameAr}
               onChange={(e) => setPlanNameAr(e.target.value)}
               placeholder="إيجار خزانة شهري"
-              className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#090D14] px-3 py-2 text-xs"
+              className="desk-field w-full"
             />
           </div>
           <div className="grid grid-cols-2 gap-3">
@@ -1229,7 +1213,7 @@ export function LockersModule() {
                 min={1}
                 value={planDurationDays}
                 onChange={(e) => setPlanDurationDays(e.target.value)}
-                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#090D14] px-3 py-2 text-xs font-mono"
+                className="desk-field w-full font-mono"
               />
             </div>
             <div>
@@ -1243,7 +1227,7 @@ export function LockersModule() {
                 step="0.001"
                 value={planFeeKwd}
                 onChange={(e) => setPlanFeeKwd(e.target.value)}
-                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#090D14] px-3 py-2 text-xs font-mono"
+                className="desk-field w-full font-mono"
               />
             </div>
           </div>
@@ -1252,22 +1236,22 @@ export function LockersModule() {
               type="checkbox"
               checked={planActive}
               onChange={(e) => setPlanActive(e.target.checked)}
-              className="rounded border-slate-300 dark:border-slate-700"
+              className="rounded border-desk-line"
             />
             <span>{isAr ? 'الخطة نشطة ومتاحة للتخصيص' : 'Plan is active for new assignments'}</span>
           </label>
-          <div className="flex justify-end gap-2 pt-3 border-t border-slate-200 dark:border-slate-800">
+          <div className="flex justify-end gap-2 pt-3 border-t border-desk-line">
             <button
               type="button"
               onClick={() => setPlanModalOpen(false)}
-              className="px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-xs"
+              className="desk-control text-sm"
             >
               {t.common.cancel}
             </button>
             <button
               type="submit"
               data-testid="save-locker-plan-btn"
-              className="px-4 py-2 rounded-xl bg-[#00AEEF] text-[#090D14] text-xs font-semibold"
+              className="desk-primary text-sm"
             >
               {t.common.save}
             </button>
@@ -1294,7 +1278,7 @@ export function LockersModule() {
               placeholder="M-101"
               value={newNumber}
               onChange={(e) => setNewNumber(e.target.value)}
-              className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#090D14] px-3 py-2 text-xs font-mono"
+              className="desk-field w-full font-mono"
             />
           </div>
           <div>
@@ -1305,7 +1289,7 @@ export function LockersModule() {
               id="loc-gender"
               value={newGender}
               onChange={(e) => setNewGender(e.target.value as GenderSection)}
-              className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#090D14] px-3 py-2 text-xs"
+              className="desk-field w-full"
             >
               <option value="men">{t.common.men}</option>
             </select>
@@ -1321,7 +1305,7 @@ export function LockersModule() {
                 step="0.001"
                 value={newFee}
                 onChange={(e) => setNewFee(e.target.value)}
-                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#090D14] px-3 py-2 text-xs font-mono"
+                className="desk-field w-full font-mono"
               />
             </div>
             <div>
@@ -1334,7 +1318,7 @@ export function LockersModule() {
                 step="0.001"
                 value={newDeposit}
                 onChange={(e) => setNewDeposit(e.target.value)}
-                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#090D14] px-3 py-2 text-xs font-mono"
+                className="desk-field w-full font-mono"
               />
             </div>
           </div>
@@ -1342,13 +1326,13 @@ export function LockersModule() {
             <button
               type="button"
               onClick={() => setAddOpen(false)}
-              className="px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 text-xs"
+              className="desk-control text-sm"
             >
               {t.common.cancel}
             </button>
             <button
               type="submit"
-              className="px-4 py-1.5 rounded-xl bg-[#00AEEF] text-[#090D14] text-xs font-semibold"
+              className="desk-primary text-sm"
             >
               {t.common.save}
             </button>
@@ -1374,7 +1358,7 @@ export function LockersModule() {
                 type="text"
                 value={bulkPrefix}
                 onChange={(e) => setBulkPrefix(e.target.value)}
-                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#090D14] px-3 py-2 text-xs font-mono"
+                className="desk-field w-full font-mono"
               />
             </div>
             <div>
@@ -1387,7 +1371,7 @@ export function LockersModule() {
                 min={0}
                 value={bulkStartIndex}
                 onChange={(e) => setBulkStartIndex(e.target.value)}
-                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#090D14] px-3 py-2 text-xs font-mono"
+                className="desk-field w-full font-mono"
               />
             </div>
             <div>
@@ -1400,7 +1384,7 @@ export function LockersModule() {
                 min={0}
                 value={bulkEndIndex}
                 onChange={(e) => setBulkEndIndex(e.target.value)}
-                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#090D14] px-3 py-2 text-xs font-mono"
+                className="desk-field w-full font-mono"
               />
             </div>
             <div>
@@ -1411,7 +1395,7 @@ export function LockersModule() {
                 id="bulk-pad"
                 value={bulkPadLength}
                 onChange={(e) => setBulkPadLength(e.target.value)}
-                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#090D14] px-3 py-2 text-xs font-mono"
+                className="desk-field w-full font-mono"
               >
                 <option value="0">0</option>
                 <option value="3">3</option>
@@ -1428,7 +1412,7 @@ export function LockersModule() {
                 id="bulk-gender"
                 value={bulkGender}
                 onChange={(e) => setBulkGender(e.target.value as GenderSection)}
-                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#090D14] px-3 py-2 text-xs"
+                className="desk-field w-full"
               >
                 <option value="men">{t.common.men}</option>
               </select>
@@ -1443,7 +1427,7 @@ export function LockersModule() {
                 step="0.001"
                 value={bulkFee}
                 onChange={(e) => setBulkFee(e.target.value)}
-                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#090D14] px-3 py-2 text-xs font-mono"
+                className="desk-field w-full font-mono"
               />
             </div>
             <div>
@@ -1456,7 +1440,7 @@ export function LockersModule() {
                 step="0.001"
                 value={bulkDeposit}
                 onChange={(e) => setBulkDeposit(e.target.value)}
-                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#090D14] px-3 py-2 text-xs font-mono"
+                className="desk-field w-full font-mono"
               />
             </div>
           </div>
@@ -1469,14 +1453,14 @@ export function LockersModule() {
             <button
               type="button"
               onClick={() => setBulkOpen(false)}
-              className="px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-xs"
+              className="desk-control text-sm"
             >
               {t.common.cancel}
             </button>
             <button
               type="submit"
               disabled={Boolean(bulkPreview.error) || bulkPreview.lockers.length === 0}
-              className="px-4 py-2 rounded-xl bg-[#00AEEF] text-[#090D14] text-xs font-semibold disabled:opacity-40"
+              className="desk-primary text-sm disabled:opacity-40"
             >
               {t.common.save} ({bulkPreview.lockers.length})
             </button>

@@ -106,7 +106,7 @@ export function MemberPrintPreviewModal({
           value={docLang}
           onChange={(e) => setDocLang(e.target.value as PrintDocLanguage)}
           data-testid="member-doc-lang-select"
-          className="rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-[#090D14] px-2 py-1 text-xs font-medium"
+          className="desk-field font-medium"
         >
           <option value="bilingual">{t.printStudio.bilingual}</option>
           <option value="en">{t.printStudio.englishOnly}</option>
@@ -175,7 +175,7 @@ export function MemberPrintPreviewModal({
       <div
         dir={docDir}
         data-testid="member-print-sheet"
-        className="print-area bg-white text-slate-900 border border-slate-300 shadow-md w-[660px] sm:w-full max-w-[794px] p-6 sm:p-8 print:w-full print:max-w-none print:p-0 text-xs space-y-5"
+        className="print-area bg-white text-slate-900 border border-slate-300 w-[660px] sm:w-full max-w-[794px] p-6 sm:p-8 print:w-full print:max-w-none print:p-0 text-xs space-y-5"
       >
         <PrintLetterhead
           gym={settings}

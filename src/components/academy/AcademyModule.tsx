@@ -296,16 +296,16 @@ export function AcademyModule() {
   );
 
   return (
-    <div className="space-y-5">
-      <div className="flex flex-wrap items-center justify-between gap-3">
+    <div className="space-y-6">
+      <div className="desk-module-header">
         <div>
-          <h1 className="text-xl font-bold tracking-tight">{t.academy.title}</h1>
-          <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 tabular-nums flex flex-wrap items-center gap-2">
+          <h1 className="desk-heading">{t.academy.title}</h1>
+          <p className="desk-caption tabular-nums flex flex-wrap items-center gap-2">
             <span>
               {academyPrograms.length} {t.nav.academy}
             </span>
             <span>·</span>
-            <span className="inline-flex items-center gap-1 text-[#0077B6] dark:text-[#00D9F5] font-medium">
+            <span className="inline-flex items-center gap-1 text-desk-accent font-medium">
               <Clock className="h-3.5 w-3.5" />
               {language === 'ar'
                 ? 'مدة الحصة ٤٥ دقيقة · المسبح ٥:٠٠ ص – ٢:٠٠ ص'
@@ -318,7 +318,7 @@ export function AcademyModule() {
           type="button"
           onClick={openAddProgram}
           data-testid="add-academy-btn"
-          className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#00AEEF] hover:bg-[#00D9F5] text-[#090D14] text-xs font-semibold transition-colors whitespace-nowrap"
+          className="desk-primary text-sm whitespace-nowrap"
         >
           <Plus className="h-4 w-4" />
           <span>{t.academy.addProgram}</span>
@@ -339,8 +339,8 @@ export function AcademyModule() {
 
       {/* Weekly Captain Timetable */}
       {timetableRows.length > 0 && (
-        <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-desk-panel overflow-hidden">
-          <div className="px-5 py-3.5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
+        <div className="desk-panel overflow-hidden">
+          <div className="px-5 py-3.5 border-b border-desk-line flex items-center justify-between">
             <h2 className="text-sm font-bold">
               {language === 'ar'
                 ? 'الجدول الأسبوعي للمدربين (الأكاديمية)'
@@ -351,28 +351,28 @@ export function AcademyModule() {
             </span>
           </div>
           <div className="overflow-x-auto">
-            <table className="w-full text-start border-collapse text-xs">
+            <table className="desk-table">
               <thead>
-                <tr className="border-b border-slate-200 dark:border-slate-800 text-[11px] font-semibold text-slate-500 dark:text-slate-400 bg-slate-50/70 dark:bg-[#0E1116]">
-                  <th className="py-2.5 px-3 text-start">{t.academy.coach}</th>
-                  <th className="py-2.5 px-2 text-start">{t.academy.discipline}</th>
+                <tr className="desk-table-head">
+                  <th scope="col" className="py-2.5 px-3 text-start">{t.academy.coach}</th>
+                  <th scope="col" className="py-2.5 px-2 text-start">{t.academy.discipline}</th>
                   {DAY_COLUMNS.map((d) => (
-                    <th key={d.key} className="py-2.5 px-1.5 text-center">
+                    <th key={d.key} scope="col" className="py-2.5 px-1.5 text-center">
                       {language === 'ar' ? d.ar : d.en}
                     </th>
                   ))}
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-200 dark:divide-slate-800/80">
+              <tbody className="divide-y divide-desk-line">
                 {timetableRows.map((row) => {
                   const coach = staff.find((s) => s.id === row.coachId);
                   const slots = row.weeklySlots!;
                   return (
                     <tr key={row.id}>
-                      <td className="py-3 px-3 font-bold text-[#0077B6] dark:text-[#00D9F5] whitespace-nowrap">
+                      <td className="py-3 px-3 font-bold text-desk-accent whitespace-nowrap">
                         {coach ? (language === 'ar' ? coach.fullNameAr : coach.fullNameEn) : '—'}
                       </td>
-                      <td className="py-3 px-2 text-slate-600 dark:text-slate-300 text-[11px]">
+                      <td className="py-3 px-2 text-desk-secondary text-[11px]">
                         <div>{row.discipline}</div>
                         <div className="text-slate-400">({row.ageGroup})</div>
                       </td>
@@ -427,7 +427,7 @@ export function AcademyModule() {
             <div
               key={prog.id}
               data-testid={`academy-card-${prog.id}`}
-              className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-desk-panel p-5 flex flex-col justify-between gap-4"
+              className="desk-panel p-5 flex flex-col justify-between gap-4"
             >
               <div>
                 <div className="flex items-start justify-between gap-2">
@@ -436,7 +436,7 @@ export function AcademyModule() {
                       <GraduationCap className="h-4 w-4" />
                     </div>
                     <div>
-                      <h2 className="text-sm font-bold text-slate-900 dark:text-white">
+                      <h2 className="text-sm font-bold text-desk-ink">
                         {language === 'ar' ? prog.nameAr : prog.nameEn}
                       </h2>
                       <div className="text-xs text-[#00AEEF] font-medium">
@@ -454,14 +454,14 @@ export function AcademyModule() {
                   />
                 </div>
 
-                <div className="mt-4 space-y-2 text-xs text-slate-600 dark:text-slate-300">
+                <div className="mt-4 space-y-2 text-xs text-desk-secondary">
                   <div className="flex items-center justify-between">
                     <span className="text-slate-500">{t.academy.coach}</span>
                     <span className="font-medium">
                       {coach ? (language === 'ar' ? coach.fullNameAr : coach.fullNameEn) : '—'}
                     </span>
                   </div>
-                  <div className="flex items-start gap-1.5 text-slate-500 dark:text-slate-400">
+                  <div className="flex items-start gap-1.5 text-desk-muted">
                     <Calendar className="h-3.5 w-3.5 shrink-0 mt-0.5" />
                     <span>{language === 'ar' ? prog.scheduleAr : prog.scheduleEn}</span>
                   </div>
@@ -470,7 +470,7 @@ export function AcademyModule() {
                       {language === 'ar' ? prog.policyAr : prog.policyEn}
                     </div>
                   )}
-                  <div className="flex items-center justify-between pt-2 border-t border-slate-200 dark:border-slate-800">
+                  <div className="flex items-center justify-between pt-2 border-t border-desk-line">
                     <span className="text-slate-500">{t.academy.enrolled}</span>
                     <span className="font-mono font-semibold tabular-nums">
                       {prog.enrolledMemberIds.length} / {prog.capacity}
@@ -479,13 +479,13 @@ export function AcademyModule() {
                 </div>
               </div>
 
-              <div className="pt-3 border-t border-slate-200 dark:border-slate-800 space-y-2.5">
+              <div className="pt-3 border-t border-desk-line space-y-2.5">
                 <div className="flex items-center justify-between gap-2">
                   <div>
                     <div className="text-sm font-mono font-bold tabular-nums">
                       {formatKwd(prog.feeKwd, language)}
                     </div>
-                    <div className="text-[10.5px] font-mono text-slate-500 dark:text-slate-400">
+                    <div className="text-[10.5px] font-mono text-desk-muted">
                       {paymentLabel}
                     </div>
                   </div>
@@ -493,7 +493,7 @@ export function AcademyModule() {
                     type="button"
                     onClick={() => openRosterModal(prog)}
                     data-testid={`manage-roster-${prog.id}`}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#00AEEF]/15 text-[#0077B6] dark:text-[#00D9F5] hover:bg-[#00AEEF]/25 text-xs font-semibold"
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#00AEEF]/15 text-desk-accent hover:bg-[#00AEEF]/25 text-xs font-semibold"
                   >
                     <Users className="h-3.5 w-3.5" />
                     <span>{t.academy.manageRoster}</span>
@@ -505,7 +505,7 @@ export function AcademyModule() {
                       type="button"
                       onClick={() => setPreviewReceipt(linkedReceipt)}
                       data-testid={`print-academy-receipt-${prog.id}`}
-                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 hover:border-[#00D9F5] text-[11px] font-medium"
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-desk-line hover:border-[#00D9F5] text-[11px] font-medium"
                     >
                       <Printer className="h-3 w-3 text-[#00AEEF]" />
                       <span>{t.academy.printReceipt}</span>
@@ -516,7 +516,7 @@ export function AcademyModule() {
                     onClick={() => openEditProgram(prog)}
                     data-testid={`edit-academy-${prog.id}`}
                     aria-label={`${t.academy.editProgram} ${prog.nameEn}`}
-                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 hover:border-[#00D9F5] text-[11px] font-medium"
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-desk-line hover:border-[#00D9F5] text-[11px] font-medium"
                   >
                     <Edit3 className="h-3 w-3" />
                     <span>{t.common.edit}</span>
@@ -582,7 +582,7 @@ export function AcademyModule() {
                 value={nameEn}
                 onChange={(e) => setNameEn(e.target.value)}
                 placeholder="Swimming Pool Evening Cohort"
-                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#090D14] px-3 py-2 text-xs"
+                className="desk-field w-full"
               />
             </div>
             <div>
@@ -595,7 +595,7 @@ export function AcademyModule() {
                 dir="rtl"
                 value={nameAr}
                 onChange={(e) => setNameAr(e.target.value)}
-                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#090D14] px-3 py-2 text-xs"
+                className="desk-field w-full"
               />
               <ArabicSuggestHelper
                 englishValue={nameEn}
@@ -612,7 +612,7 @@ export function AcademyModule() {
                 type="text"
                 value={discipline}
                 onChange={(e) => setDiscipline(e.target.value)}
-                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#090D14] px-3 py-2 text-xs"
+                className="desk-field w-full"
               />
             </div>
             <div>
@@ -623,7 +623,7 @@ export function AcademyModule() {
                 id="aca-coach"
                 value={coachId}
                 onChange={(e) => setCoachId(e.target.value)}
-                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#090D14] px-3 py-2 text-xs"
+                className="desk-field w-full"
               >
                 {coaches.map((c) => (
                   <option key={c.id} value={c.id}>
@@ -642,7 +642,7 @@ export function AcademyModule() {
                 min={1}
                 value={classesCount}
                 onChange={(e) => setClassesCount(e.target.value)}
-                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#090D14] px-3 py-2 text-xs font-mono"
+                className="desk-field w-full font-mono"
               />
             </div>
             <div>
@@ -655,7 +655,7 @@ export function AcademyModule() {
                 min={15}
                 value={sessionDurationMins}
                 onChange={(e) => setSessionDurationMins(e.target.value)}
-                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#090D14] px-3 py-2 text-xs font-mono"
+                className="desk-field w-full font-mono"
               />
             </div>
             <div>
@@ -666,7 +666,7 @@ export function AcademyModule() {
                 id="aca-gender"
                 value={genderEligibility}
                 onChange={(e) => setGenderEligibility(e.target.value as PlanGenderEligibility)}
-                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#090D14] px-3 py-2 text-xs"
+                className="desk-field w-full"
               >
                 <option value="men">{t.common.men}</option>
               </select>
@@ -680,7 +680,7 @@ export function AcademyModule() {
                 type="text"
                 value={ageGroup}
                 onChange={(e) => setAgeGroup(e.target.value)}
-                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#090D14] px-3 py-2 text-xs"
+                className="desk-field w-full"
               />
             </div>
             <div>
@@ -705,7 +705,7 @@ export function AcademyModule() {
                     );
                   }
                 }}
-                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#090D14] px-3 py-2 text-xs font-mono"
+                className="desk-field w-full font-mono"
               />
             </div>
             <div>
@@ -718,7 +718,7 @@ export function AcademyModule() {
                 min={1}
                 value={capacity}
                 onChange={(e) => setCapacity(e.target.value)}
-                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#090D14] px-3 py-2 text-xs font-mono"
+                className="desk-field w-full font-mono"
               />
             </div>
             <div>
@@ -730,7 +730,7 @@ export function AcademyModule() {
                 type="text"
                 value={scheduleEn}
                 onChange={(e) => setScheduleEn(e.target.value)}
-                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#090D14] px-3 py-2 text-xs"
+                className="desk-field w-full"
               />
             </div>
             <div>
@@ -743,7 +743,7 @@ export function AcademyModule() {
                 dir="rtl"
                 value={scheduleAr}
                 onChange={(e) => setScheduleAr(e.target.value)}
-                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#090D14] px-3 py-2 text-xs"
+                className="desk-field w-full"
               />
             </div>
           </div>
@@ -753,11 +753,11 @@ export function AcademyModule() {
             className={`rounded-xl border p-3.5 space-y-3 transition-colors ${
               initialMemberId
                 ? 'border-[#00AEEF]/60 bg-[#00AEEF]/[0.04]'
-                : 'border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#090D14]'
+                : 'border-desk-line bg-desk-nav'
             }`}
           >
             {!editingProgram && (
-              <div className="pb-2.5 border-b border-slate-200 dark:border-slate-800">
+              <div className="pb-2.5 border-b border-desk-line">
                 <label
                   htmlFor="aca-initial-member"
                   className="block text-xs font-bold text-slate-800 dark:text-slate-100 mb-1"
@@ -769,7 +769,7 @@ export function AcademyModule() {
                   data-testid="academy-initial-member-select"
                   value={initialMemberId}
                   onChange={(e) => setInitialMemberId(e.target.value)}
-                  className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-desk-panel px-3 py-2 text-xs"
+                  className="desk-field w-full desk-panel"
                 >
                   <option value="">{t.academy.noInitialMember}</option>
                   {members
@@ -807,7 +807,7 @@ export function AcademyModule() {
 
             {!editingProgram && initialMemberId && numericFee > 0 && (
               <div className="space-y-2">
-                <div className="text-[11px] font-medium text-[#0077B6] dark:text-[#00D9F5]">
+                <div className="text-[11px] font-medium text-desk-accent">
                   {language === 'ar'
                     ? `سيتم إصدار إيصال مدفوع بقيمة ${formatKwd(numericFee, language)} عند الحفظ.`
                     : `A PAID receipt (${formatKwd(numericFee, language)}) will be issued automatically on save.`}
@@ -824,18 +824,18 @@ export function AcademyModule() {
                     value={academyRemarks}
                     onChange={(e) => setAcademyRemarks(e.target.value)}
                     placeholder={t.billing.remarksPlaceholder}
-                    className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-desk-panel px-3 py-2 text-xs focus:outline-none focus:ring-2 focus:ring-[#00D9F5]"
+                    className="desk-field w-full desk-panel"
                   />
                 </div>
               </div>
             )}
           </div>
 
-          <div className="flex justify-end gap-2 pt-3 border-t border-slate-200 dark:border-slate-800">
+          <div className="flex justify-end gap-2 pt-3 border-t border-desk-line">
             <button
               type="button"
               onClick={() => setAddOpen(false)}
-              className="px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-xs"
+              className="desk-control text-sm"
             >
               {t.common.cancel}
             </button>
@@ -843,7 +843,7 @@ export function AcademyModule() {
               type="submit"
               data-testid="academy-save-btn"
               disabled={!editingProgram && Boolean(initialMemberId) && numericFee > 0 && !hasPermittedMethod}
-              className="px-4 py-2 rounded-xl bg-[#00AEEF] disabled:opacity-50 text-[#090D14] text-xs font-semibold"
+              className="desk-primary text-sm disabled:opacity-50"
             >
               {t.common.save}
             </button>
@@ -866,7 +866,7 @@ export function AcademyModule() {
       >
         {liveRosterProgram && (
           <div className="space-y-3">
-            <div className="flex items-center justify-between gap-2 text-xs text-slate-500 dark:text-slate-400">
+            <div className="flex items-center justify-between gap-2 text-xs text-desk-muted">
               <span>
                 {t.academy.enrolled}: {liveRosterProgram.enrolledMemberIds.length} /{' '}
                 {liveRosterProgram.capacity}
@@ -876,13 +876,13 @@ export function AcademyModule() {
               </span>
             </div>
 
-            <div className="rounded-xl bg-slate-50 dark:bg-[#090D14] border border-slate-200 dark:border-slate-800 p-3 space-y-2.5">
+            <div className="rounded-xl bg-desk-nav border border-desk-line p-3 space-y-2.5">
               <label className="flex items-center gap-2 text-xs cursor-pointer">
                 <input
                   type="checkbox"
                   checked={issueReceiptOnRosterEnroll}
                   onChange={(e) => setIssueReceiptOnRosterEnroll(e.target.checked)}
-                  className="rounded border-slate-300 dark:border-slate-700 text-[#00AEEF]"
+                  className="rounded border-desk-line text-[#00AEEF]"
                 />
                 <span className="font-semibold text-slate-800 dark:text-slate-100">
                   {t.academy.issueReceiptOnEnroll}
@@ -890,7 +890,7 @@ export function AcademyModule() {
               </label>
 
               {issueReceiptOnRosterEnroll && (
-                <div className="pt-2 border-t border-slate-200 dark:border-slate-800 space-y-2">
+                <div className="pt-2 border-t border-desk-line space-y-2">
                   <PaymentMethodSelector
                     amountKwd={rosterFee}
                     selectedMethodId={rosterSelectedPm?.id ?? ''}
@@ -924,14 +924,14 @@ export function AcademyModule() {
                       value={rosterRemarks}
                       onChange={(e) => setRosterRemarks(e.target.value)}
                       placeholder={t.billing.remarksPlaceholder}
-                      className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-desk-panel px-3 py-2 text-xs focus:outline-none focus:ring-2 focus:ring-[#00D9F5]"
+                      className="desk-field w-full desk-panel"
                     />
                   </div>
                 </div>
               )}
             </div>
 
-            <div className="max-h-64 overflow-y-auto divide-y divide-slate-200 dark:divide-slate-800 rounded-xl border border-slate-200 dark:border-slate-800">
+            <div className="max-h-64 overflow-y-auto divide-y divide-desk-line rounded-xl border border-desk-line">
               {members
                 .filter(
                   (m) =>
@@ -955,7 +955,7 @@ export function AcademyModule() {
                   return (
                     <div
                       key={m.id}
-                      className="px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs hover:bg-slate-50 dark:hover:bg-[#161D29]"
+                      className="px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs hover:bg-desk-raised"
                     >
                       <label className="flex-1 flex items-center gap-2.5 cursor-pointer min-w-0">
                         <input
@@ -1010,7 +1010,7 @@ export function AcademyModule() {
                               toggleMemberAcademyEnrollment(liveRosterProgram.id, m.id);
                             }
                           }}
-                          className="rounded border-slate-300 dark:border-slate-700 text-[#00AEEF]"
+                          className="rounded border-desk-line text-[#00AEEF]"
                         />
                         <div className="min-w-0">
                           <div className="font-medium truncate">
@@ -1024,7 +1024,7 @@ export function AcademyModule() {
                           type="button"
                           onClick={() => setPreviewReceipt(memberReceipt)}
                           data-testid={`roster-print-${m.memberCode}`}
-                          className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-slate-200 dark:border-slate-700 hover:border-[#00D9F5] text-[10.5px] font-medium shrink-0"
+                          className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-desk-line hover:border-[#00D9F5] text-[10.5px] font-medium shrink-0"
                         >
                           <Printer className="h-3 w-3 text-[#00AEEF]" />
                           <span>{t.academy.printReceipt}</span>
