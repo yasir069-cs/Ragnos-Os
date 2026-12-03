@@ -1121,7 +1121,7 @@ export function BillingModule() {
                 >
                   <option value="membership_renewal">{ar ? 'عضوية' : 'Membership'}</option>
                   <option value="locker_rental">{t.billing.purposeLocker}</option>
-                  <option value="visitor_pass">{t.billing.purposeVisitor}</option>
+                  {editingReceipt && <option value="visitor_pass">{t.billing.purposeVisitor}</option>}
                   <option value="pt_package">{t.billing.purposePt}</option>
                   {editingReceipt && <option value="academy_program">{t.billing.purposeAcademy}</option>}
                   <option value="store_product">{t.billing.purposeStore}</option>

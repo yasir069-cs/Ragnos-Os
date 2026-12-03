@@ -34,6 +34,7 @@ import type {
   GateDeviceDeliveryStatus,
   GateSyncStatus,
 } from '../../types/ragnos';
+import type { OperationsCommand, OperationsDesk, OperationsDeskId } from '../operationsDesk';
 import type { AcademyCommand, AcademyDeskState } from '../academyDesk';
 import type { MembershipCoverage, TransferChange } from '../membershipLifecycle';
 import type { MembershipUpgradePreview } from '../gymCalculations';
@@ -396,6 +397,14 @@ async function apiJsonStrict<T>(path: string, init?: RequestInit): Promise<Stric
     return { ok: false, status: 0, error: 'NETWORK_ERROR' };
   }
 }
+
+export const operationsDeskService = {
+  load: (key: OperationsDeskId) => apiJsonStrict<OperationsDesk>(`/operations-desk/${key}`),
+  save: (key: OperationsDeskId, command: OperationsCommand) =>
+    apiJsonStrict<{ state: OperationsDesk; customerId?: string; receiptId?: string }>(
+      `/operations-desk/${key}`, { method: 'POST', body: JSON.stringify(command) }
+    ),
+};
 
 export const academyDeskService = {
   load: () => apiJsonStrict<AcademyDeskState>('/academy-desk'),

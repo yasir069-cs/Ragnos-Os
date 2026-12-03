@@ -2,18 +2,17 @@ import { isAdultPtEligible, samePtClientAndStart } from '../../lib/trainingEligi
 import React, { useMemo, useState } from 'react';
 import {
   CheckCircle2,
-  Clock,
   Dumbbell,
   Edit3,
   Plus,
   Printer,
   Trash2,
   UserCheck,
-  Waves,
   XCircle,
 } from 'lucide-react';
 import { toast } from 'sonner';
-import { PT_RATE_CARDS, type PtRateTier } from '../../data/mockData';
+import type { PtRateTier } from '../../data/mockData';
+import type { DeskPlan } from '../../lib/operationsDesk';
 import { getTranslations } from '../../i18n/translations';
 import {
   getKuwaitTodayIso,
@@ -21,13 +20,13 @@ import {
   formatPaymentBreakdownText,
   getDefaultPaymentBreakdown,
   inferPaymentMethodFromBreakdown,
-  isValidKuwaitPhone,
   normalizePaymentBreakdown,
   roundKwd,
   validatePaymentBreakdown,
 } from '../../lib/gymCalculations';
 import { useRagnosStore } from '../../stores/useRagnosStore';
 import type {
+  KnetCardBrand,
   PaymentBreakdown,
   PaymentMethodConfig,
   PersonalTrainingAssignment,
@@ -37,17 +36,49 @@ import type {
 } from '../../types/ragnos';
 import { ReceiptPreviewModal } from '../billing/ReceiptPreviewModal';
 import { ArabicSuggestHelper } from '../shared/ArabicSuggestHelper';
-import { KuwaitPhoneInput } from '../shared/KuwaitInputs';
-import { PaymentMethodSelector, usePermittedPaymentMethods } from '../shared/PaymentMethodSelector';
+import { KnetCardBrandSelector, PaymentMethodSelector, usePermittedPaymentMethods } from '../shared/PaymentMethodSelector';
 import { ConfirmModal, EmptyState, ModalDialog, StatusText } from '../shared/UiPrimitives';
 
+import { OperationsDeskPanel } from '../operations/OperationsDeskPanel';
+import { useOperationsDesk } from '../operations/useOperationsDesk';
+
+type MemberRate = PtRateTier & { duration: number };
+
 export function PersonalTrainingModule() {
+  const controller = useOperationsDesk('pt');
+  const language = useRagnosStore((state) => state.language);
+  const section = useRagnosStore((state) => state.setActiveSection);
+  const [tab, setTab] = useState<'members' | 'non-members' | 'member-plans'>('members');
+  const ar = language === 'ar';
+  return <div className="space-y-4">
+    <header className="desk-module-header">
+      <h1 className="desk-heading">{ar ? 'التدريب الشخصي · 18+' : 'Personal training · 18+'}</h1>
+    </header>
+    <nav aria-label={ar ? 'أقسام التدريب' : 'Personal training sections'} className="flex flex-wrap gap-2">
+      {([
+        ['members', ar ? 'المشتركون' : 'Members'],
+        ['non-members', ar ? 'غير المشتركين' : 'Non-members'],
+        ['member-plans', ar ? 'خطط المشتركين' : 'Member plans'],
+      ] as const).map(([key, name]) => <button key={key} type="button" aria-pressed={tab === key}
+        className={tab === key ? 'desk-primary' : 'desk-control'} onClick={() => setTab(key)}>{name}</button>)}
+      <button type="button" className="desk-control" onClick={() => section('trainers')}>{ar ? 'مدربو النادي' : 'Gym trainers'}</button>
+    </nav>
+    {tab === 'members' && <>
+      {controller.error && <p className="desk-panel p-3 text-sm text-desk-muted">{controller.error}</p>}
+      <MemberPersonalTraining catalogue={controller.state?.plans ?? []} />
+    </>}
+    {tab === 'non-members' && <OperationsDeskPanel deskKey="pt" controller={controller} />}
+    {tab === 'member-plans' && <OperationsDeskPanel deskKey="pt" controller={controller} memberPlans />}
+  </div>;
+}
+
+function MemberPersonalTraining({ catalogue }: { catalogue: DeskPlan[] }) {
   const {
     language,
     members,
     staff,
-    personalTraining,
-    ptLogs,
+    personalTraining: allAssignments,
+    ptLogs: allLogs,
     receipts,
     settings,
     assignPtPackage,
@@ -60,18 +91,19 @@ export function PersonalTrainingModule() {
   } = useRagnosStore();
   const t = getTranslations(language);
 
-  const trainers = staff.filter((s) => s.role === 'Senior Coach' || s.role === 'Trainer');
+  const personalTraining = allAssignments.filter((entry) => entry.clientType !== 'non_member');
+  const assignmentIds = new Set(personalTraining.map((entry) => entry.id));
+  const ptLogs = allLogs.filter((entry) => assignmentIds.has(entry.assignmentId));
+  const trainers = staff.filter((entry) => entry.status === 'active' &&
+    (entry.role === 'Senior Coach' || entry.role === 'Trainer'));
 
   const [assignOpen, setAssignOpen] = useState(false);
   const [editingPt, setEditingPt] = useState<PersonalTrainingAssignment | null>(null);
   const [selectedTierId, setSelectedTierId] = useState<string>('pt-rate-adult-12');
-  const [clientType, setClientType] = useState<'member' | 'non_member'>('member');
+  const [sessionDuration, setSessionDuration] = useState(45);
+  const [knetCardBrand, setKnetCardBrand] = useState<KnetCardBrand>();
   const [ptCategory, setPtCategory] = useState<PtCategory>('gym_adult');
   const [memberId, setMemberId] = useState(members[0]?.id ?? '');
-  const [walkInNameEn, setWalkInNameEn] = useState('');
-  const [walkInNameAr, setWalkInNameAr] = useState('');
-  const [walkInPhone, setWalkInPhone] = useState('');
-  const [walkInDob, setWalkInDob] = useState('');
   const [trainerId, setTrainerId] = useState(trainers[0]?.id ?? staff[0]?.id ?? '');
   const [packageNameEn, setPackageNameEn] = useState('12 Sessions (Gym PT · 45 Min)');
   const [packageNameAr, setPackageNameAr] = useState('١٢ جلسة (تدريب شخصي · ٤٥ دقيقة)');
@@ -101,12 +133,17 @@ export function PersonalTrainingModule() {
   const [editLogTime, setEditLogTime] = useState('10:00');
   const [confirmDeleteLog, setConfirmDeleteLog] = useState<PtSessionLog | null>(null);
 
-  const adultRates = PT_RATE_CARDS.filter((r) => r.category === 'gym_adult');
+  const rates: MemberRate[] = catalogue.filter((entry) => entry.scope === 'member' && entry.active).map((entry) => ({
+    id: entry.id, category: entry.category === 'swimming_private' ? 'swimming_private' : 'gym_adult',
+    labelEn: entry.nameEn, labelAr: entry.nameAr, sessions: entry.units, memberPriceKwd: entry.feeKwd,
+    duration: entry.duration,
+  }));
+  const adultRates = rates.filter((rate) => rate.category === 'gym_adult');
   const adultMembers = members.filter((member) => isAdultPtEligible(member.dob, editingPt?.startDate));
   const ageMessage = language === 'ar'
     ? 'التدريب الشخصي للبالغين من عمر ١٨ سنة. يرجى إدخال تاريخ الميلاد أو استخدام الأكاديمية للناشئين.'
     : 'Personal Training requires a date of birth showing age 18+. Younger clients can enroll in Academy.';
-  const swimRates = PT_RATE_CARDS.filter((r) => r.category === 'swimming_private');
+  const swimRates = rates.filter((r) => r.category === 'swimming_private');
 
   const numericPrice = roundKwd(Math.max(0, Number(priceKwd) || 0));
   const activeChannel = isSplit
@@ -124,88 +161,29 @@ export function PersonalTrainingModule() {
     [numericPrice, effectivePtBreakdown]
   );
 
-  const applyTierPreset = (tier: PtRateTier, asNonMember: boolean) => {
-    const price =
-      asNonMember && tier.nonMemberPriceKwd ? tier.nonMemberPriceKwd : tier.memberPriceKwd;
+  const applyTierPreset = (tier: MemberRate) => {
     setSelectedTierId(tier.id);
     setPtCategory(tier.category);
+    setSessionDuration(tier.duration);
     setTotalSessions(String(tier.sessions));
-    setPriceKwd(price.toFixed(3));
-    setPackageNameEn(
-      asNonMember && tier.category === 'gym_adult'
-        ? `${tier.sessions} Sessions Gym PT (Non-Member · 45 Min)`
-        : tier.labelEn
-    );
-    setPackageNameAr(
-      asNonMember && tier.category === 'gym_adult'
-        ? `${tier.sessions} جلسة تدريب شخصي (غير مشترك · ٤٥ دقيقة)`
-        : tier.labelAr
-    );
-    setGoalEn(
-      tier.category === 'swimming_private'
-        ? 'Private Swimming Technique (45 Min)'
-        : 'Strength & Conditioning'
-    );
-    setGoalAr(
-      tier.category === 'swimming_private'
-        ? 'تدريب سباحة خاص (٤٥ دقيقة)'
-        : 'القوة واللياقة البدنية'
-    );
-    if (!isSplit) {
-      setPaymentBreakdown(
-        getDefaultPaymentBreakdown(
-          selectedPm?.channelBucket ?? defaultMethod?.channelBucket ?? 'knet',
-          price
-        )
-      );
-    }
+    setPriceKwd(tier.memberPriceKwd.toFixed(3));
+    setPackageNameEn(tier.labelEn);
+    setPackageNameAr(tier.labelAr);
+    setGoalEn(tier.category === 'swimming_private' ? 'Private Swimming Technique' : 'Strength & Conditioning');
+    setGoalAr(tier.category === 'swimming_private' ? 'تدريب سباحة خاص' : 'القوة واللياقة البدنية');
+    setIsSplit(false);
+    setKnetCardBrand(undefined);
+    setPaymentBreakdown(getDefaultPaymentBreakdown(selectedPm?.channelBucket ?? defaultMethod?.channelBucket ?? 'knet', tier.memberPriceKwd));
   };
 
-  const openAssignFromRate = (tier: PtRateTier, asNonMember = false) => {
-    const price = asNonMember && tier.nonMemberPriceKwd ? tier.nonMemberPriceKwd : tier.memberPriceKwd;
-    const defaultTrainer =
-      tier.category === 'swimming_private'
-        ? trainers.find((tr) => tr.id === 'staff-mekky')?.id ?? trainers[0]?.id
-        : trainers[0]?.id;
-
+  const openAssignFromRate = (tier: MemberRate) => {
     setEditingPt(null);
     setPtRemarks('');
-    setSelectedTierId(tier.id);
-    setPtCategory(tier.category);
-    setClientType(asNonMember ? 'non_member' : 'member');
-    setMemberId(members.find((member) => isAdultPtEligible(member.dob))?.id ?? '');
-    setWalkInNameEn('');
-    setWalkInNameAr('');
-    setWalkInPhone('');
-    setWalkInDob('');
-    setTrainerId(defaultTrainer ?? staff[0]?.id ?? '');
-    setTotalSessions(String(tier.sessions));
-    setPriceKwd(price.toFixed(3));
-    setPackageNameEn(
-      asNonMember && tier.category === 'gym_adult'
-        ? `${tier.sessions} Sessions Gym PT (Non-Member · 45 Min)`
-        : tier.labelEn
-    );
-    setPackageNameAr(
-      asNonMember && tier.category === 'gym_adult'
-        ? `${tier.sessions} جلسة تدريب شخصي (غير مشترك · ٤٥ دقيقة)`
-        : tier.labelAr
-    );
-    setGoalEn(
-      tier.category === 'swimming_private'
-        ? 'Private Swimming Technique (45 Min)'
-        : 'Strength & Conditioning'
-    );
-    setGoalAr(
-      tier.category === 'swimming_private'
-        ? 'تدريب سباحة خاص (٤٥ دقيقة)'
-        : 'القوة واللياقة البدنية'
-    );
+    setMemberId(members.find((entry) => isAdultPtEligible(entry.dob))?.id ?? '');
+    setTrainerId((tier.category === 'swimming_private'
+      ? trainers.find((entry) => entry.id === 'staff-mekky')?.id : undefined) ?? trainers[0]?.id ?? '');
     setSelectedPm(defaultMethod);
-    setIsSplit(false);
-    setPaymentBreakdown(
-      getDefaultPaymentBreakdown(defaultMethod?.channelBucket ?? 'knet', price)
-    );
+    applyTierPreset(tier);
     setAssignOpen(true);
   };
 
@@ -213,12 +191,8 @@ export function PersonalTrainingModule() {
     setEditingPt(pt);
     setSelectedTierId('');
     setPtCategory(pt.category ?? 'gym_adult');
-    setClientType(pt.clientType === 'non_member' ? 'non_member' : 'member');
-    setMemberId(pt.clientType === 'non_member' ? members[0]?.id ?? '' : pt.memberId);
-    setWalkInNameEn(pt.walkInNameEn ?? '');
-    setWalkInNameAr(pt.walkInNameAr ?? '');
-    setWalkInPhone(pt.walkInPhone ?? '');
-    setWalkInDob(pt.walkInDob ?? '');
+    setMemberId(pt.memberId);
+    setSessionDuration(pt.sessionDurationMins ?? 45);
     setTrainerId(pt.trainerId);
     setPackageNameEn(pt.packageNameEn);
     setPackageNameAr(pt.packageNameAr);
@@ -251,18 +225,9 @@ export function PersonalTrainingModule() {
       );
       return;
     }
-    if (
-      !trainerId ||
-      !packageNameEn.trim() ||
-      (clientType === 'member' && !memberId) ||
-      (clientType === 'non_member' &&
-        (!walkInNameEn.trim() || (walkInPhone.trim() !== '' && !isValidKuwaitPhone(walkInPhone))))
-    ) {
-      toast.error(
-        language === 'ar'
-          ? 'يرجى تعبئة الحقول المطلوبة والتأكد من صحة رقم الهاتف الكويتي (٨ أرقام)'
-          : 'Complete required PT fields and ensure any Kuwait phone is 8 digits (+965).'
-      );
+    if (!trainerId || !packageNameEn.trim() || !memberId ||
+        (!editingPt && (!rates.some((rate) => rate.id === selectedTierId) || !trainers.some((trainer) => trainer.id === trainerId)))) {
+      toast.error(language === 'ar' ? 'اختر العضو والخطة والمدرب.' : 'Select a member, an active plan, and a trainer.');
       return;
     }
 
@@ -275,18 +240,17 @@ export function PersonalTrainingModule() {
       toast.error(t.billing.paymentMismatchError);
       return;
     }
+    if (!editingPt && effectiveBreakdown.knetKwd > 0 && !knetCardBrand) {
+      toast.error(language === 'ar' ? 'اختر نوع بطاقة كي نت.' : 'Select Mastercard or Visa for KNET.');
+      return;
+    }
     const effectiveMethod = inferPaymentMethodFromBreakdown(effectiveBreakdown);
 
     const payload = {
-      memberId: clientType === 'member' ? memberId : '',
-      clientType,
-      walkInNameEn: clientType === 'non_member' ? walkInNameEn.trim() : undefined,
-      walkInNameAr:
-        clientType === 'non_member' ? walkInNameAr.trim() || walkInNameEn.trim() : undefined,
-      walkInPhone: clientType === 'non_member' ? walkInPhone.trim() : undefined,
-      walkInDob: clientType === 'non_member' ? walkInDob || undefined : undefined,
+      memberId,
+      clientType: 'member' as const,
       category: ptCategory,
-      sessionDurationMins: 45,
+      sessionDurationMins: sessionDuration,
       trainerId,
       packageNameEn: packageNameEn.trim(),
       packageNameAr: packageNameAr.trim() || packageNameEn.trim(),
@@ -299,7 +263,7 @@ export function PersonalTrainingModule() {
       paymentBreakdown: effectiveBreakdown,
     };
 
-    const dob = clientType === 'non_member' ? walkInDob : members.find((member) => member.id === memberId)?.dob;
+    const dob = members.find((member) => member.id === memberId)?.dob;
     if ((!editingPt || !samePtClientAndStart(editingPt, payload)) &&
         (ptCategory === 'gym_youth' || !isAdultPtEligible(dob, payload.startDate))) {
       toast.error(ageMessage);
@@ -312,6 +276,7 @@ export function PersonalTrainingModule() {
     } else {
       const created = assignPtPackage({
         ...payload,
+        knetCardBrand: effectiveBreakdown.knetKwd > 0 ? knetCardBrand : undefined,
         paymentMethodId: chosenPm?.id,
         paymentMethodLabelEn: chosenPm?.nameEn,
         paymentMethodLabelAr: chosenPm?.nameAr,
@@ -342,125 +307,31 @@ export function PersonalTrainingModule() {
 
   return (
     <div className="space-y-6">
-      <div className="desk-module-header">
-        <div>
-          <h1 className="desk-heading">{t.personalTraining.title} · 18+</h1>
-          <p className="desk-caption tabular-nums flex flex-wrap items-center gap-2">
-            <span>
-              {personalTraining.filter((p) => p.status === 'active').length} {t.common.active} ·{' '}
-              {ptLogs.length} {t.personalTraining.completed}
-            </span>
-            <span>·</span>
-            <span className="inline-flex items-center gap-1 text-desk-accent font-medium">
-              <Clock className="h-3.5 w-3.5" />
-              {language === 'ar' ? 'مدة الحصة: ٤٥ دقيقة' : 'Session Duration: 45 Minutes'}
-            </span>
-          </p>
-        </div>
-
-        <button
-          type="button"
-          onClick={() => openAssignFromRate(adultRates[2], false)}
-          className="desk-primary text-sm whitespace-nowrap"
-        >
-          <Plus className="h-4 w-4" />
-          <span>{t.personalTraining.assignPt}</span>
-        </button>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="desk-caption">{personalTraining.filter((entry) => entry.status === 'active').length} {t.common.active} · {ptLogs.length} {t.personalTraining.completed}</p>
+        <button type="button" className="desk-primary" disabled={!rates.length} onClick={() => {
+          const first = adultRates[0] ?? swimRates[0];
+          if (first) openAssignFromRate(first);
+        }}><Plus size={16} />{t.personalTraining.assignPt}</button>
       </div>
-
-      {/* Official Rate Cards Grid (Matching Gym PT, Below 16Y & Swimming Private Posters) */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-        {/* Gym PT Adult */}
-        <div className="desk-panel p-4">
-          <div className="flex items-center justify-between gap-2 pb-3 border-b border-desk-line">
-            <div>
-              <h2 className="text-sm font-bold">
-                {language === 'ar' ? 'التدريب الشخصي للبالغين' : 'Gym Personal Training'}
-              </h2>
-              <div className="text-[11px] text-desk-muted">
-                {language === 'ar' ? 'عضو مقابل غير مشترك · ٤٥ دقيقة' : 'Member vs Non-Member · 45 Min'}
-              </div>
-            </div>
-            <Dumbbell className="h-4 w-4 text-[#00AEEF]" />
-          </div>
-
-          <table className="desk-table mt-2">
-            <thead>
-              <tr className="desk-table-head">
-                <th scope="col" className="py-2 text-start">{t.personalTraining.sessions}</th>
-                <th scope="col" className="py-2 text-center">{language === 'ar' ? 'مشترك' : 'Member'}</th>
-                <th scope="col" className="py-2 text-end">{language === 'ar' ? 'غير مشترك' : 'Non-Member'}</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-desk-line">
-              {adultRates.map((r) => (
-                <tr key={r.id}>
-                  <td className="py-2 font-mono font-semibold">{r.sessions}</td>
-                  <td className="py-2 text-center">
-                    <button
-                      type="button"
-                      onClick={() => openAssignFromRate(r, false)}
-                      className="px-2 py-1 rounded-lg bg-[#00AEEF]/10 hover:bg-[#00AEEF]/20 text-desk-accent font-mono font-bold tabular-nums"
-                    >
-                      {r.memberPriceKwd} KD
-                    </button>
-                  </td>
-                  <td className="py-2 text-end">
-                    <button
-                      type="button"
-                      onClick={() => openAssignFromRate(r, true)}
-                      className="px-2 py-1 rounded-lg bg-slate-100 dark:bg-[#1A2230] hover:border-[#00D9F5] border border-transparent font-mono font-bold tabular-nums"
-                    >
-                      {r.nonMemberPriceKwd} KD
-                    </button>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-
-        {/* Gym PT Below 16Y */}
-        {/* Swimming Pool Private Training */}
-        <div className="desk-panel p-4">
-          <div className="flex items-center justify-between gap-2 pb-3 border-b border-desk-line">
-            <div>
-              <h2 className="text-sm font-bold">
-                {language === 'ar' ? 'السباحة الخاصة (فردي)' : 'Swimming Private Training'}
-              </h2>
-              <div className="text-[11px] text-desk-muted">
-                {language === 'ar' ? 'الحصص الفائتة غير قابلة للاسترجاع' : 'Single · Missed classes non-refundable'}
-              </div>
-            </div>
-            <Waves className="h-4 w-4 text-[#00AEEF]" />
-          </div>
-
-          <table className="desk-table mt-2">
-            <thead>
-              <tr className="desk-table-head">
-                <th scope="col" className="py-2 text-start">{t.personalTraining.sessions}</th>
-                <th scope="col" className="py-2 text-end">{language === 'ar' ? 'السعر (فردي)' : 'Price (Single)'}</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-desk-line">
-              {swimRates.map((r) => (
-                <tr key={r.id}>
-                  <td className="py-2 font-mono font-semibold">{r.sessions}</td>
-                  <td className="py-2 text-end">
-                    <button
-                      type="button"
-                      onClick={() => openAssignFromRate(r, false)}
-                      className="px-2.5 py-1 rounded-lg bg-[#00AEEF]/10 hover:bg-[#00AEEF]/20 text-desk-accent font-mono font-bold tabular-nums"
-                    >
-                      {r.memberPriceKwd} KD
-                    </button>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </div>
+      <section className="overflow-x-auto rounded-xl border border-desk-line bg-desk-panel">
+        <table className="desk-table text-sm">
+          <thead className="desk-table-head"><tr>
+            <th scope="col" className="p-3 text-start">{t.personalTraining.planTierPreset}</th>
+            <th scope="col" className="p-3 text-start">{t.personalTraining.sessions}</th>
+            <th scope="col" className="p-3 text-start">{t.plans.priceKwd}</th>
+            <th scope="col" className="p-3 text-end">{t.common.actions}</th>
+          </tr></thead>
+          <tbody className="divide-y divide-desk-line">
+            {rates.map((rate) => <tr key={rate.id}>
+              <td className="p-3">{language === 'ar' ? rate.labelAr : rate.labelEn}</td>
+              <td className="p-3">{rate.sessions}</td>
+              <td className="p-3">{formatKwd(rate.memberPriceKwd, language)}</td>
+              <td className="p-3 text-end"><button type="button" className="desk-control" onClick={() => openAssignFromRate(rate)}>{t.personalTraining.assignPt}</button></td>
+            </tr>)}
+          </tbody>
+        </table>
+      </section>
 
       {/* Active PT Packages */}
       {personalTraining.length === 0 ? (
@@ -474,14 +345,7 @@ export function PersonalTrainingModule() {
             const trainer = staff.find((s) => s.id === pt.trainerId);
             const remaining = Math.max(0, pt.totalSessions - pt.completedSessions);
             const pct = Math.min(100, Math.round((pt.completedSessions / Math.max(1, pt.totalSessions)) * 100));
-            const clientLabel =
-              pt.clientType === 'non_member'
-                ? `${language === 'ar' ? pt.walkInNameAr || pt.walkInNameEn : pt.walkInNameEn} (${
-                    language === 'ar' ? 'غير مشترك' : 'Non-Member'
-                  })`
-                : `${member ? (language === 'ar' ? member.fullNameAr : member.fullNameEn) : '—'} (${
-                    member?.memberCode ?? ''
-                  })`;
+            const clientLabel = member ? language === 'ar' ? member.fullNameAr : member.fullNameEn : '—';
 
             return (
               <div
@@ -714,34 +578,6 @@ export function PersonalTrainingModule() {
       >
         <form onSubmit={handleAssignSubmit} className="space-y-4">
           <p className="text-xs text-desk-muted">{ageMessage}</p>
-          {/* Client Type Toggle (Member vs Non-Member) */}
-          <div className="flex items-center gap-2 p-1 rounded-xl bg-desk-nav">
-            <button
-              type="button"
-              onClick={() => {
-                setClientType('member');
-                const tier = PT_RATE_CARDS.find((r) => r.id === selectedTierId);
-                if (tier) applyTierPreset(tier, false);
-              }}
-              aria-pressed={clientType === 'member'}
-              className="desk-choice flex-1"
-            >
-              {language === 'ar' ? 'عضو مسجل' : 'Registered Member'}
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setClientType('non_member');
-                const tier = PT_RATE_CARDS.find((r) => r.id === selectedTierId);
-                if (tier) applyTierPreset(tier, true);
-              }}
-              aria-pressed={clientType === 'non_member'}
-              className="desk-choice flex-1"
-            >
-              {language === 'ar' ? 'غير مشترك (زائر)' : 'Non-Member Client'}
-            </button>
-          </div>
-
           <div>
             <label htmlFor="pt-tier-preset" className="block text-xs font-medium mb-1">
               {t.personalTraining.planTierPreset}
@@ -750,24 +586,23 @@ export function PersonalTrainingModule() {
               id="pt-tier-preset"
               value={selectedTierId}
               onChange={(e) => {
-                const tier = PT_RATE_CARDS.find((r) => r.id === e.target.value);
-                if (tier) applyTierPreset(tier, clientType === 'non_member');
+                const tier = rates.find((r) => r.id === e.target.value);
+                if (tier) applyTierPreset(tier);
               }}
               className="desk-field w-full"
             >
-              <option value="">-- Custom Package --</option>
+              <option value="">{language === 'ar' ? 'اختر خطة' : 'Choose a plan'}</option>
               <optgroup label={t.personalTraining.gymAdultTitle}>
                 {adultRates.map((r) => (
                   <option key={r.id} value={r.id}>
-                    {r.sessions} {t.personalTraining.sessions} — Member {r.memberPriceKwd} KD / Non-Member{' '}
-                    {r.nonMemberPriceKwd} KD (45 Min)
+                    {language === 'ar' ? r.labelAr : r.labelEn} · {formatKwd(r.memberPriceKwd, language)}
                   </option>
                 ))}
               </optgroup>
               <optgroup label={t.personalTraining.swimPrivateTitle}>
                 {swimRates.map((r) => (
                   <option key={r.id} value={r.id}>
-                    {r.sessions} {t.personalTraining.sessions} — {r.memberPriceKwd} KD (Private Swim · 45 Min)
+                    {language === 'ar' ? r.labelAr : r.labelEn} · {formatKwd(r.memberPriceKwd, language)}
                   </option>
                 ))}
               </optgroup>
@@ -775,7 +610,6 @@ export function PersonalTrainingModule() {
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            {clientType === 'member' ? (
               <div>
                 <label htmlFor="pt-member" className="block text-xs font-medium mb-1">
                   {t.billing.member}
@@ -794,57 +628,7 @@ export function PersonalTrainingModule() {
                   ))}
                 </select>
               </div>
-            ) : (
-              <>
-                <div>
-                  <label htmlFor="pt-walkin-dob" className="mb-1 block text-xs font-medium">{t.members.dob}</label>
-                  <input id="pt-walkin-dob" type="date" value={walkInDob}
-                    max={getKuwaitTodayIso()} onChange={(e) => setWalkInDob(e.target.value)}
-                    className="desk-field w-full" />
-                </div>
-                <div>
-                  <label htmlFor="pt-walkin-en" className="block text-xs font-medium mb-1">
-                    {t.members.fullNameEn}
-                  </label>
-                  <input
-                    id="pt-walkin-en"
-                    type="text"
-                    value={walkInNameEn}
-                    onChange={(e) => setWalkInNameEn(e.target.value)}
-                    placeholder="Hamad Al-Ajmi"
-                    className="desk-field w-full"
-                  />
-                </div>
-                <div>
-                  <label htmlFor="pt-walkin-ar" className="block text-xs font-medium mb-1">
-                    {t.members.fullNameAr}
-                  </label>
-                  <input
-                    id="pt-walkin-ar"
-                    type="text"
-                    dir="rtl"
-                    value={walkInNameAr}
-                    onChange={(e) => setWalkInNameAr(e.target.value)}
-                    className="desk-field w-full"
-                  />
-                  <ArabicSuggestHelper
-                    englishValue={walkInNameEn}
-                    arabicValue={walkInNameAr}
-                    onApply={setWalkInNameAr}
-                  />
-                </div>
-                <div>
-                  <label htmlFor="pt-walkin-phone" className="block text-xs font-medium mb-1">
-                    {t.members.phone}
-                  </label>
-                  <KuwaitPhoneInput
-                    id="pt-walkin-phone"
-                    value={walkInPhone}
-                    onChange={setWalkInPhone}
-                  />
-                </div>
-              </>
-            )}
+
 
             <div>
               <label htmlFor="pt-trainer" className="block text-xs font-medium mb-1">
@@ -856,7 +640,7 @@ export function PersonalTrainingModule() {
                 onChange={(e) => setTrainerId(e.target.value)}
                 className="desk-field w-full"
               >
-                {trainers.map((tr) => (
+                {staff.filter((entry) => trainers.includes(entry) || entry.id === editingPt?.trainerId).map((tr) => (
                   <option key={tr.id} value={tr.id}>
                     {language === 'ar' ? tr.fullNameAr : tr.fullNameEn}
                   </option>
@@ -871,6 +655,7 @@ export function PersonalTrainingModule() {
                 id="pt-pkg-en"
                 type="text"
                 value={packageNameEn}
+                readOnly={!editingPt}
                 onChange={(e) => setPackageNameEn(e.target.value)}
                 className="desk-field w-full"
               />
@@ -884,6 +669,7 @@ export function PersonalTrainingModule() {
                 type="text"
                 dir="rtl"
                 value={packageNameAr}
+                readOnly={!editingPt}
                 onChange={(e) => setPackageNameAr(e.target.value)}
                 className="desk-field w-full"
               />
@@ -902,6 +688,7 @@ export function PersonalTrainingModule() {
                 type="number"
                 min={1}
                 value={totalSessions}
+                readOnly={!editingPt}
                 onChange={(e) => setTotalSessions(e.target.value)}
                 className="desk-field w-full font-mono"
               />
@@ -916,6 +703,7 @@ export function PersonalTrainingModule() {
                 step="0.001"
                 min={0}
                 value={priceKwd}
+                readOnly={!editingPt}
                 onChange={(e) => {
                   setPriceKwd(e.target.value);
                   const num = roundKwd(Math.max(0, Number(e.target.value) || 0));
@@ -980,6 +768,9 @@ export function PersonalTrainingModule() {
               onChangeSplitBreakdown={setPaymentBreakdown}
               label={t.personalTraining.paymentChannel}
             />
+            {!editingPt && effectivePtBreakdown.knetKwd > 0 && (
+              <KnetCardBrandSelector name="member-pt-knet" value={knetCardBrand} onChange={setKnetCardBrand} />
+            )}
             {isSplit && !splitValidation.valid && (
               <p className="text-[11px] text-red-500 font-medium">
                 {t.billing.paymentMismatchError}

@@ -526,6 +526,9 @@ export function registerOracleOperationsRoutes(router: Router): void {
             'SELECT member_id, client_type, start_date, category, walk_in_dob FROM pt_assignments WHERE id = :id FOR UPDATE',
             { id: pt.id }
           )).rows?.[0];
+          if (pt.clientType === 'non_member' && previous?.CLIENT_TYPE !== 'non_member') {
+            throw new ApiRouteError(409, 'USE_OPERATIONS_DESK', 'Register non-member PT clients in the Operations desk.');
+          }
           const booking = { ...pt, category: pt.category ?? undefined, walkInDob: pt.walkInDob ?? undefined };
           if (!previous || !samePtClientAndStart({
             memberId: previous.MEMBER_ID ?? '', clientType: previous.CLIENT_TYPE ?? undefined,
@@ -858,6 +861,12 @@ export function registerOracleOperationsRoutes(router: Router): void {
       const a = { ...parsed.data, ageGroup: academyAgeGroup(parsed.data) };
       try {
         await withConnection(async (conn) => {
+          const existing = await conn.execute(
+            'SELECT id FROM academy_programs WHERE id = :id FOR UPDATE', { id: a.id }
+          );
+          if (!existing.rows?.length) {
+            throw new ApiRouteError(409, 'USE_OPERATIONS_DESK', 'Create new Academy plans in the Academy desk.');
+          }
           await conn.execute(
             `MERGE INTO academy_programs dst
              USING (SELECT :id AS id FROM DUAL) src ON (dst.id = src.id)
@@ -995,6 +1004,12 @@ export function registerOracleOperationsRoutes(router: Router): void {
       const v = parsed.data;
       try {
         await withConnection(async (conn) => {
+          const existing = await conn.execute(
+            'SELECT id FROM daily_visitors WHERE id = :id FOR UPDATE', { id: v.id }
+          );
+          if (!existing.rows?.length) {
+            throw new ApiRouteError(409, 'USE_OPERATIONS_DESK', 'Register new visitors in the Operations desk.');
+          }
           await conn.execute(
             `MERGE INTO daily_visitors dst
              USING (SELECT :id AS id FROM DUAL) src ON (dst.id = src.id)
@@ -1044,7 +1059,11 @@ export function registerOracleOperationsRoutes(router: Router): void {
           );
         });
         res.status(201).json({ ok: true, data: v });
-      } catch {
+      } catch (error) {
+        if (error instanceof ApiRouteError) {
+          res.status(error.status).json({ ok: false, error: error.code, message: error.message });
+          return;
+        }
         res.status(500).json({ ok: false, error: 'VISITOR_SAVE_FAILED' });
       }
     })

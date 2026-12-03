@@ -1257,6 +1257,7 @@ interface RagnosStore extends PersistedSlice {
   assignPtPackage: (
     data: Omit<PersonalTrainingAssignment, 'id' | 'completedSessions' | 'status'> & {
       format?: ReceiptFormat;
+      knetCardBrand?: Receipt['knetCardBrand'];
       paymentMethodId?: string;
       paymentMethodLabelEn?: string;
       paymentMethodLabelAr?: string;
@@ -3125,7 +3126,8 @@ export const useRagnosStore = create<RagnosStore>((set, get) => ({
   duplicateReceipt: async (receiptId) => {
     const state = get();
     const source = state.receipts.find((r) => r.id === receiptId);
-    if (!source || source.status !== 'PAID') return null;
+    if (!source || source.status !== 'PAID' || source.visitorId || source.purpose === 'visitor_pass' ||
+        source.purpose === 'academy_program' || (source.purpose === 'pt_package' && !source.memberId)) return null;
     const receiptNumber = getNextNumericCode(
       state.receipts.map((r) => r.receiptNumber),
       10001
@@ -3291,6 +3293,7 @@ export const useRagnosStore = create<RagnosStore>((set, get) => ({
 
   assignPtPackage: (data) => {
     const state = get();
+    if (state.oracleMode === 'oracle-live' && data.clientType === 'non_member') return null;
     const member = state.members.find((m) => m.id === data.memberId);
     const dob = data.clientType === 'non_member' ? data.walkInDob : member?.dob;
     if (data.category === 'gym_youth' || !isAdultPtEligible(dob, data.startDate)) return null;
@@ -3330,7 +3333,10 @@ export const useRagnosStore = create<RagnosStore>((set, get) => ({
       10001
     );
 
-    const { format: requestedFormat, remarks: requestedRemarks, ...assignmentFields } = data;
+    const {
+      format: requestedFormat, remarks: requestedRemarks, knetCardBrand,
+      paymentMethodId, paymentMethodLabelEn, paymentMethodLabelAr, ...assignmentFields
+    } = data;
 
     const assignmentId = `pt-${crypto.randomUUID()}`;
     const assignment: PersonalTrainingAssignment = {
@@ -3373,6 +3379,8 @@ export const useRagnosStore = create<RagnosStore>((set, get) => ({
       grandTotalKwd: priceKwd,
       paidAmountKwd: priceKwd,
       paymentMethod,
+      paymentMethodId, paymentMethodLabelEn, paymentMethodLabelAr,
+      knetCardBrand: paymentBreakdown.knetKwd > 0 ? knetCardBrand : undefined,
       paymentBreakdown,
       status: 'PAID',
       format: requestedFormat ?? state.settings.defaultReceiptFormat ?? '80mm',

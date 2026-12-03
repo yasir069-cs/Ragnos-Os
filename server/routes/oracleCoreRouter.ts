@@ -2317,6 +2317,10 @@ export function registerOracleCoreRoutes(router: Router): void {
             };
           }
 
+          if (r.visitorId || r.purpose === 'visitor_pass' || r.purpose === 'academy_program' ||
+              (r.purpose === 'pt_package' && !r.memberId)) {
+            return { errorStatus: 409 as const, errorCode: 'USE_OPERATIONS_DESK' };
+          }
           if (r.status !== 'PAID') {
             return { errorStatus: 400 as const, errorCode: 'INVALID_RECEIPT_STATUS' };
           }

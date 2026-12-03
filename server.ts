@@ -4,6 +4,7 @@ import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { createServerApp } from './server/createApp.ts';
+import { closeOperationsOraclePool } from './server/db/operationsOracle.ts';
 import { closeOraclePool, initOraclePool, withConnection } from './server/db/oracle.ts';
 import { assertProductionConfiguration } from './server/security/runtimeConfig.ts';
 
@@ -29,7 +30,6 @@ async function startServer() {
           await conn.execute('SELECT request_key FROM complimentary_grants WHERE 1 = 0');
           await conn.execute('SELECT walk_in_dob FROM pt_assignments WHERE 1 = 0');
           await conn.execute('SELECT transfer_json FROM membership_history WHERE 1 = 0');
-          await conn.execute('SELECT payload FROM academy_desk WHERE 1 = 0');
           const duplicateGuards = await conn.execute<{ INDEX_NAME: string }>(
             `SELECT index_name FROM all_indexes
               WHERE owner = SYS_CONTEXT('USERENV', 'CURRENT_SCHEMA') AND uniqueness = 'UNIQUE' AND status = 'VALID'
@@ -75,7 +75,7 @@ async function startServer() {
 
   const shutdown = async () => {
     server.close();
-    await closeOraclePool();
+    await Promise.all([closeOraclePool(), closeOperationsOraclePool()]);
     process.exit(0);
   };
 
@@ -85,6 +85,6 @@ async function startServer() {
 
 startServer().catch(async (err) => {
   console.error('[Ragnos GymOS] Startup failed:', err instanceof Error ? err.message : 'Unknown error');
-  await closeOraclePool().catch(() => undefined);
+  await Promise.allSettled([closeOraclePool(), closeOperationsOraclePool()]);
   process.exitCode = 1;
 });

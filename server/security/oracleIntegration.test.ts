@@ -21,8 +21,6 @@ test('Oracle app account, bind variables, and receipt migration smoke check', {
       await conn.execute('SELECT id, receipt_id FROM locker_assignments WHERE 1 = 0');
       await conn.execute('SELECT request_key FROM complimentary_grants WHERE 1 = 0');
       await conn.execute('SELECT transfer_json FROM membership_history WHERE 1 = 0');
-      const academy = await conn.execute<{ ID: string }>("SELECT id FROM academy_desk WHERE id = 'default'");
-      assert.equal(academy.rows?.[0]?.ID, 'default');
       const optionalFields = await conn.execute<{ COLUMN_NAME: string }>(
         `SELECT column_name FROM user_tab_columns
            WHERE table_name = 'MEMBERS' AND nullable = 'Y'

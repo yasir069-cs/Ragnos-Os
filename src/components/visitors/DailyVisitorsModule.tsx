@@ -65,7 +65,23 @@ const REFERRAL_SOURCES: ReferralSource[] = [
   'other',
 ];
 
+import { OperationsDeskPanel } from '../operations/OperationsDeskPanel';
+import { useOperationsDesk } from '../operations/useOperationsDesk';
+
 export function DailyVisitorsModule() {
+  const controller = useOperationsDesk('visitors');
+  const language = useRagnosStore((state) => state.language);
+  const [legacy, setLegacy] = useState(false);
+  return <div className="space-y-4">
+    {legacy ? <LegacyVisitorsModule /> : <OperationsDeskPanel deskKey="visitors" controller={controller} />}
+    <button type="button" className="desk-control text-sm" onClick={() => setLegacy((open) => !open)}>
+      {legacy ? language === 'ar' ? 'مكتب الزوار' : 'Visitor desk'
+        : language === 'ar' ? 'أدوات التسجيلات القديمة' : 'Legacy visitor tools'}
+    </button>
+  </div>;
+}
+
+function LegacyVisitorsModule() {
   const {
     language,
     dailyVisitors,
@@ -485,22 +501,14 @@ export function DailyVisitorsModule() {
     <div className="space-y-6" data-testid="daily-visitors-module">
       <div className="desk-module-header">
         <div>
-          <h1 className="desk-heading">{t.visitors.title}</h1>
+          <h1 className="desk-heading">{language === 'ar' ? 'سجلات الزوار السابقة' : 'Legacy visitor records'}</h1>
           <p className="desk-caption tabular-nums">
             {dailyVisitors.length} {t.nav.visitors} · {activeVisitorCount}{' '}
             {t.attendance.checkedInStatus}
           </p>
         </div>
 
-        <button
-          type="button"
-          onClick={openAddVisitor}
-          data-testid="add-visitor-btn"
-          className="desk-primary text-sm whitespace-nowrap"
-        >
-          <Plus className="h-4 w-4" />
-          <span>{t.visitors.registerVisitor}</span>
-        </button>
+
       </div>
 
       {/* Visitor Pass Plans Quick Overview (Time-Based & Visit-Count) */}
