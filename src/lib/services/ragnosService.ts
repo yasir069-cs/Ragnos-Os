@@ -34,6 +34,7 @@ import type {
   GateDeviceDeliveryStatus,
   GateSyncStatus,
 } from '../../types/ragnos';
+import type { AcademyCommand, AcademyDeskState } from '../academyDesk';
 import type { MembershipCoverage, TransferChange } from '../membershipLifecycle';
 import type { MembershipUpgradePreview } from '../gymCalculations';
 
@@ -395,6 +396,13 @@ async function apiJsonStrict<T>(path: string, init?: RequestInit): Promise<Stric
     return { ok: false, status: 0, error: 'NETWORK_ERROR' };
   }
 }
+
+export const academyDeskService = {
+  load: () => apiJsonStrict<AcademyDeskState>('/academy-desk'),
+  save: (command: AcademyCommand) => apiJsonStrict<{ state: AcademyDeskState; kidId?: string; receiptId?: string }>(
+    '/academy-desk', { method: 'POST', body: JSON.stringify(command) }
+  ),
+};
 
 export async function checkOracleHealth(): Promise<OracleHealthResponse | null> {
   if (standaloneDemoBuild || typeof window === 'undefined' || typeof fetch !== 'function') return null;

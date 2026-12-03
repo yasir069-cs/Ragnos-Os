@@ -76,7 +76,16 @@ export function ReceiptPreviewModal({
 
   if (!receipt) return null;
 
-  const snap = resolveLiveReceiptSnapshot(receipt.gymSnapshot, liveSettings);
+  const liveSnapshot = resolveLiveReceiptSnapshot(receipt.gymSnapshot, liveSettings);
+  const snap = receipt.purpose === 'academy_program' && receipt.receiptNumber.startsWith('AR-')
+    ? {
+        ...liveSnapshot,
+        gymNameEn: `${liveSnapshot.gymNameEn} · Academy`,
+        gymNameAr: `${liveSnapshot.gymNameAr} · الأكاديمية`,
+        termsEn: receipt.gymSnapshot.termsEn,
+        termsAr: receipt.gymSnapshot.termsAr,
+      }
+    : liveSnapshot;
   const dir = resolveDocDirection(docLang, language);
   const showEn = docLang === 'bilingual' || docLang === 'en';
   const showAr = docLang === 'bilingual' || docLang === 'ar';

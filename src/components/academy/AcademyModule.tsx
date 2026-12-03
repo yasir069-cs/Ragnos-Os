@@ -1,1142 +1,470 @@
-import { academyAgeGroup, ACADEMY_AGE_GROUPS, canEnrollInAcademy } from '../../lib/trainingEligibility';
-import { PT_RATE_CARDS } from '../../data/mockData';
-import React, { useMemo, useState } from 'react';
-import {
-  AlertCircle,
-  Calendar,
-  Clock,
-  Edit3,
-  GraduationCap,
-  Plus,
-  Power,
-  Printer,
-  Trash2,
-  Users,
-} from 'lucide-react';
+import { useEffect, useState, type ReactNode } from 'react';
+import { CalendarDays, Plus, Printer, RefreshCw, Search } from 'lucide-react';
 import { toast } from 'sonner';
-import { getTranslations } from '../../i18n/translations';
 import {
-  formatKwd,
-  formatPaymentBreakdownText,
-  getDefaultPaymentBreakdown,
-  inferPaymentMethodFromBreakdown,
-  normalizePaymentBreakdown,
-  roundKwd,
-  validatePaymentBreakdown,
+  academyAppointmentElapsed, academyCategoryLabels, academyManager, academyPurchaseRemaining, academyPurchaseStatus,
+  type AcademyCommand, type AcademyKid, type AcademyPlan,
+} from '../../lib/academyDesk';
+import { normalizeDisplayDigits } from '../../lib/branding';
+import {
+  calculateAgeFromDob, formatCsvCell, formatKnetCardLabel, formatKwd, formatPaymentBreakdownText, getKuwaitDateFromTimestamp,
+  roundKwd, summarizeKnetCards,
 } from '../../lib/gymCalculations';
 import { useRagnosStore } from '../../stores/useRagnosStore';
-import type {
-  AcademyProgram,
-  PaymentBreakdown,
-  PaymentMethodConfig,
-  PlanGenderEligibility,
-  Receipt,
-} from '../../types/ragnos';
+import type { Receipt } from '../../types/ragnos';
 import { ReceiptPreviewModal } from '../billing/ReceiptPreviewModal';
-import { ArabicSuggestHelper } from '../shared/ArabicSuggestHelper';
-import { PaymentMethodSelector, usePermittedPaymentMethods } from '../shared/PaymentMethodSelector';
-import { ConfirmModal, ModalDialog, StatusText } from '../shared/UiPrimitives';
+import { PrintPreviewShell, useDynamicPageStyle } from '../shared/PrintSheetPrimitives';
+import { Avatar, ConfirmModal, ModalDialog, StatusText } from '../shared/UiPrimitives';
+import { AcademyCheckout, AcademyEditorDialog, academyWeekdays, type AcademyEditor, type AcademyLabel } from './AcademyForms';
+import { useAcademyDesk } from './useAcademyDesk';
 
-const DAY_COLUMNS = [
-  { key: 'sun', en: 'SUN', ar: 'الأحد' },
-  { key: 'mon', en: 'MON', ar: 'الإثنين' },
-  { key: 'tue', en: 'TUE', ar: 'الثلاثاء' },
-  { key: 'wed', en: 'WED', ar: 'الأربعاء' },
-  { key: 'thu', en: 'THU', ar: 'الخميس' },
-  { key: 'fri', en: 'FRI', ar: 'الجمعة' },
-  { key: 'sat', en: 'SAT', ar: 'السبت' },
-] as const;
+type AcademyTab = 'kids' | 'plans' | 'coaches' | 'receipts';
+type ProfileTab = 'profile' | 'plans' | 'payments';
+
+function RecordList({ headings, rows, empty }: {
+  headings: string[]; rows: { key: string; cells: ReactNode[] }[]; empty: string;
+}) {
+  return <div className="overflow-x-auto rounded-xl border border-desk-line bg-desk-panel">
+    <table className="desk-table min-w-full text-sm">
+      <thead className="desk-table-head"><tr>
+        {headings.map((heading) => <th key={heading} scope="col" className="whitespace-nowrap px-4 py-3 text-start">{heading}</th>)}
+      </tr></thead>
+      <tbody className="divide-y divide-desk-line">
+        {!rows.length && <tr><td colSpan={headings.length} className="p-4 text-desk-muted">{empty}</td></tr>}
+        {rows.map(({ key, cells }) => <tr key={key} className="hover:bg-desk-raised">
+          {cells.map((cell, index) => <td key={headings[index]} className="px-4 py-3 align-middle">{cell}</td>)}
+        </tr>)}
+      </tbody>
+    </table>
+  </div>;
+}
+
+function DetailList({ entries }: { entries: [string, ReactNode][] }) {
+  return <dl className="divide-y divide-desk-line rounded-xl border border-desk-line">
+    {entries.map(([label, value]) => <div key={label} className="grid gap-1 px-4 py-3 sm:grid-cols-[1fr_2fr]">
+      <dt className="text-sm text-desk-muted">{label}</dt><dd className="break-words text-sm font-medium">{value}</dd>
+    </div>)}
+  </dl>;
+}
 
 export function AcademyModule() {
   const {
-    language,
-    academyPrograms,
-    members,
-    staff,
-    receipts,
-    addAcademyProgram,
-    updateAcademyProgram,
-    toggleAcademyProgramActive,
-    deleteAcademyProgram,
-    toggleMemberAcademyEnrollment,
-    issueAcademyReceipt,
+    auth, language, settings, academyPrograms, members, receipts: legacyReceipts,
   } = useRagnosStore();
-  const t = getTranslations(language);
+  const desk = useAcademyDesk();
+  const data = desk.data;
+  const label: AcademyLabel = (en, ar) => language === 'ar' ? ar : en;
+  const canOperate = auth.role !== 'trainer';
+  const canManage = academyManager(auth.role);
 
-  const coaches = staff.filter((s) => s.role === 'Senior Coach' || s.role === 'Trainer');
+  const [now, setNow] = useState(() => new Date().toISOString());
+  useEffect(() => {
+    const update = () => setNow(new Date().toISOString());
+    const timer = window.setInterval(update, 30_000);
+    document.addEventListener('visibilitychange', update);
+    return () => { window.clearInterval(timer); document.removeEventListener('visibilitychange', update); };
+  }, []);
 
-  const [addOpen, setAddOpen] = useState(false);
-  const [editingProgram, setEditingProgram] = useState<AcademyProgram | null>(null);
-  const [nameEn, setNameEn] = useState('');
-  const [nameAr, setNameAr] = useState('');
-  const [discipline, setDiscipline] = useState('Swimming Pool');
-  const [coachId, setCoachId] = useState(coaches[0]?.id ?? staff[0]?.id ?? '');
-  const [genderEligibility, setGenderEligibility] = useState<PlanGenderEligibility>('men');
-  const [ageGroup, setAgeGroup] = useState('Under 18');
-  const [privatePresetId, setPrivatePresetId] = useState('');
-  const [classesCount, setClassesCount] = useState('8');
-  const [sessionDurationMins, setSessionDurationMins] = useState('45');
-  const [scheduleEn, setScheduleEn] = useState('Mon / Wed / Sat · 6:00 – 7:00 PM');
-  const [scheduleAr, setScheduleAr] = useState('الإثنين / الأربعاء / السبت · ٦:٠٠ – ٧:٠٠ م');
-  const [feeKwd, setFeeKwd] = useState('40.000');
-  const [capacity, setCapacity] = useState('15');
-  const { permitted: permittedPaymentMethods, defaultMethod, hasPermittedMethod } =
-    usePermittedPaymentMethods();
-  const [selectedPm, setSelectedPm] = useState<PaymentMethodConfig | null>(defaultMethod);
-  const [isSplit, setIsSplit] = useState(false);
-  const [paymentBreakdown, setPaymentBreakdown] = useState<PaymentBreakdown>(
-    getDefaultPaymentBreakdown(defaultMethod?.channelBucket ?? 'knet', 40)
-  );
-  const [initialMemberId, setInitialMemberId] = useState('');
-  const [academyRemarks, setAcademyRemarks] = useState('');
-
-  const [rosterProgram, setRosterProgram] = useState<AcademyProgram | null>(null);
-  const [issueReceiptOnRosterEnroll, setIssueReceiptOnRosterEnroll] = useState(true);
-  const [rosterSelectedPm, setRosterSelectedPm] = useState<PaymentMethodConfig | null>(
-    defaultMethod
-  );
-  const [rosterIsSplit, setRosterIsSplit] = useState(false);
-  const [rosterBreakdown, setRosterBreakdown] = useState<PaymentBreakdown>(
-    getDefaultPaymentBreakdown(defaultMethod?.channelBucket ?? 'knet', 40)
-  );
-  const [rosterRemarks, setRosterRemarks] = useState('');
+  const [tab, setTab] = useState<AcademyTab>(canOperate ? 'kids' : 'plans');
+  const [search, setSearch] = useState('');
+  const [receiptFrom, setReceiptFrom] = useState('');
+  const [receiptTo, setReceiptTo] = useState('');
+  const [receiptStatus, setReceiptStatus] = useState<'' | Receipt['status']>('');
+  const [profileId, setProfileId] = useState('');
+  const [profileTab, setProfileTab] = useState<ProfileTab>('profile');
+  const [editor, setEditor] = useState<AcademyEditor>();
+  const [checkout, setCheckout] = useState<{ kidId: string; plan?: AcademyPlan }>();
+  const [showTimetable, setShowTimetable] = useState(false);
+  const [showLegacy, setShowLegacy] = useState(false);
+  const [timetableCoach, setTimetableCoach] = useState('');
   const [previewReceipt, setPreviewReceipt] = useState<Receipt | null>(null);
-  const [confirmCancelProg, setConfirmCancelProg] = useState<AcademyProgram | null>(null);
-  const [confirmDeleteProg, setConfirmDeleteProg] = useState<AcademyProgram | null>(null);
+  const [printKid, setPrintKid] = useState<AcademyKid>();
+  const [confirm, setConfirm] = useState<{ command: AcademyCommand; title: string; description: string }>();
 
-  const numericFee = roundKwd(Math.max(0, Number(feeKwd) || 0));
-  const activeChannel = isSplit
-    ? 'split'
-    : (selectedPm?.channelBucket ?? defaultMethod?.channelBucket ?? 'knet');
-  const effectiveProgBreakdown = useMemo(
-    () =>
-      isSplit
-        ? normalizePaymentBreakdown(paymentBreakdown)
-        : getDefaultPaymentBreakdown(activeChannel, numericFee),
-    [isSplit, paymentBreakdown, activeChannel, numericFee]
-  );
-  const splitValidation = useMemo(
-    () => validatePaymentBreakdown(numericFee, effectiveProgBreakdown),
-    [numericFee, effectiveProgBreakdown]
-  );
+  useDynamicPageStyle(Boolean(printKid), 'a4-portrait');
 
-  const openRosterModal = (prog: AcademyProgram) => {
-    const method = prog.paymentMethod ?? 'knet';
-    const matchedPm =
-      permittedPaymentMethods.find((m) => m.channelBucket === method) || defaultMethod;
-    setRosterProgram(prog);
-    setRosterSelectedPm(matchedPm);
-    setRosterIsSplit(method === 'split');
-    setRosterBreakdown(
-      prog.paymentBreakdown
-        ? normalizePaymentBreakdown(prog.paymentBreakdown)
-        : getDefaultPaymentBreakdown(matchedPm?.channelBucket ?? 'knet', prog.feeKwd)
-    );
-    setRosterRemarks('');
-  };
-
-  // Unique captain timetables from programs that define weeklySlots
-  const timetableRows = React.useMemo(() => {
-    const seen = new Set<string>();
-    return academyPrograms.filter((p) => {
-      if (!p.weeklySlots) return false;
-      const key = `${p.coachId}-${p.discipline}`;
-      if (seen.has(key)) return false;
-      seen.add(key);
-      return true;
-    });
-  }, [academyPrograms]);
-
-  const openAddProgram = () => {
-    setEditingProgram(null);
-    setNameEn('');
-    setNameAr('');
-    setDiscipline('Swimming Pool');
-    setCoachId(coaches[0]?.id ?? staff[0]?.id ?? '');
-    setGenderEligibility('men');
-    setAgeGroup('Under 18');
-    setPrivatePresetId('');
-    setClassesCount('8');
-    setSessionDurationMins('45');
-    setScheduleEn('');
-    setScheduleAr('');
-    setFeeKwd('40.000');
-    setCapacity('15');
-    setSelectedPm(defaultMethod);
-    setIsSplit(false);
-    setPaymentBreakdown(
-      getDefaultPaymentBreakdown(defaultMethod?.channelBucket ?? 'knet', 40)
-    );
-    setInitialMemberId('');
-    setAcademyRemarks('');
-    setAddOpen(true);
-  };
-
-  const openEditProgram = (prog: AcademyProgram) => {
-    setEditingProgram(prog);
-    setNameEn(prog.nameEn);
-    setNameAr(prog.nameAr);
-    setDiscipline(prog.discipline);
-    setCoachId(prog.coachId);
-    setGenderEligibility('men');
-    setAgeGroup(academyAgeGroup(prog));
-    setPrivatePresetId('');
-    setClassesCount(String(prog.classesCount ?? 8));
-    setSessionDurationMins(String(prog.sessionDurationMins ?? 45));
-    setScheduleEn(prog.scheduleEn);
-    setScheduleAr(prog.scheduleAr);
-    setFeeKwd(prog.feeKwd.toFixed(3));
-    setCapacity(String(prog.capacity));
-    const method = prog.paymentMethod ?? 'knet';
-    const matchedPm =
-      permittedPaymentMethods.find((m) => m.channelBucket === method) || defaultMethod;
-    setSelectedPm(matchedPm);
-    setIsSplit(method === 'split');
-    setPaymentBreakdown(
-      prog.paymentBreakdown
-        ? normalizePaymentBreakdown(prog.paymentBreakdown)
-        : getDefaultPaymentBreakdown(matchedPm?.channelBucket ?? 'knet', prog.feeKwd)
-    );
-    setInitialMemberId('');
-    setAddOpen(true);
-  };
-
-  const privatePresets = PT_RATE_CARDS.filter((tier) => tier.category !== 'gym_adult');
-  const selectPrivatePreset = (id: string) => {
-    setPrivatePresetId(id);
-    const tier = privatePresets.find((entry) => entry.id === id);
-    if (!tier) return;
-    const swim = tier.category === 'swimming_private';
-    setDiscipline(swim ? 'Private Swimming' : 'Junior Gym Training');
-    setAgeGroup(swim ? 'Under 18' : 'Under 16');
-    setNameEn(tier.labelEn);
-    setNameAr(tier.labelAr);
-    const coach = coaches.find((entry) => swim ? entry.id === 'staff-mekky'
-      : ['staff-nahed', 'staff-tariq'].includes(entry.id));
-    if (coach) setCoachId(coach.id);
-    setClassesCount(String(tier.sessions));
-    setSessionDurationMins('45');
-    setScheduleEn('By appointment');
-    setScheduleAr('حسب الموعد');
-    setFeeKwd(tier.memberPriceKwd.toFixed(3));
-    setIsSplit(false);
-    setCapacity('1');
-    setInitialMemberId('');
-  };
-  const ageProgram = { discipline, ageGroup, genderEligibility };
-  const ageLabel = (program: Pick<AcademyProgram, 'ageGroup' | 'discipline'>) => {
-    const group = academyAgeGroup(program);
-    if (language !== 'ar') return group;
-    if (group === '5–15 yrs') return '٥–١٥ سنة';
-    if (group === 'Under 16') return 'أقل من ١٦ سنة';
-    return 'أقل من ١٨ سنة';
-  };
-  const eligibilityMessage = language === 'ar'
-    ? 'تتطلب الأكاديمية تاريخ ميلاد يطابق الفئة العمرية. التدريب الشخصي متاح من عمر ١٨ سنة.'
-    : 'Academy requires a date of birth within the program’s age range. Ages 18+ can book Personal Training.';
-
-  const handleSaveProgram = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!nameEn.trim() || !nameAr.trim()) {
-      toast.error(
-        language === 'ar'
-          ? 'يرجى إدخال اسم البرنامج بالإنجليزية والعربية'
-          : 'Enter English and Arabic academy program names.'
-      );
-      return;
-    }
-
-    if (!editingProgram && initialMemberId && numericFee > 0 && !hasPermittedMethod) {
-      toast.error(
-        language === 'ar'
-          ? 'لا توجد وسيلة دفع مفعّلة لحسابك. لا يمكن تحصيل المبلغ.'
-          : 'No payment methods are enabled for your account. Collection is blocked.'
-      );
-      return;
-    }
-
-    const chosenPm = isSplit ? null : (selectedPm ?? defaultMethod);
-    const finalBreakdown = isSplit
-      ? normalizePaymentBreakdown(paymentBreakdown)
-      : getDefaultPaymentBreakdown(chosenPm?.channelBucket ?? 'knet', numericFee);
-
-    if (isSplit && numericFee > 0) {
-      const check = validatePaymentBreakdown(numericFee, finalBreakdown);
-      if (!check.valid) {
-        toast.error(t.billing.paymentMismatchError);
-        return;
-      }
-    }
-
-    const effectiveMethod = isSplit
-      ? inferPaymentMethodFromBreakdown(finalBreakdown)
-      : (chosenPm?.channelBucket ?? 'knet');
-
-    const payload = {
-      nameEn: nameEn.trim(),
-      nameAr: nameAr.trim(),
-      discipline: discipline.trim() || 'Fitness',
-      coachId,
-      genderEligibility,
-      ageGroup: academyAgeGroup(ageProgram),
-      classesCount: Math.max(1, Math.round(Number(classesCount) || 8)),
-      sessionDurationMins: Math.max(15, Math.round(Number(sessionDurationMins) || 45)),
-      scheduleEn: scheduleEn.trim(),
-      scheduleAr: scheduleAr.trim() || scheduleEn.trim(),
-      policyEn: editingProgram?.policyEn ?? '45 min/session · Missed classes are non-refundable.',
-      policyAr:
-        editingProgram?.policyAr ?? 'مدة الحصة ٤٥ دقيقة · الحصص الفائتة غير قابلة للاسترجاع.',
-      feeKwd: numericFee,
-      capacity: Math.max(1, Math.round(Number(capacity) || 12)),
-      paymentMethod: effectiveMethod,
-      paymentBreakdown: finalBreakdown,
-    };
-
-    if (editingProgram) {
-      updateAcademyProgram(editingProgram.id, payload);
-      toast.success(t.academy.editProgram);
-    } else {
-      const created = addAcademyProgram({
-        ...payload,
-        initialMemberId: initialMemberId || undefined,
-        issueReceipt: Boolean(initialMemberId),
-        remarks: academyRemarks.trim() || undefined,
-      });
-      if (!created) {
-        toast.error(eligibilityMessage);
-        return;
-      }
-      toast.success(t.academy.addProgram);
-      if (created.receipt) {
-        setPreviewReceipt(created.receipt);
-      }
-    }
-    setAddOpen(false);
-    setEditingProgram(null);
-    setNameEn('');
-    setNameAr('');
-    setInitialMemberId('');
-  };
-
-  const liveRosterProgram = rosterProgram
-    ? academyPrograms.find((p) => p.id === rosterProgram.id) || rosterProgram
-    : null;
-
-  const rosterFee = roundKwd(Math.max(0, liveRosterProgram?.feeKwd ?? 0));
-  const rosterActiveChannel = rosterIsSplit
-    ? 'split'
-    : (rosterSelectedPm?.channelBucket ?? defaultMethod?.channelBucket ?? 'knet');
-  const effectiveRosterBreakdown = useMemo(
-    () =>
-      rosterIsSplit
-        ? normalizePaymentBreakdown(rosterBreakdown)
-        : getDefaultPaymentBreakdown(rosterActiveChannel, rosterFee),
-    [rosterIsSplit, rosterBreakdown, rosterActiveChannel, rosterFee]
-  );
-  const rosterSplitValidation = useMemo(
-    () => validatePaymentBreakdown(rosterFee, effectiveRosterBreakdown),
-    [rosterFee, effectiveRosterBreakdown]
-  );
-
-  return (
-    <div className="space-y-6">
-      <div className="desk-module-header">
-        <div>
-          <h1 className="desk-heading">{t.academy.title}</h1>
-          <p className="desk-caption tabular-nums flex flex-wrap items-center gap-2">
-            <span>
-              {language === 'ar' ? 'أكاديمية تحت ١٨ سنة' : 'Under-18 Academy'}
-            </span>
-            <span>·</span>
-            <span className="inline-flex items-center gap-1 text-desk-accent font-medium">
-              <Clock className="h-3.5 w-3.5" />
-              {language === 'ar'
-                ? 'مدة الحصة ٤٥ دقيقة · المسبح ٥:٠٠ ص – ٢:٠٠ ص'
-                : '45 Min / Session · Pool 5:00 AM – 2:00 AM'}
-            </span>
-          </p>
-        </div>
-
-        <button
-          type="button"
-          onClick={openAddProgram}
-          data-testid="add-academy-btn"
-          className="desk-primary text-sm whitespace-nowrap"
-        >
-          <Plus className="h-4 w-4" />
-          <span>{t.academy.addProgram}</span>
-        </button>
-      </div>
-
-      {/* Policy & Academy Rates Notice */}
-      <div className="rounded-2xl border border-amber-200 dark:border-amber-900/50 bg-amber-50/70 dark:bg-amber-950/30 px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs text-amber-900 dark:text-amber-200">
-        <div className="flex items-center gap-2">
-          <AlertCircle className="h-4 w-4 shrink-0" />
-          <span>
-            {language === 'ar'
-              ? 'السباحة الجماعية: ٨ حصص (٤٠ د.ك) / ١٢ حصة (٥٠ د.ك) · اللياقة للأطفال (٥–١٥ سنة): ١٢ حصة (٥٠ د.ك) · الحصص الفائتة لا تعوض ولا تسترد.'
-              : 'Swimming Group: 8 Classes (40 KD) / 12 Classes (50 KD) · Fit Kids (5–15 Yrs): 12 Classes (50 KD) · Missed sessions cannot be replaced, transferred, or refunded.'}
-          </span>
-        </div>
-      </div>
-
-      {/* Weekly Captain Timetable */}
-      {timetableRows.length > 0 && (
-        <div className="desk-panel overflow-hidden">
-          <div className="px-5 py-3.5 border-b border-desk-line flex items-center justify-between">
-            <h2 className="text-sm font-bold">
-              {language === 'ar'
-                ? 'الجدول الأسبوعي للمدربين (الأكاديمية)'
-                : 'Official Weekly Captain Timetable'}
-            </h2>
-            <span className="text-[11px] font-mono text-slate-500">
-              {language === 'ar' ? '٤٥ دقيقة / حصة' : '45 Min / Session'}
-            </span>
-          </div>
-          <div className="overflow-x-auto">
-            <table className="desk-table">
-              <thead>
-                <tr className="desk-table-head">
-                  <th scope="col" className="py-2.5 px-3 text-start">{t.academy.coach}</th>
-                  <th scope="col" className="py-2.5 px-2 text-start">{t.academy.discipline}</th>
-                  {DAY_COLUMNS.map((d) => (
-                    <th key={d.key} scope="col" className="py-2.5 px-1.5 text-center">
-                      {language === 'ar' ? d.ar : d.en}
-                    </th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-desk-line">
-                {timetableRows.map((row) => {
-                  const coach = staff.find((s) => s.id === row.coachId);
-                  const slots = row.weeklySlots!;
-                  return (
-                    <tr key={row.id}>
-                      <td className="py-3 px-3 font-bold text-desk-accent whitespace-nowrap">
-                        {coach ? (language === 'ar' ? coach.fullNameAr : coach.fullNameEn) : '—'}
-                      </td>
-                      <td className="py-3 px-2 text-desk-secondary text-[11px]">
-                        <div>{row.discipline}</div>
-                        <div className="text-slate-400">({ageLabel(row)})</div>
-                      </td>
-                      {DAY_COLUMNS.map((d) => {
-                        const val = slots[d.key];
-                        const isOff = val === 'OFF' || val === '—';
-                        const parts = val.split(' / ');
-                        return (
-                          <td
-                            key={d.key}
-                            className={`py-2.5 px-1.5 text-center font-mono text-[10px] leading-tight whitespace-nowrap ${
-                              val === 'OFF'
-                                ? 'text-red-500 font-bold'
-                                : isOff
-                                  ? 'text-slate-400'
-                                  : 'text-slate-800 dark:text-slate-200 font-medium'
-                            }`}
-                          >
-                            {parts.map((part, idx) => (
-                              <div key={idx}>{part}</div>
-                            ))}
-                          </td>
-                        );
-                      })}
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-        </div>
-      )}
-
-      {/* Program Cards */}
-      <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 gap-4">
-        {academyPrograms.map((prog) => {
-          const coach = staff.find((s) => s.id === prog.coachId);
-          const linkedReceipt = prog.receiptId
-            ? receipts.find((r) => r.id === prog.receiptId)
-            : undefined;
-          const paymentLabel = formatPaymentBreakdownText(
-            {
-              grandTotalKwd: prog.feeKwd,
-              paidAmountKwd: prog.feeKwd,
-              paymentMethod: prog.paymentMethod ?? 'knet',
-              paymentBreakdown: prog.paymentBreakdown,
-            },
-            language
-          );
-
-          return (
-            <div
-              key={prog.id}
-              data-testid={`academy-card-${prog.id}`}
-              className="desk-panel p-5 flex flex-col justify-between gap-4"
-            >
-              <div>
-                <div className="flex items-start justify-between gap-2">
-                  <div className="flex items-start gap-2.5">
-                    <div className="h-9 w-9 rounded-xl bg-[#00D9F5]/15 text-[#00AEEF] flex items-center justify-center shrink-0">
-                      <GraduationCap className="h-4 w-4" />
-                    </div>
-                    <div>
-                      <h2 className="text-sm font-bold text-desk-ink">
-                        {language === 'ar' ? prog.nameAr : prog.nameEn}
-                      </h2>
-                      <div className="text-xs text-[#00AEEF] font-medium">
-                        {prog.discipline} · {ageLabel(prog)}
-                        {prog.classesCount
-                          ? ` · ${prog.classesCount} ${language === 'ar' ? 'حصة' : 'Classes'}`
-                          : ''}{' '}
-                        · {prog.sessionDurationMins ?? 45}m
-                      </div>
-                    </div>
-                  </div>
-                  <StatusText
-                    status={prog.isActive ? 'success' : 'neutral'}
-                    label={prog.isActive ? t.common.active : t.common.inactive}
-                  />
-                </div>
-
-                <div className="mt-4 space-y-2 text-xs text-desk-secondary">
-                  <div className="flex items-center justify-between">
-                    <span className="text-slate-500">{t.academy.coach}</span>
-                    <span className="font-medium">
-                      {coach ? (language === 'ar' ? coach.fullNameAr : coach.fullNameEn) : '—'}
-                    </span>
-                  </div>
-                  <div className="flex items-start gap-1.5 text-desk-muted">
-                    <Calendar className="h-3.5 w-3.5 shrink-0 mt-0.5" />
-                    <span>{language === 'ar' ? prog.scheduleAr : prog.scheduleEn}</span>
-                  </div>
-                  {(prog.policyEn || prog.policyAr) && (
-                    <div className="text-[11px] text-amber-700 dark:text-amber-300/90">
-                      {language === 'ar' ? prog.policyAr : prog.policyEn}
-                    </div>
-                  )}
-                  <div className="flex items-center justify-between pt-2 border-t border-desk-line">
-                    <span className="text-slate-500">{t.academy.enrolled}</span>
-                    <span className="font-mono font-semibold tabular-nums">
-                      {prog.enrolledMemberIds.length} / {prog.capacity}
-                    </span>
-                  </div>
-                </div>
-              </div>
-
-              <div className="pt-3 border-t border-desk-line space-y-2.5">
-                <div className="flex items-center justify-between gap-2">
-                  <div>
-                    <div className="text-sm font-mono font-bold tabular-nums">
-                      {formatKwd(prog.feeKwd, language)}
-                    </div>
-                    <div className="text-[10.5px] font-mono text-desk-muted">
-                      {paymentLabel}
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => openRosterModal(prog)}
-                    data-testid={`manage-roster-${prog.id}`}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#00AEEF]/15 text-desk-accent hover:bg-[#00AEEF]/25 text-xs font-semibold"
-                  >
-                    <Users className="h-3.5 w-3.5" />
-                    <span>{t.academy.manageRoster}</span>
-                  </button>
-                </div>
-                <div className="flex flex-wrap items-center justify-end gap-1.5">
-                  {linkedReceipt && (
-                    <button
-                      type="button"
-                      onClick={() => setPreviewReceipt(linkedReceipt)}
-                      data-testid={`print-academy-receipt-${prog.id}`}
-                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-desk-line hover:border-[#00D9F5] text-[11px] font-medium"
-                    >
-                      <Printer className="h-3 w-3 text-[#00AEEF]" />
-                      <span>{t.academy.printReceipt}</span>
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    onClick={() => openEditProgram(prog)}
-                    data-testid={`edit-academy-${prog.id}`}
-                    aria-label={`${t.academy.editProgram} ${prog.nameEn}`}
-                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-desk-line hover:border-[#00D9F5] text-[11px] font-medium"
-                  >
-                    <Edit3 className="h-3 w-3" />
-                    <span>{t.common.edit}</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (prog.isActive) {
-                        setConfirmCancelProg(prog);
-                      } else {
-                        toggleAcademyProgramActive(prog.id);
-                        toast.success(t.academy.activateProgram);
-                      }
-                    }}
-                    data-testid={`cancel-academy-${prog.id}`}
-                    className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border text-[11px] font-medium ${
-                      prog.isActive
-                        ? 'border-amber-200 dark:border-amber-900/60 text-amber-700 dark:text-amber-400 hover:bg-amber-50 dark:hover:bg-amber-950/30'
-                        : 'border-emerald-200 dark:border-emerald-900/60 text-emerald-700 dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-950/30'
-                    }`}
-                  >
-                    <Power className="h-3 w-3" />
-                    <span>
-                      {prog.isActive ? t.academy.cancelProgram : t.academy.activateProgram}
-                    </span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setConfirmDeleteProg(prog)}
-                    data-testid={`delete-academy-${prog.id}`}
-                    aria-label={`${t.academy.deleteProgram} ${prog.nameEn}`}
-                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-red-200 dark:border-red-900/60 text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/30 text-[11px] font-medium"
-                  >
-                    <Trash2 className="h-3 w-3" />
-                    <span>{t.common.delete}</span>
-                  </button>
-                </div>
-              </div>
-            </div>
-          );
-        })}
-      </div>
-
-      {/* Create / Edit Program Modal */}
-      <ModalDialog
-        open={addOpen}
-        onClose={() => {
-          setAddOpen(false);
-          setEditingProgram(null);
-        }}
-        title={editingProgram ? t.academy.editProgram : t.academy.addProgram}
-        maxWidth="max-w-2xl"
-      >
-        <form onSubmit={handleSaveProgram} className="space-y-3">
-          {!editingProgram && (
-            <div>
-              <label htmlFor="academy-private-preset" className="mb-1 block text-xs font-medium">
-                {language === 'ar' ? 'باقات فردية' : 'One-to-one packages'}
-              </label>
-              <select id="academy-private-preset" value={privatePresetId}
-                onChange={(e) => selectPrivatePreset(e.target.value)} className="desk-field w-full">
-                <option value="">{language === 'ar' ? 'برنامج مخصص أو جماعي' : 'Custom or group program'}</option>
-                {privatePresets.map((tier) => (
-                  <option key={tier.id} value={tier.id}>
-                    {language === 'ar' ? tier.labelAr : tier.labelEn} · {formatKwd(tier.memberPriceKwd, language)}
-                  </option>
-                ))}
-              </select>
-            </div>
-          )}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div>
-              <label htmlFor="aca-name-en" className="block text-xs font-medium mb-1">
-                {t.plans.nameEn}
-              </label>
-              <input
-                id="aca-name-en"
-                type="text"
-                value={nameEn}
-                onChange={(e) => setNameEn(e.target.value)}
-                placeholder="Swimming Pool Evening Cohort"
-                className="desk-field w-full"
-              />
-            </div>
-            <div>
-              <label htmlFor="aca-name-ar" className="block text-xs font-medium mb-1">
-                {t.plans.nameAr}
-              </label>
-              <input
-                id="aca-name-ar"
-                type="text"
-                dir="rtl"
-                value={nameAr}
-                onChange={(e) => setNameAr(e.target.value)}
-                className="desk-field w-full"
-              />
-              <ArabicSuggestHelper
-                englishValue={nameEn}
-                arabicValue={nameAr}
-                onApply={setNameAr}
-              />
-            </div>
-            <div>
-              <label htmlFor="aca-disc" className="block text-xs font-medium mb-1">
-                {t.academy.discipline}
-              </label>
-              <input
-                id="aca-disc"
-                type="text"
-                value={discipline}
-                onChange={(e) => setDiscipline(e.target.value)}
-                className="desk-field w-full"
-              />
-            </div>
-            <div>
-              <label htmlFor="aca-coach" className="block text-xs font-medium mb-1">
-                {t.academy.coach}
-              </label>
-              <select
-                id="aca-coach"
-                value={coachId}
-                onChange={(e) => setCoachId(e.target.value)}
-                className="desk-field w-full"
-              >
-                {coaches.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {language === 'ar' ? c.fullNameAr : c.fullNameEn}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div>
-              <label htmlFor="aca-classes" className="block text-xs font-medium mb-1">
-                {language === 'ar' ? 'عدد الحصص' : 'Classes Count'}
-              </label>
-              <input
-                id="aca-classes"
-                type="number"
-                min={1}
-                value={classesCount}
-                onChange={(e) => setClassesCount(e.target.value)}
-                className="desk-field w-full font-mono"
-              />
-            </div>
-            <div>
-              <label htmlFor="aca-dur" className="block text-xs font-medium mb-1">
-                {language === 'ar' ? 'مدة الحصة (دقيقة)' : 'Session Duration (Min)'}
-              </label>
-              <input
-                id="aca-dur"
-                type="number"
-                min={15}
-                value={sessionDurationMins}
-                onChange={(e) => setSessionDurationMins(e.target.value)}
-                className="desk-field w-full font-mono"
-              />
-            </div>
-            <div>
-              <label htmlFor="aca-gender" className="block text-xs font-medium mb-1">
-                {t.plans.genderEligibility}
-              </label>
-              <select
-                id="aca-gender"
-                value={genderEligibility}
-                onChange={(e) => setGenderEligibility(e.target.value as PlanGenderEligibility)}
-                className="desk-field w-full"
-              >
-                <option value="men">{t.common.men}</option>
-              </select>
-            </div>
-            <div>
-              <label htmlFor="aca-age" className="block text-xs font-medium mb-1">
-                {t.academy.ageGroup}
-              </label>
-              <select id="aca-age" value={academyAgeGroup(ageProgram)}
-                onChange={(e) => { setAgeGroup(e.target.value); setInitialMemberId(''); }}
-                className="desk-field w-full">
-                {ACADEMY_AGE_GROUPS.map((group) => (
-                  <option key={group} value={group}>{ageLabel({ ageGroup: group, discipline: '' })}</option>
-                ))}
-              </select>
-            </div>
-            <div>
-              <label htmlFor="aca-fee" className="block text-xs font-medium mb-1">
-                {t.academy.fee}
-              </label>
-              <input
-                id="aca-fee"
-                type="number"
-                step="0.001"
-                min={0}
-                value={feeKwd}
-                onChange={(e) => {
-                  setFeeKwd(e.target.value);
-                  const num = roundKwd(Math.max(0, Number(e.target.value) || 0));
-                  if (!isSplit) {
-                    setPaymentBreakdown(
-                      getDefaultPaymentBreakdown(
-                        selectedPm?.channelBucket ?? defaultMethod?.channelBucket ?? 'knet',
-                        num
-                      )
-                    );
-                  }
-                }}
-                className="desk-field w-full font-mono"
-              />
-            </div>
-            <div>
-              <label htmlFor="aca-cap" className="block text-xs font-medium mb-1">
-                {language === 'ar' ? 'السعة القصوى' : 'Capacity'}
-              </label>
-              <input
-                id="aca-cap"
-                type="number"
-                min={1}
-                value={capacity}
-                onChange={(e) => setCapacity(e.target.value)}
-                className="desk-field w-full font-mono"
-              />
-            </div>
-            <div>
-              <label htmlFor="aca-sch-en" className="block text-xs font-medium mb-1">
-                {t.academy.schedule} (EN)
-              </label>
-              <input
-                id="aca-sch-en"
-                type="text"
-                value={scheduleEn}
-                onChange={(e) => setScheduleEn(e.target.value)}
-                className="desk-field w-full"
-              />
-            </div>
-            <div>
-              <label htmlFor="aca-sch-ar" className="block text-xs font-medium mb-1">
-                {t.academy.schedule} (AR)
-              </label>
-              <input
-                id="aca-sch-ar"
-                type="text"
-                dir="rtl"
-                value={scheduleAr}
-                onChange={(e) => setScheduleAr(e.target.value)}
-                className="desk-field w-full"
-              />
-            </div>
-          </div>
-
-          {/* Enrollment & Payment Method */}
-          <div
-            className={`rounded-xl border p-3.5 space-y-3 transition-colors ${
-              initialMemberId
-                ? 'border-[#00AEEF]/60 bg-[#00AEEF]/[0.04]'
-                : 'border-desk-line bg-desk-nav'
-            }`}
-          >
-            {!editingProgram && (
-              <div className="pb-2.5 border-b border-desk-line">
-                <label
-                  htmlFor="aca-initial-member"
-                  className="block text-xs font-bold text-slate-800 dark:text-slate-100 mb-1"
-                >
-                  {t.academy.initialMemberOptional}
-                </label>
-                <select
-                  id="aca-initial-member"
-                  data-testid="academy-initial-member-select"
-                  value={initialMemberId}
-                  onChange={(e) => setInitialMemberId(e.target.value)}
-                  className="desk-field w-full desk-panel"
-                >
-                  <option value="">{t.academy.noInitialMember}</option>
-                  {members
-                    .filter((m) => canEnrollInAcademy(ageProgram, m))
-                    .map((m) => (
-                      <option key={m.id} value={m.id}>
-                        {m.memberCode} · {language === 'ar' ? m.fullNameAr : m.fullNameEn}
-                      </option>
-                    ))}
-                </select>
-                <p className="mt-1 text-xs text-desk-muted">{eligibilityMessage}</p>
-              </div>
-            )}
-
-            <PaymentMethodSelector
-              amountKwd={numericFee}
-              selectedMethodId={selectedPm?.id ?? ''}
-              onSelectMethod={(m) => {
-                setSelectedPm(m);
-                setIsSplit(false);
-                setPaymentBreakdown(getDefaultPaymentBreakdown(m.channelBucket, numericFee));
-              }}
-              allowSplit={true}
-              isSplit={isSplit}
-              onToggleSplit={setIsSplit}
-              splitBreakdown={effectiveProgBreakdown}
-              onChangeSplitBreakdown={setPaymentBreakdown}
-              label={t.academy.paymentChannel}
-              compact={true}
-            />
-            {isSplit && !splitValidation.valid && (
-              <p className="text-[11px] text-red-500 font-medium">
-                {t.billing.paymentMismatchError}
-              </p>
-            )}
-
-            {!editingProgram && initialMemberId && numericFee > 0 && (
-              <div className="space-y-2">
-                <div className="text-[11px] font-medium text-desk-accent">
-                  {language === 'ar'
-                    ? `سيتم إصدار إيصال مدفوع بقيمة ${formatKwd(numericFee, language)} عند الحفظ.`
-                    : `A PAID receipt (${formatKwd(numericFee, language)}) will be issued automatically on save.`}
-                </div>
-                <div>
-                  <label htmlFor="aca-remarks" className="block text-xs font-medium mb-1">
-                    {t.billing.remarks}
-                  </label>
-                  <input
-                    id="aca-remarks"
-                    data-testid="academy-remarks-input"
-                    type="text"
-                    maxLength={500}
-                    value={academyRemarks}
-                    onChange={(e) => setAcademyRemarks(e.target.value)}
-                    placeholder={t.billing.remarksPlaceholder}
-                    className="desk-field w-full desk-panel"
-                  />
-                </div>
-              </div>
-            )}
-          </div>
-
-          <div className="flex justify-end gap-2 pt-3 border-t border-desk-line">
-            <button
-              type="button"
-              onClick={() => setAddOpen(false)}
-              className="desk-control text-sm"
-            >
-              {t.common.cancel}
-            </button>
-            <button
-              type="submit"
-              data-testid="academy-save-btn"
-              disabled={!editingProgram && Boolean(initialMemberId) && numericFee > 0 && !hasPermittedMethod}
-              className="desk-primary text-sm disabled:opacity-50"
-            >
-              {t.common.save}
-            </button>
-          </div>
-        </form>
-      </ModalDialog>
-
-      {/* Roster Management Modal */}
-      <ModalDialog
-        open={Boolean(liveRosterProgram)}
-        onClose={() => setRosterProgram(null)}
-        title={
-          liveRosterProgram
-            ? `${t.academy.manageRoster}: ${
-                language === 'ar' ? liveRosterProgram.nameAr : liveRosterProgram.nameEn
-              }`
-            : ''
+  async function submit(command: AcademyCommand) {
+    try {
+      const result = await desk.save(command);
+      if (command.type === 'kid' && !command.id && result.kidId) {
+        setCheckout({ kidId: result.kidId });
+        toast.success(label(`Academy ID ${result.kidId} assigned`, `تم إنشاء رقم الأكاديمية ${result.kidId}`));
+      } else if (command.type === 'purchase') {
+        const receipt = result.state.receipts.find((entry) => entry.id === result.receiptId);
+        if (receipt) {
+          setPreviewReceipt(receipt);
+          toast.success(label(`Academy receipt ${receipt.receiptNumber} issued`, `تم إصدار إيصال الأكاديمية ${receipt.receiptNumber}`));
         }
-        maxWidth="max-w-lg"
-      >
-        {liveRosterProgram && (
-          <div className="space-y-3">
-            <div className="flex items-center justify-between gap-2 text-xs text-desk-muted">
-              <span>
-                {t.academy.enrolled}: {liveRosterProgram.enrolledMemberIds.length} /{' '}
-                {liveRosterProgram.capacity}
-              </span>
-              <span className="font-mono font-semibold text-slate-700 dark:text-slate-200">
-                {formatKwd(liveRosterProgram.feeKwd, language)}
-              </span>
-            </div>
+      } else {
+        toast.success(label('Academy record updated', 'تم تحديث سجل الأكاديمية'));
+      }
+      return true;
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : label('Academy update failed', 'تعذر تحديث الأكاديمية'));
+      return false;
+    }
+  }
 
-            <div className="rounded-xl bg-desk-nav border border-desk-line p-3 space-y-2.5">
-              <label className="flex items-center gap-2 text-xs cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={issueReceiptOnRosterEnroll}
-                  onChange={(e) => setIssueReceiptOnRosterEnroll(e.target.checked)}
-                  className="rounded border-desk-line text-[#00AEEF]"
-                />
-                <span className="font-semibold text-slate-800 dark:text-slate-100">
-                  {t.academy.issueReceiptOnEnroll}
-                </span>
-              </label>
+  const today = getKuwaitDateFromTimestamp(now);
+  const profile = data?.kids.find((entry) => entry.id === profileId);
+  const checkoutKid = data?.kids.find((entry) => entry.id === checkout?.kidId);
+  const query = normalizeDisplayDigits(search.trim()).toLowerCase();
+  const matchesKid = (kid: AcademyKid) => {
+    if (!query) return true;
+    const digits = query.replace(/\D/g, '');
+    return [kid.name, kid.id, kid.guardianName, kid.guardianPhone].some((value) => value.toLowerCase().includes(query)) ||
+      (digits.length >= 4 && kid.guardianPhone.replace(/\D/g, '').includes(digits));
+  };
+  const statusLabels = {
+    upcoming: label('Upcoming', 'قادم'), active: label('Active', 'نشط'),
+    expired: label('Expired', 'منتهٍ'), cancelled: label('Voided', 'ملغى'),
+  };
+  const purposeLabels = {
+    new: label('New plan', 'خطة جديدة'), renewal: label('Renewal', 'تجديد'), upgrade: label('Upgrade', 'ترقية'),
+  };
+  const tabs: { id: AcademyTab; label: string }[] = [
+    ...(canOperate ? [{ id: 'kids' as const, label: label('Kids', 'الأطفال') }] : []),
+    { id: 'plans', label: label('Plans', 'الخطط') },
+    { id: 'coaches', label: label('Coaches & trainers', 'المدربون') },
+    ...(canOperate ? [{ id: 'receipts' as const, label: label('Receipts', 'الإيصالات') }] : []),
+  ];
 
-              {issueReceiptOnRosterEnroll && (
-                <div className="pt-2 border-t border-desk-line space-y-2">
-                  <PaymentMethodSelector
-                    amountKwd={rosterFee}
-                    selectedMethodId={rosterSelectedPm?.id ?? ''}
-                    onSelectMethod={(m) => {
-                      setRosterSelectedPm(m);
-                      setRosterIsSplit(false);
-                      setRosterBreakdown(getDefaultPaymentBreakdown(m.channelBucket, rosterFee));
-                    }}
-                    allowSplit={true}
-                    isSplit={rosterIsSplit}
-                    onToggleSplit={setRosterIsSplit}
-                    splitBreakdown={effectiveRosterBreakdown}
-                    onChangeSplitBreakdown={setRosterBreakdown}
-                    label={t.academy.paymentChannel}
-                    compact={true}
-                  />
-                  {rosterIsSplit && !rosterSplitValidation.valid && (
-                    <p className="text-[11px] text-red-500 font-medium">
-                      {t.billing.paymentMismatchError}
-                    </p>
-                  )}
-                  <div>
-                    <label htmlFor="aca-roster-remarks" className="block text-xs font-medium mb-1">
-                      {t.billing.remarks}
-                    </label>
-                    <input
-                      id="aca-roster-remarks"
-                      data-testid="academy-roster-remarks-input"
-                      type="text"
-                      maxLength={500}
-                      value={rosterRemarks}
-                      onChange={(e) => setRosterRemarks(e.target.value)}
-                      placeholder={t.billing.remarksPlaceholder}
-                      className="desk-field w-full desk-panel"
-                    />
-                  </div>
-                </div>
-              )}
-            </div>
+  const showProfile = (id: string) => { setProfileId(id); setProfileTab('profile'); };
+  const showReceipt = (receipt: Receipt) => setPreviewReceipt(receipt);
+  const money = (value: number) => formatKwd(value, language);
+  const empty = label('No matching records.', 'لا توجد سجلات مطابقة.');
+  const actionHeading = label('Actions', 'الإجراءات');
+  const planHeading = label('Plan', 'الخطة');
+  const statusHeading = label('Status', 'الحالة');
+  const datedReceipts = data?.receipts.filter((receipt) => {
+    const date = getKuwaitDateFromTimestamp(receipt.createdAt);
+    return (!receiptFrom || date >= receiptFrom) && (!receiptTo || date <= receiptTo);
+  }) ?? [];
+  const listedReceipts = datedReceipts.filter((receipt) => (!receiptStatus || receipt.status === receiptStatus) &&
+    [receipt.receiptNumber, receipt.memberNameEn, receipt.memberCode, formatPaymentBreakdownText(receipt, language)]
+      .some((entry) => entry.toLowerCase().includes(query)));
+  const paid = datedReceipts.filter((receipt) => receipt.status === 'PAID');
+  const knet = summarizeKnetCards(paid);
 
-            <p className="text-xs text-desk-muted">{eligibilityMessage}</p>
-            <div className="max-h-64 overflow-y-auto divide-y divide-desk-line rounded-xl border border-desk-line">
-              {members
-                .filter(
-                  (m) => liveRosterProgram.enrolledMemberIds.includes(m.id) ||
-                    canEnrollInAcademy(liveRosterProgram, m)
-                )
-                .map((m) => {
-                  const enrolled = liveRosterProgram.enrolledMemberIds.includes(m.id);
-                  const memberReceipt = enrolled
-                    ? receipts.find(
-                        (r) =>
-                          r.memberId === m.id &&
-                          r.status !== 'CANCELLED' &&
-                          r.items.some(
-                            (it) =>
-                              it.category === 'academy' &&
-                              it.descriptionEn.includes(liveRosterProgram.nameEn)
-                          )
-                      )
-                    : undefined;
-                  return (
-                    <div
-                      key={m.id}
-                      className="px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs hover:bg-desk-raised"
-                    >
-                      <label className="flex-1 flex items-center gap-2.5 cursor-pointer min-w-0">
-                        <input
-                          type="checkbox"
-                          checked={enrolled}
-                          data-testid={`roster-toggle-${m.memberCode}`}
-                          onChange={() => {
-                            if (!enrolled && issueReceiptOnRosterEnroll) {
-                              if (rosterFee > 0 && !hasPermittedMethod) {
-                                toast.error(
-                                  language === 'ar'
-                                    ? 'لا توجد وسيلة دفع مفعّلة لحسابك. لا يمكن تحصيل المبلغ.'
-                                    : 'No payment methods are enabled for your account. Collection is blocked.'
-                                );
-                                return;
-                              }
-                              const chosenPm = rosterIsSplit
-                                ? null
-                                : (rosterSelectedPm ?? defaultMethod);
-                              const finalRosterBreakdown = rosterIsSplit
-                                ? normalizePaymentBreakdown(rosterBreakdown)
-                                : getDefaultPaymentBreakdown(
-                                    chosenPm?.channelBucket ?? 'knet',
-                                    rosterFee
-                                  );
-                              if (rosterIsSplit && rosterFee > 0) {
-                                const check = validatePaymentBreakdown(
-                                  rosterFee,
-                                  finalRosterBreakdown
-                                );
-                                if (!check.valid) {
-                                  toast.error(t.billing.paymentMismatchError);
-                                  return;
-                                }
-                              }
-                              const effectiveRosterMethod = rosterIsSplit
-                                ? inferPaymentMethodFromBreakdown(finalRosterBreakdown)
-                                : (chosenPm?.channelBucket ?? 'knet');
-                              const created = issueAcademyReceipt(liveRosterProgram.id, m.id, {
-                                paymentMethod: effectiveRosterMethod,
-                                paymentMethodId: chosenPm?.id,
-                                paymentMethodLabelEn: chosenPm?.nameEn,
-                                paymentMethodLabelAr: chosenPm?.nameAr,
-                                paymentBreakdown: finalRosterBreakdown,
-                                remarks: rosterRemarks.trim() || undefined,
-                              });
-                              if (created) {
-                                toast.success(`${created.receiptNumber} · ${m.memberCode}`);
-                                setPreviewReceipt(created);
-                              } else {
-                                toast.error(eligibilityMessage);
-                              }
-                            } else {
-                              toggleMemberAcademyEnrollment(liveRosterProgram.id, m.id);
-                            }
-                          }}
-                          className="rounded border-desk-line text-[#00AEEF]"
-                        />
-                        <div className="min-w-0">
-                          <div className="font-medium truncate">
-                            {language === 'ar' ? m.fullNameAr : m.fullNameEn}
-                          </div>
-                          <div className="text-[11px] font-mono text-slate-500">{m.memberCode}</div>
-                        </div>
-                      </label>
-                      {memberReceipt && (
-                        <button
-                          type="button"
-                          onClick={() => setPreviewReceipt(memberReceipt)}
-                          data-testid={`roster-print-${m.memberCode}`}
-                          className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-desk-line hover:border-[#00D9F5] text-[10.5px] font-medium shrink-0"
-                        >
-                          <Printer className="h-3 w-3 text-[#00AEEF]" />
-                          <span>{t.academy.printReceipt}</span>
-                        </button>
-                      )}
-                    </div>
-                  );
-                })}
-            </div>
-          </div>
-        )}
-      </ModalDialog>
+  function exportReceipts() {
+    const rows = [
+      [label('Receipt', 'الإيصال'), label('Academy ID', 'رقم الأكاديمية'), label('Child', 'الطفل'),
+        label('Payment date', 'تاريخ الدفع'), label('Payment', 'الدفع'), label('Amount (KWD)', 'المبلغ (د.ك)'), statusHeading],
+      ...listedReceipts.map((receipt) => [
+        receipt.receiptNumber, receipt.memberCode, receipt.memberNameEn, getKuwaitDateFromTimestamp(receipt.createdAt),
+        formatPaymentBreakdownText(receipt, language), receipt.paidAmountKwd.toFixed(3), receipt.status,
+      ]),
+    ];
+    const url = URL.createObjectURL(new Blob(['\uFEFF', rows.map((row) => row.map(formatCsvCell).join(',')).join('\n')], { type: 'text/csv;charset=utf-8' }));
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `academy-receipts-${today}.csv`;
+    link.click();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
 
-      <ReceiptPreviewModal
-        receipt={previewReceipt}
-        language={language}
-        onClose={() => setPreviewReceipt(null)}
-      />
+  function childDetails(kid: AcademyKid): [string, ReactNode][] {
+    const age = calculateAgeFromDob(kid.dob, today);
+    return [
+      [label('Academy ID', 'رقم الأكاديمية'), <bdi>{kid.id}</bdi>],
+      [label('Child name', 'اسم الطفل'), <bdi>{kid.name}</bdi>],
+      [label('Date of birth', 'تاريخ الميلاد'), <><bdi dir="ltr">{kid.dob}</bdi>{age !== null ? ` · ${label(`${age} years`, `${age} سنة`)}` : ''}</>],
+      [label('Address', 'العنوان'), kid.address],
+      [label('Guardian name', 'اسم ولي الأمر'), <bdi>{kid.guardianName}</bdi>],
+      [label('Guardian phone', 'هاتف ولي الأمر'), <bdi dir="ltr">{kid.guardianPhone}</bdi>],
+      [label('Admitted on', 'تاريخ التسجيل'), <bdi dir="ltr">{getKuwaitDateFromTimestamp(kid.createdAt)}</bdi>],
+    ];
+  }
 
-      <ConfirmModal
-        open={Boolean(confirmCancelProg)}
-        onClose={() => setConfirmCancelProg(null)}
-        onConfirm={() => {
-          if (!confirmCancelProg) return;
-          toggleAcademyProgramActive(confirmCancelProg.id);
-          toast.info(t.academy.cancelProgram);
-        }}
-        title={t.common.confirmCancelTitle}
-        description={t.common.confirmCancelDesc}
-        confirmLabel={t.academy.cancelProgram}
-        cancelLabel={t.common.close}
-        tone="warning"
-        confirmTestId="confirm-cancel-academy-btn"
-      />
+  function receiptTable(receipts: Receipt[], includeChild = true) {
+    return <RecordList headings={[
+      label('Receipt', 'الإيصال'), ...(includeChild ? [label('Child', 'الطفل')] : []),
+      label('Payment date', 'تاريخ الدفع'), label('Payment', 'الدفع'), label('Amount', 'المبلغ'), statusHeading, actionHeading,
+    ]} empty={empty} rows={receipts.map((receipt) => ({
+      key: receipt.id,
+      cells: [
+        <bdi className="font-mono font-medium">{receipt.receiptNumber}</bdi>,
+        ...(includeChild ? [<button type="button" className="text-start font-medium text-desk-accent underline"
+          onClick={() => showProfile(receipt.memberId)}><bdi>{receipt.memberNameEn}</bdi> · <bdi>{receipt.memberCode}</bdi></button>] : []),
+        <bdi dir="ltr">{getKuwaitDateFromTimestamp(receipt.createdAt)}</bdi>,
+        formatPaymentBreakdownText(receipt, language), money(receipt.paidAmountKwd),
+        <StatusText status={receipt.status === 'PAID' ? 'success' : 'danger'} label={receipt.status === 'PAID' ? label('Paid', 'مدفوع') : statusLabels.cancelled} />,
+        <div className="flex flex-wrap gap-2">
+          <button type="button" className="desk-control" onClick={() => showReceipt(receipt)}>{label('View / print', 'عرض / طباعة')}</button>
+          {canManage && receipt.status === 'PAID' && <button type="button" className="desk-control text-red-600" onClick={() => setConfirm({
+            title: label('Void Academy receipt?', 'إلغاء إيصال الأكاديمية؟'),
+            description: label('Voiding is available before this package starts. The receipt remains in history.', 'يمكن الإلغاء قبل بدء الخطة. يبقى الإيصال في السجل.'),
+            command: { type: 'void', id: receipt.id },
+          })}>{label('Void', 'إلغاء')}</button>}
+        </div>,
+      ],
+    }))} />;
+  }
 
-      <ConfirmModal
-        open={Boolean(confirmDeleteProg)}
-        onClose={() => setConfirmDeleteProg(null)}
-        onConfirm={() => {
-          if (!confirmDeleteProg) return;
-          deleteAcademyProgram(confirmDeleteProg.id);
-          toast.success(t.academy.deleteProgram);
-        }}
-        title={t.common.confirmDeleteTitle}
-        description={t.common.confirmDeleteDesc}
-        confirmLabel={t.academy.deleteProgram}
-        cancelLabel={t.common.cancel}
-        tone="danger"
-        confirmTestId="confirm-delete-academy-btn"
-      />
+  return <div className="space-y-5">
+    <div className="desk-module-header">
+      <div>
+        <h1 className="desk-heading">{label('Academy', 'الأكاديمية')}</h1>
+        <p className="desk-caption">{label('Kids fitness and swimming · Under 18', 'لياقة وسباحة الأطفال · دون 18 سنة')}</p>
+      </div>
+      <div className="flex flex-wrap gap-2">
+        <button type="button" className="desk-control" onClick={() => setShowTimetable(true)} disabled={!data}>
+          <CalendarDays size={16} aria-hidden="true" /> {label('Timetable', 'الجدول')}
+        </button>
+        {canOperate && <button type="button" className="desk-primary" disabled={!data} onClick={() => setEditor({ kind: 'kid' })}>
+          <Plus size={16} aria-hidden="true" /> {label('Admit child', 'تسجيل طفل')}
+        </button>}
+      </div>
     </div>
-  );
+    {desk.loading ? <p className="desk-panel p-4 text-sm text-desk-muted">{label('Loading Academy records…', 'جارٍ تحميل سجلات الأكاديمية…')}</p>
+      : !data ? <div className="desk-panel space-y-3 p-4" role="alert">
+        <p>{desk.loadError}</p><button type="button" className="desk-control" onClick={desk.refresh}>{label('Retry', 'إعادة المحاولة')}</button>
+      </div> : <>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <nav className="flex flex-wrap gap-2" aria-label={label('Academy sections', 'أقسام الأكاديمية')}>
+            {tabs.map((entry) => <button key={entry.id} type="button" aria-pressed={tab === entry.id}
+              className={tab === entry.id ? 'desk-primary' : 'desk-control'} onClick={() => { setTab(entry.id); setSearch(''); }}>{entry.label}</button>)}
+          </nav>
+          <button type="button" className="desk-control" onClick={desk.refresh} disabled={desk.busy}>
+            <RefreshCw size={15} aria-hidden="true" /> {label('Refresh', 'تحديث')}
+          </button>
+        </div>
+
+        {tab === 'kids' && canOperate && <section className="space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <label className="relative block w-full sm:max-w-sm">
+              <Search className="absolute start-3 top-3 text-desk-muted" size={16} aria-hidden="true" />
+              <input type="search" aria-label={label('Search children', 'البحث عن طفل')} className="desk-field w-full ps-9"
+                placeholder={label('Name, Academy ID, or guardian phone', 'الاسم أو الرقم أو هاتف ولي الأمر')}
+                value={search} onChange={(event) => setSearch(event.target.value)} />
+            </label>
+            {academyPrograms.length > 0 && <button type="button" className="desk-control" onClick={() => setShowLegacy(true)}>{label('Previous enrolments', 'التسجيلات السابقة')}</button>}
+          </div>
+          <RecordList headings={[label('Academy ID', 'رقم الأكاديمية'), label('Child', 'الطفل'), label('Guardian', 'ولي الأمر'),
+            label('Guardian phone', 'هاتف ولي الأمر'), label('Current packages', 'الخطط الحالية'), actionHeading]} empty={empty}
+            rows={data.kids.filter(matchesKid).map((kid) => {
+              const current = data.purchases.filter((entry) => entry.kidId === kid.id &&
+                ['active', 'upcoming'].includes(academyPurchaseStatus(entry, now)));
+              return { key: kid.id, cells: [
+                <bdi className="font-mono text-desk-accent">{kid.id}</bdi>, <bdi className="font-medium">{kid.name}</bdi>,
+                <bdi>{kid.guardianName}</bdi>, <bdi dir="ltr">{kid.guardianPhone}</bdi>,
+                current.length ? current.map((entry) => label(entry.plan.nameEn, entry.plan.nameAr)).join(' · ') : label('No current plan', 'لا توجد خطة حالية'),
+                <div className="flex flex-wrap gap-2">
+                  <button type="button" className="desk-control" aria-label={`${label('Profile', 'الملف')} ${kid.name}`} onClick={() => showProfile(kid.id)}>{label('Profile', 'الملف')}</button>
+                  <button type="button" className="desk-control" onClick={() => setCheckout({ kidId: kid.id })}>{label('Choose plan', 'اختيار خطة')}</button>
+                </div>,
+              ] };
+            })} />
+        </section>}
+
+        {tab === 'plans' && <section className="space-y-3">
+          {canManage && <button type="button" className="desk-primary" onClick={() => setEditor({ kind: 'plan' })}><Plus size={15} />{label('Add plan', 'إضافة خطة')}</button>}
+          <RecordList headings={[label('Plan ID', 'رقم الخطة'), planHeading, label('Type', 'النوع'), label('Age', 'العمر'),
+            label('Sessions / classes', 'الجلسات / الحصص'), label('Price', 'السعر'), statusHeading, ...(canManage ? [actionHeading] : [])]}
+            empty={empty} rows={data.plans.map((plan) => ({
+              key: plan.id,
+              cells: [
+                <bdi className="font-mono">{plan.id}</bdi>, label(plan.nameEn, plan.nameAr), label(...academyCategoryLabels[plan.category]),
+                plan.minAge === 0 ? label(`Up to ${plan.maxAge}`, `حتى ${plan.maxAge}`) : <bdi>{plan.minAge}–{plan.maxAge}</bdi>,
+                plan.category === 'fitness_monthly' ? label(`${plan.classes} classes · monthly`, `${plan.classes} حصة · شهري`)
+                  : label(`${plan.classes} · ${plan.durationMinutes} min`, `${plan.classes} · ${plan.durationMinutes} دقيقة`),
+                money(plan.feeKwd), <StatusText status={plan.active ? 'success' : 'neutral'} label={plan.active ? statusLabels.active : label('Inactive', 'غير نشط')} />,
+                ...(canManage ? [<div className="flex flex-wrap gap-2">
+                  <button type="button" className="desk-control" onClick={() => setEditor({ kind: 'plan', record: plan })}>{label('Edit', 'تعديل')}</button>
+                  <button type="button" className="desk-control" disabled={desk.busy}
+                    onClick={() => void submit({ type: 'plan', id: plan.id, plan: { ...plan, active: !plan.active } })}>
+                    {plan.active ? label('Deactivate', 'إيقاف') : label('Activate', 'تفعيل')}
+                  </button>
+                  <button type="button" className="desk-control text-red-600" onClick={() => setConfirm({
+                    command: { type: 'remove', entity: 'plan', id: plan.id }, title: label('Delete this Academy plan?', 'حذف هذه الخطة؟'),
+                    description: label('Only unused plans can be deleted. Plans with purchase history can be deactivated.', 'يمكن حذف الخطط غير المستخدمة. يمكن إيقاف الخطط التي لها سجل مشتريات.'),
+                  })}>{label('Delete', 'حذف')}</button>
+                </div>] : []),
+              ],
+            }))} />
+        </section>}
+
+        {tab === 'coaches' && <section className="space-y-3">
+          {canManage && <button type="button" className="desk-primary" onClick={() => setEditor({ kind: 'coach' })}><Plus size={15} />{label('Add coach or trainer', 'إضافة مدرب')}</button>}
+          <RecordList headings={[label('Coach ID', 'رقم المدرب'), label('Name', 'الاسم'), label('Role', 'الدور'),
+            label('Activities', 'الأنشطة'), ...(canManage ? [label('Phone', 'الهاتف')] : []), statusHeading, ...(canManage ? [actionHeading] : [])]}
+            empty={empty} rows={data.coaches.map((coach) => ({
+              key: coach.id,
+              cells: [
+                <bdi className="font-mono">{coach.id}</bdi>, label(coach.nameEn, coach.nameAr), coach.role === 'coach' ? label('Coach', 'كابتن') : label('Trainer', 'مدرب'),
+                coach.categories.map((entry) => label(...academyCategoryLabels[entry])).join(' · '),
+                ...(canManage ? [<bdi dir="ltr">{coach.phone || '—'}</bdi>] : []),
+                <StatusText status={coach.active ? 'success' : 'neutral'} label={coach.active ? statusLabels.active : label('Inactive', 'غير نشط')} />,
+                ...(canManage ? [<div className="flex flex-wrap gap-2">
+                  <button type="button" className="desk-control" onClick={() => setEditor({ kind: 'coach', record: coach })}>{label('Edit', 'تعديل')}</button>
+                  <button type="button" className="desk-control" disabled={desk.busy}
+                    onClick={() => void submit({ type: 'coach', id: coach.id, coach: { ...coach, active: !coach.active } })}>
+                    {coach.active ? label('Deactivate', 'إيقاف') : label('Activate', 'تفعيل')}
+                  </button>
+                  <button type="button" className="desk-control text-red-600" onClick={() => setConfirm({
+                    command: { type: 'remove', entity: 'coach', id: coach.id }, title: label('Delete this Academy coach?', 'حذف هذا المدرب؟'),
+                    description: label('Coaches with booking history can be deactivated. Deleting an unused coach removes their timetable slots.', 'يمكن إيقاف المدربين الذين لهم حجوزات. حذف المدرب غير المستخدم يزيل مواعيده.'),
+                  })}>{label('Delete', 'حذف')}</button>
+                </div>] : []),
+              ],
+            }))} />
+        </section>}
+
+        {tab === 'receipts' && canOperate && <section className="space-y-3">
+          <dl className="grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
+            {[
+              [label('Academy collections', 'تحصيل الأكاديمية'), roundKwd(paid.reduce((sum, receipt) => sum + receipt.paidAmountKwd, 0))],
+              [formatKnetCardLabel('mastercard', language), knet.mastercard],
+              [formatKnetCardLabel('visa', language), knet.visa],
+              [label('KNET (Unclassified)', 'كي نت بدون نوع بطاقة'), knet.unclassified],
+            ].map(([name, value]) => (
+              <div key={name} className="desk-panel p-4"><dt className="text-xs text-desk-muted">{name}</dt>
+                <dd className="mt-1 font-mono text-lg font-medium tabular-nums">{money(Number(value))}</dd>
+              </div>
+            ))}
+          </dl>
+          <div className="flex flex-wrap items-end gap-2">
+            <input aria-label={label('Search Academy receipts', 'البحث في إيصالات الأكاديمية')} type="search" className="desk-field w-full sm:max-w-sm"
+              placeholder={label('Receipt, child, or Academy ID', 'الإيصال أو اسم الطفل أو الرقم')} value={search} onChange={(event) => setSearch(event.target.value)} />
+            <label className="space-y-1 text-xs"><span className="block">{label('From', 'من')}</span>
+              <input type="date" className="desk-field" value={receiptFrom} max={receiptTo || undefined} onChange={(event) => setReceiptFrom(event.target.value)} />
+            </label>
+            <label className="space-y-1 text-xs"><span className="block">{label('To', 'إلى')}</span>
+              <input type="date" className="desk-field" value={receiptTo} min={receiptFrom || undefined} onChange={(event) => setReceiptTo(event.target.value)} />
+            </label>
+            <select aria-label={statusHeading} className="desk-field" value={receiptStatus} onChange={(event) => setReceiptStatus(event.target.value as typeof receiptStatus)}>
+              <option value="">{label('All receipts', 'كل الإيصالات')}</option>
+              <option value="PAID">{label('Paid', 'مدفوع')}</option>
+              <option value="CANCELLED">{statusLabels.cancelled}</option>
+            </select>
+            <button type="button" className="desk-control" onClick={exportReceipts} disabled={!listedReceipts.length}>{label('Export CSV', 'تنزيل CSV')}</button>
+          </div>
+          {receiptTable(listedReceipts)}
+
+        </section>}
+
+        {profile && <ModalDialog open onClose={() => setProfileId('')} title={label('Academy child profile', 'ملف طفل الأكاديمية')} maxWidth="max-w-5xl">
+          <div className="space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-3"><Avatar size="xl" name={profile.name} />
+                <div><h2 className="text-xl font-semibold"><bdi>{profile.name}</bdi></h2>
+                  <bdi className="font-mono text-sm text-desk-accent">{profile.id}</bdi></div></div>
+              <button type="button" className="desk-primary" onClick={() => setCheckout({ kidId: profile.id })}>{label('Choose plan', 'اختيار خطة')}</button>
+            </div>
+            <nav className="flex flex-wrap gap-2" aria-label={label('Child profile sections', 'أقسام ملف الطفل')}>
+              {([
+                ['profile', label('Profile', 'الملف')], ['plans', label('Plan history', 'سجل الخطط')],
+                ['payments', label('Payments', 'المدفوعات')],
+              ] as const).map(([id, name]) => <button key={id} type="button" aria-pressed={profileTab === id}
+                className={profileTab === id ? 'desk-primary' : 'desk-control'} onClick={() => setProfileTab(id)}>{name}</button>)}
+            </nav>
+            {profileTab === 'profile' && <>
+              <DetailList entries={childDetails(profile)} />
+              <div className="flex flex-wrap gap-2">
+                <button type="button" className="desk-control" onClick={() => setEditor({ kind: 'kid', record: profile })}>{label('Edit profile', 'تعديل الملف')}</button>
+                <button type="button" className="desk-control" onClick={() => setPrintKid(profile)}><Printer size={15} />{label('Print profile', 'طباعة الملف')}</button>
+              </div>
+            </>}
+            {profileTab === 'plans' && <div className="space-y-2">
+              {data.purchases.filter((entry) => entry.kidId === profile.id).map((entry) => {
+                const status = academyPurchaseStatus(entry, now);
+                const actualPlan = data.plans.find((plan) => plan.id === entry.plan.id && plan.active);
+                const receipt = data.receipts.find((receipt) => receipt.linkedEntityId === entry.id);
+                return <article key={entry.id} className="space-y-2 rounded-xl border border-desk-line p-3">
+                  <div className="flex flex-wrap items-start justify-between gap-3">
+                    <div><h3 className="font-medium">{label(entry.plan.nameEn, entry.plan.nameAr)}</h3>
+                      <p className="mt-1 text-xs text-desk-muted">{purposeLabels[entry.kind]} · <bdi dir="ltr">{entry.startDate} → {entry.endDate}</bdi>
+                        {entry.coach && ` · ${label(entry.coach.nameEn, entry.coach.nameAr)}`}</p></div>
+                    <StatusText status={status === 'active' ? 'success' : status === 'cancelled' ? 'danger' : 'neutral'} label={statusLabels[status]} />
+                  </div>
+                  {entry.appointments.length > 0 && <details className="text-sm">
+                    <summary className="cursor-pointer">{label('Booked sessions', 'الجلسات المحجوزة')} · {label(`${academyPurchaseRemaining(entry, now)} remaining`, `${academyPurchaseRemaining(entry, now)} متبقية`)}</summary>
+                    <ul className="mt-2 grid gap-1 sm:grid-cols-2">
+                      {entry.appointments.map((appointment) => <li key={appointment.day} className="text-xs">
+                        <bdi dir="ltr">{appointment.day} · {appointment.start}–{appointment.end}</bdi> · {entry.cancelledAt ? statusLabels.cancelled
+                          : academyAppointmentElapsed(appointment, now) ? label('Used', 'مستخدمة') : label('Booked', 'محجوزة')}
+                      </li>)}
+                    </ul>
+                  </details>}
+                  <div className="flex flex-wrap gap-2">
+                    {actualPlan && !entry.cancelledAt && <button type="button" className="desk-control"
+                      onClick={() => setCheckout({ kidId: profile.id, plan: actualPlan })}>{label('Renew / upgrade', 'تجديد / ترقية')}</button>}
+                    {receipt && <button type="button" className="desk-control" onClick={() => showReceipt(receipt)}>{label('Receipt', 'الإيصال')} <bdi>{receipt.receiptNumber}</bdi></button>}
+                  </div>
+                </article>;
+              })}
+              {!data.purchases.some((entry) => entry.kidId === profile.id) && <p className="text-sm text-desk-muted">{label('No plans purchased yet.', 'لا توجد خطط مشتراة.')}</p>}
+            </div>}
+            {profileTab === 'payments' && receiptTable(data.receipts.filter((receipt) => receipt.memberId === profile.id), false)}
+          </div>
+        </ModalDialog>}
+
+        <ModalDialog open={showTimetable} onClose={() => setShowTimetable(false)} title={label('Academy timetable', 'جدول الأكاديمية')} maxWidth="max-w-5xl">
+          <div className="space-y-3">
+            <div className="flex flex-wrap justify-between gap-2">
+              <select aria-label={label('Filter timetable by coach', 'تصفية الجدول حسب المدرب')} value={timetableCoach}
+                onChange={(event) => setTimetableCoach(event.target.value)} className="desk-field">
+                <option value="">{label('All coaches and trainers', 'جميع المدربين')}</option>
+                {data.coaches.map((coach) => <option key={coach.id} value={coach.id}>{label(coach.nameEn, coach.nameAr)}</option>)}
+              </select>
+              {canManage && <button type="button" className="desk-primary" onClick={() => setEditor({ kind: 'slot' })}>{label('Add timetable slot', 'إضافة موعد')}</button>}
+            </div>
+            <RecordList headings={[label('Day', 'اليوم'), label('Coach or trainer', 'المدرب'), label('Activity', 'النشاط'), label('Time', 'الوقت'), ...(canManage ? [actionHeading] : [])]} empty={empty}
+              rows={[...data.slots].filter((slot) => !timetableCoach || slot.coachId === timetableCoach)
+                .sort((a, b) => a.weekday - b.weekday || a.start.localeCompare(b.start)).map((slot) => {
+                  const coach = data.coaches.find((entry) => entry.id === slot.coachId);
+                  return { key: slot.id, cells: [
+                    label(academyWeekdays[slot.weekday][0], academyWeekdays[slot.weekday][1]), coach ? label(coach.nameEn, coach.nameAr) : '—',
+                    label(...academyCategoryLabels[slot.category]), <bdi dir="ltr">{slot.start}–{slot.end}</bdi>,
+                    ...(canManage ? [<div className="flex flex-wrap gap-2">
+                      <button type="button" className="desk-control" onClick={() => setEditor({ kind: 'slot', record: slot })}>{label('Edit', 'تعديل')}</button>
+                      <button type="button" className="desk-control text-red-600" onClick={() => setConfirm({
+                        command: { type: 'remove', entity: 'slot', id: slot.id }, title: label('Remove this weekly slot?', 'حذف الموعد الأسبوعي؟'),
+                        description: label('Existing paid bookings keep their original dates and times.', 'تحتفظ الحجوزات المدفوعة بمواعيدها.'),
+                      })}>{label('Remove', 'حذف')}</button>
+                    </div>] : []),
+                  ] };
+                })} />
+          </div>
+        </ModalDialog>
+
+        <ModalDialog open={showLegacy} onClose={() => setShowLegacy(false)} title={label('Previous Academy enrolments', 'تسجيلات الأكاديمية السابقة')} maxWidth="max-w-4xl">
+          <RecordList headings={[label('Previous program', 'البرنامج السابق'), label('Enrolled members', 'الأعضاء المسجلون'), label('Previous receipts', 'الإيصالات السابقة')]}
+            empty={empty} rows={academyPrograms.map((program) => ({
+              key: program.id,
+              cells: [
+                label(program.nameEn, program.nameAr),
+                program.enrolledMemberIds.map((id) => members.find((member) => member.id === id))
+                  .map((member) => member ? label(member.fullNameEn, member.fullNameAr) : '').filter(Boolean).join(' · ') || '—',
+                <div className="flex flex-wrap gap-2">{legacyReceipts.filter((receipt) =>
+                  receipt.id === program.receiptId || receipt.linkedEntityId === program.id).map((receipt) => (
+                    <button type="button" key={receipt.id} className="desk-control" onClick={() => showReceipt(receipt)}><bdi>{receipt.receiptNumber}</bdi></button>
+                  ))}</div>,
+              ],
+            }))} />
+        </ModalDialog>
+
+        {editor && <AcademyEditorDialog key={`${editor.kind}-${editor.record?.id ?? 'new'}`} editor={editor}
+          data={data} label={label} busy={desk.busy} submit={submit} close={() => setEditor(undefined)} />}
+        {checkout && checkoutKid && <AcademyCheckout key={checkoutKid.id} data={data} kid={checkoutKid}
+          initialPlan={checkout.plan} now={now} label={label} busy={desk.busy} submit={submit} close={() => setCheckout(undefined)} />}
+      </>}
+
+    <ConfirmModal open={Boolean(confirm)} onClose={() => setConfirm(undefined)} title={confirm?.title ?? ''}
+      description={confirm?.description ?? ''} confirmLabel={label('Confirm', 'تأكيد')} cancelLabel={label('Cancel', 'إلغاء')}
+      tone="danger" onConfirm={() => { if (confirm) void submit(confirm.command); }} />
+
+    {printKid && <PrintPreviewShell title={label('Academy child profile', 'ملف طفل الأكاديمية')} onClose={() => setPrintKid(undefined)}
+      printLabel={label('Print', 'طباعة')} downloadLabel={label('Download PDF', 'تنزيل PDF')} language={language}
+      pdfFilename={`Academy-${printKid.id}`} maxWidth="max-w-3xl">
+      <div className="print-area space-y-4 bg-white p-6 text-slate-900">
+        <div className="border-b border-slate-300 pb-3">
+          <p className="text-sm">{label(settings.gymNameEn, settings.gymNameAr)} · {label('Academy', 'الأكاديمية')}</p>
+          <h2 className="mt-1 text-2xl font-semibold"><bdi>{printKid.name}</bdi></h2>
+        </div>
+        <DetailList entries={childDetails(printKid)} />
+      </div>
+    </PrintPreviewShell>}
+    <ReceiptPreviewModal receipt={previewReceipt} language={language} onClose={() => setPreviewReceipt(null)} />
+  </div>;
 }

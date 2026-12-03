@@ -3,7 +3,7 @@ import { AlertTriangle, CheckCircle2, CreditCard, Banknote, Building2, Wallet } 
 import { useRagnosStore } from '../../stores/useRagnosStore';
 import { getPermittedPaymentMethodsForUser } from '../../lib/modules4to10';
 import { getDefaultPaymentBreakdown, roundKwd } from '../../lib/gymCalculations';
-import type { PaymentBreakdown, PaymentMethod, PaymentMethodConfig } from '../../types/ragnos';
+import type { KnetCardBrand, PaymentBreakdown, PaymentMethod, PaymentMethodConfig } from '../../types/ragnos';
 
 export function usePermittedPaymentMethods() {
   const paymentMethods = useRagnosStore((s) => s.paymentMethods);
@@ -294,3 +294,27 @@ export const PaymentMethodSelector: React.FC<PaymentMethodSelectorProps> = ({
     </div>
   );
 };
+
+export function KnetCardBrandSelector({
+  name, value, onChange,
+}: {
+  name: string;
+  value?: KnetCardBrand;
+  onChange: (brand: KnetCardBrand) => void;
+}) {
+  const language = useRagnosStore((state) => state.language);
+  return (
+    <fieldset className="space-y-2 border-t border-desk-line pt-3">
+      <legend className="text-sm font-medium">{language === 'ar' ? 'نوع بطاقة كي نت' : 'KNET card brand'}</legend>
+      <div className="grid grid-cols-2 gap-2">
+        {(['mastercard', 'visa'] as const).map((brand) => (
+          <label key={brand} className="desk-choice flex justify-start gap-2">
+            <input type="radio" name={name} value={brand} checked={value === brand}
+              onChange={() => onChange(brand)} required />
+            {brand === 'mastercard' ? 'Mastercard' : 'Visa'}
+          </label>
+        ))}
+      </div>
+    </fieldset>
+  );
+}

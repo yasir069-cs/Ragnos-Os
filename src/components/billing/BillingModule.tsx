@@ -44,7 +44,7 @@ import type {
   ReceiptLineItem,
   ReceiptPurpose,
 } from '../../types/ragnos';
-import { PaymentMethodSelector, usePermittedPaymentMethods } from '../shared/PaymentMethodSelector';
+import { KnetCardBrandSelector, PaymentMethodSelector, usePermittedPaymentMethods } from '../shared/PaymentMethodSelector';
 import { ConfirmModal, EmptyState, ModalDialog, StatusText } from '../shared/UiPrimitives';
 import { ReceiptPreviewModal } from './ReceiptPreviewModal';
 
@@ -1123,7 +1123,7 @@ export function BillingModule() {
                   <option value="locker_rental">{t.billing.purposeLocker}</option>
                   <option value="visitor_pass">{t.billing.purposeVisitor}</option>
                   <option value="pt_package">{t.billing.purposePt}</option>
-                  <option value="academy_program">{t.billing.purposeAcademy}</option>
+                  {editingReceipt && <option value="academy_program">{t.billing.purposeAcademy}</option>}
                   <option value="store_product">{t.billing.purposeStore}</option>
                   <option value="other_service">{t.billing.purposeOther}</option>
                 </select>
@@ -1471,24 +1471,8 @@ export function BillingModule() {
               label={t.billing.paymentMethod}
             />
             {needsKnetBrand && (
-              <fieldset className="space-y-2 border-t border-desk-line pt-3">
-                <legend className="text-sm font-medium">{ar ? 'نوع بطاقة كي نت' : 'KNET card brand'}</legend>
-                <div className="grid grid-cols-2 gap-2">
-                  {(['mastercard', 'visa'] as const).map((brand) => (
-                    <label key={brand} className="desk-choice flex justify-start gap-2">
-                      <input
-                        type="radio"
-                        name="rec-knet-card-brand"
-                        value={brand}
-                        checked={knetCardBrand === brand}
-                        onChange={() => { setKnetCardBrand(brand); setSubmitError(null); }}
-                        required
-                      />
-                      {brand === 'mastercard' ? 'Mastercard' : 'Visa'}
-                    </label>
-                  ))}
-                </div>
-              </fieldset>
+              <KnetCardBrandSelector name="rec-knet-card-brand" value={knetCardBrand}
+                onChange={(brand) => { setKnetCardBrand(brand); setSubmitError(null); }} />
             )}
             {isSplit && !paymentValidation.valid && (
               <p className="text-[11px] text-red-500 font-medium">
