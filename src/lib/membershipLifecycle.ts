@@ -1,5 +1,5 @@
-import type { Member, MembershipHistoryEntry, MembershipPlan, MembershipTransfer, UserRole } from '../types/ragnos';
-import { shiftIsoDate } from './gymCalculations';
+import type { Member, MembershipHistoryEntry, MembershipPlan, MembershipTransfer, ReceiptPurpose, UserRole } from '../types/ragnos';
+import { calculatePlanPeriod, shiftIsoDate } from './gymCalculations';
 
 export type MembershipCoverage = Pick<Member, 'planId' | 'startDate' | 'endDate' | 'status' | 'freezeDaysUsed' | 'frozenAt'>;
 
@@ -111,4 +111,28 @@ export function prepareMembershipTransfer(input: {
     changes.push({ id: previousRecipient.id, coverage: correction.previousCoverage, history: entry(previousRecipient, 'reversed') });
   }
   return { ok: true, changes };
+}
+
+
+export type MembershipReceiptPurpose = Extract<ReceiptPurpose, 'membership' | 'renewal' | 'upgrade'>;
+
+export function membershipReceiptPurpose(member: Pick<Member, 'planId'>, planId: string): MembershipReceiptPurpose {
+  if (!member.planId) return 'membership';
+  return member.planId === planId ? 'renewal' : 'upgrade';
+}
+
+export function membershipReceiptPeriod(
+  member: MembershipCoverage,
+  plan: MembershipPlan,
+  today: string,
+  proposedStartDate = today
+) {
+  const keepsCurrentCoverage = Boolean(member.planId) && member.status === 'active' && member.endDate >= today;
+  const startDate = keepsCurrentCoverage ? shiftIsoDate(member.endDate, 1) : proposedStartDate;
+  const period = calculatePlanPeriod(startDate, plan);
+  return {
+    ...period,
+    profileStart: keepsCurrentCoverage ? member.startDate : period.startDate,
+    profileEnd: period.endDate,
+  };
 }

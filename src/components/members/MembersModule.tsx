@@ -30,6 +30,7 @@ import {
   calculatePlanPeriod,
   ensureMemberPlanHistory,
   formatKwd,
+  formatPaymentBreakdownText,
   formatPlanDurationLabels,
   getDefaultPaymentBreakdown,
   getKuwaitTodayIso,
@@ -1295,7 +1296,7 @@ export function MembersModule() {
                               <td className="p-3"><button className="font-medium text-desk-accent hover:underline" type="button"
                                 onClick={() => setUpgradedReceipt(receipt)}>#{receipt.receiptNumber}</button></td>
                               <td className="p-3"><bdi dir="ltr">{receipt.createdAt.slice(0, 10)}</bdi></td>
-                              <td className="p-3">{(ar ? receipt.paymentMethodLabelAr : receipt.paymentMethodLabelEn) ?? receipt.paymentMethod?.toUpperCase() ?? '—'}</td>
+                              <td className="p-3">{formatPaymentBreakdownText(receipt, language)}</td>
                               <td className="p-3">{formatKwd(receipt.paidAmountKwd, language)}</td>
                               <td className="p-3">{receipt.status}</td>
                             </tr>

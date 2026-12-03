@@ -1,6 +1,6 @@
 import type { Connection } from 'oracledb';
 import type { MembershipCoverage } from '../../src/lib/membershipLifecycle.ts';
-import { changeMembershipFreeze, prepareMembershipTransfer } from '../../src/lib/membershipLifecycle.ts';
+import { changeMembershipFreeze, membershipReceiptPeriod, membershipReceiptPurpose, prepareMembershipTransfer } from '../../src/lib/membershipLifecycle.ts';
 import type { MembershipHistoryEntry, MembershipTransfer, Member } from '../../src/types/ragnos.ts';
 import { z } from 'zod';
 import { academyAgeGroup } from '../../src/lib/trainingEligibility.ts';
@@ -2238,7 +2238,7 @@ export function registerOracleCoreRoutes(router: Router): void {
         return;
       }
       if (!ensureOracleAvailable(res)) return;
-      const r = parsed.data;
+      const { membershipPlanId, ...r } = parsed.data;
       const actor = req.authUser!;
 
       try {
@@ -2247,11 +2247,27 @@ export function registerOracleCoreRoutes(router: Router): void {
 
           if (r.idempotencyKey) {
             const idemRes = await conn.execute<Record<string, unknown>>(
-              `SELECT id FROM receipts WHERE idempotency_key = :ikey`,
+              `SELECT * FROM receipts WHERE idempotency_key = :ikey`,
               { ikey: r.idempotencyKey }
             );
-            if (idemRes.rows?.[0] && String(idemRes.rows[0].ID) !== r.id) {
-              return { errorStatus: 409 as const, errorCode: 'IDEMPOTENCY_CONFLICT' };
+            const previous = idemRes.rows?.[0];
+            if (previous && String(previous.ID) !== r.id) {
+              if (!membershipPlanId || String(previous.MEMBER_ID ?? '') !== r.memberId ||
+                  String(previous.VISITOR_ID ?? '') !== (r.visitorId ?? '') ||
+                  previous.PURPOSE !== (r.purpose ?? null) ||
+                  String(previous.LINKED_ENTITY_ID ?? '') !== membershipPlanId) {
+                return { errorStatus: 409 as const, errorCode: 'IDEMPOTENCY_CONFLICT' };
+              }
+              const id = String(previous.ID);
+              const oldItems = await conn.execute<Record<string, unknown>>(
+                'SELECT * FROM receipt_items WHERE receipt_id = :id', { id }
+              );
+              const rows = (oldItems.rows ?? []).map((item) => ({
+                id: item.ID, category: item.CATEGORY, descriptionEn: item.DESCRIPTION_EN,
+                descriptionAr: item.DESCRIPTION_AR, quantity: Number(item.QUANTITY),
+                unitPriceKwd: Number(item.UNIT_PRICE_KWD), inventoryItemId: item.INVENTORY_ITEM_ID ?? undefined,
+              }));
+              return { ok: true as const, idempotentReplay: true, data: mapReceiptRow(previous, new Map([[id, rows]])) };
             }
           }
 
@@ -2320,6 +2336,48 @@ export function registerOracleCoreRoutes(router: Router): void {
           const liveTaxRate = Number(settingsRes.rows?.[0]?.TAX_RATE_PERCENT ?? r.taxRatePercent ?? 0);
           const liveMaxDiscount = Number(settingsRes.rows?.[0]?.MAX_DISCOUNT_PERCENT ?? 100);
 
+          let membership: {
+            member: Member;
+            plan: ReturnType<typeof mapPlanRow>;
+            period: ReturnType<typeof membershipReceiptPeriod>;
+          } | undefined;
+          if (membershipPlanId) {
+            const memberRow = (await conn.execute<Record<string, unknown>>(
+              'SELECT * FROM members WHERE id = :id FOR UPDATE', { id: r.memberId }
+            )).rows?.[0];
+            const planRow = (await conn.execute<Record<string, unknown>>(
+              'SELECT * FROM membership_plans WHERE id = :id AND is_active = 1', { id: membershipPlanId }
+            )).rows?.[0];
+            if (!memberRow || !planRow || r.visitorId || r.lockerDepositKwd !== 0) {
+              return { errorStatus: 400 as const, errorCode: 'INVALID_MEMBERSHIP_PLAN' };
+            }
+            const member = mapMemberRow(memberRow) as Member;
+            const plan = mapPlanRow(planRow);
+            if (member.status === 'frozen') {
+              return { errorStatus: 409 as const, errorCode: 'MEMBERSHIP_FROZEN' };
+            }
+            if ((plan.genderEligibility !== 'both' && plan.genderEligibility !== member.gender) ||
+                membershipReceiptPurpose(member, plan.id) !== r.purpose) {
+              return { errorStatus: 409 as const, errorCode: 'MEMBERSHIP_CHANGED' };
+            }
+            const period = membershipReceiptPeriod(member, plan, getKuwaitTodayIso());
+            if (r.membershipStartDate !== period.startDate || r.membershipEndDate !== period.endDate) {
+              return { errorStatus: 409 as const, errorCode: 'MEMBERSHIP_PERIOD_CHANGED' };
+            }
+            membership = { member, plan, period };
+            r.linkedEntityId = plan.id;
+            r.memberNameEn = member.fullNameEn;
+            r.memberNameAr = member.fullNameAr;
+            r.memberCode = member.memberCode;
+            r.memberPhone = member.phone;
+            r.memberGender = member.gender;
+            r.createdAt = new Date().toISOString();
+            r.items = [{
+              id: r.items[0].id, category: 'membership', descriptionEn: plan.nameEn, descriptionAr: plan.nameAr,
+              quantity: 1, unitPriceKwd: plan.priceKwd,
+            }];
+          }
+
           const stockItems = aggregateStockItems(r.items);
           const prices = new Map<string, number>();
           for (const [inventoryId, quantity] of stockItems) {
@@ -2376,6 +2434,10 @@ export function registerOracleCoreRoutes(router: Router): void {
             return { errorStatus: 400 as const, errorCode: 'PAYMENT_MISMATCH' };
           }
 
+          if (r.knetCardBrand && bd.knetKwd <= 0) {
+            return { errorStatus: 400 as const, errorCode: 'KNET_BRAND_WITHOUT_KNET_PAYMENT' };
+          }
+
           const methods = (await readPaymentMethods(conn, true)).filter((method) =>
             canUserUsePaymentMethod(method, actor)
           );
@@ -2415,12 +2477,55 @@ export function registerOracleCoreRoutes(router: Router): void {
             );
           }
 
+          let billingMember: ReturnType<typeof mapMemberRow> | undefined;
+          if (membership) {
+            const { member, plan, period } = membership;
+            await updateCoverage(conn, member.id, {
+              planId: plan.id, startDate: period.profileStart, endDate: period.profileEnd,
+              status: 'active', freezeDaysUsed: member.freezeDaysUsed,
+            });
+            await conn.execute(
+              `INSERT INTO membership_history (
+                id, member_id, action, old_plan_id, old_plan_name_en, old_plan_name_ar, old_start_date, old_end_date,
+                new_plan_id, new_plan_name_en, new_plan_name_ar, new_start_date, new_end_date,
+                duration_label_en, duration_label_ar, bonus_days_included, gross_kwd, discount_kwd, net_kwd,
+                receipt_id, receipt_number, performed_by_name, performed_by_role, event_timestamp
+              ) VALUES (
+                :id, :memberId, :action, :oldPlanId,
+                (SELECT name_en FROM membership_plans WHERE id = :oldPlanId),
+                (SELECT name_ar FROM membership_plans WHERE id = :oldPlanId),
+                :oldStartDate, :oldEndDate, :planId, :planNameEn, :planNameAr, :startDate, :endDate,
+                :durationEn, :durationAr, :bonusDays, :grossKwd, :discountKwd, :netKwd, :receiptId, :receiptNumber,
+                :actorName, :actorRole, :createdAt
+              )`,
+              {
+                id: crypto.randomUUID(), memberId: member.id,
+                action: r.purpose === 'membership' ? 'initial_purchase' : r.purpose,
+                oldPlanId: member.planId || null, oldStartDate: member.planId ? member.startDate : null,
+                oldEndDate: member.planId ? member.endDate : null,
+                planId: plan.id, planNameEn: plan.nameEn, planNameAr: plan.nameAr,
+                startDate: period.startDate, endDate: period.endDate,
+                durationEn: period.durationLabelEn, durationAr: period.durationLabelAr, bonusDays: plan.bonusDays,
+                grossKwd: subtotalKwd, discountKwd, netKwd: grandTotalKwd, receiptId: r.id, receiptNumber: r.receiptNumber,
+                actorName: actor.fullNameEn, actorRole: actor.role, createdAt: r.createdAt,
+              }
+            );
+            const updated = (await conn.execute<Record<string, unknown>>(
+              'SELECT * FROM members WHERE id = :id', { id: member.id }
+            )).rows![0];
+            const history = await conn.execute<Record<string, unknown>>(
+              `SELECT * FROM (${membershipHistoryRows}) WHERE member_id = :id ORDER BY event_timestamp ASC`, { id: member.id }
+            );
+            billingMember = mapMemberRow(updated, (history.rows ?? []).map(mapMembershipHistoryRow));
+          }
+
           await conn.commit();
           return {
             ok: true as const,
             idempotentReplay: false,
             data: {
               ...r,
+              billingMember: billingMember ? sanitizeMemberForRequest(billingMember, req) : undefined,
               subtotalKwd,
               discountKwd,
               discountReason: discountReason || undefined,

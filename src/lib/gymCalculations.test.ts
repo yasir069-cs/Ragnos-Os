@@ -18,6 +18,7 @@ import {
   formatCsvCell,
   formatKwd,
   formatPaymentBreakdownText,
+  summarizeKnetCards,
   generateBulkLockers,
   getKuwaitDateFromTimestamp,
   getKuwaitTimeFromTimestamp,
@@ -858,4 +859,26 @@ test('validateManualDiscount and aggregateReceiptTransparency reconcile gross - 
   assert.equal(report.totalDiscountKwd, 5);
   assert.equal(report.totalNetKwd, 95);
   assert.equal(report.totalNetKwd, report.channels.totalKwd);
+});
+
+
+test('KNET report totals separate Visa and Mastercard, counting only the KNET split amount', () => {
+  const visa = {
+    createdAt: '2026-12-01T08:00:00Z', status: 'PAID' as const,
+    paymentMethod: 'knet' as const, paymentMethodLabelEn: 'KNET', knetCardBrand: 'visa' as const,
+    grandTotalKwd: 20, paidAmountKwd: 20,
+  };
+  const mastercard = {
+    ...visa, grandTotalKwd: 40, paidAmountKwd: 40, paymentMethod: 'split' as const, knetCardBrand: 'mastercard' as const,
+    paymentBreakdown: { knetKwd: 30, cashKwd: 10, cardKwd: 0, bankTransferKwd: 0 },
+  };
+  const legacy = { ...visa, grandTotalKwd: 5, paidAmountKwd: 5, knetCardBrand: undefined };
+  const receipts = [visa, mastercard, legacy, { ...visa, status: 'CANCELLED' as const }];
+  const expected = { mastercard: 30, visa: 20, unclassified: 5 };
+  assert.deepEqual(summarizeKnetCards(receipts), expected);
+  assert.deepEqual(computeQuarterlyRevenueBreakdown(receipts, '2026').rows[3].knetCards, expected);
+  assert.deepEqual(computeAnnualRevenueBreakdown(receipts, '2026').rows[11].knetCards, expected);
+  assert.equal(formatPaymentBreakdownText(visa), 'KNET (Visa): KD 20.000');
+  assert.equal(formatPaymentBreakdownText(mastercard), 'KNET (Mastercard): KD 30.000 + Cash: KD 10.000');
+  assert.equal(formatPaymentBreakdownText(legacy), 'KNET: KD 5.000');
 });

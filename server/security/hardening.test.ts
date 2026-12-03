@@ -4,6 +4,7 @@ import type { AddressInfo } from 'node:net';
 import test from 'node:test';
 import { createServerApp, type CreateServerAppOptions } from '../createApp.ts';
 import { aggregateStockItems } from '../services/receiptInventory.ts';
+import { mapReceiptRow } from '../services/receipts.ts';
 import { createAuthRouter } from '../routes/authRouter.ts';
 import { createOracleApiRouter } from '../routes/oracleApi.ts';
 import { broadcastGateEvent } from '../events/gateStream.ts';
@@ -142,6 +143,19 @@ test('stock requirements combine quantities per SKU and use a stable lock order'
   ]), [['sku-a', 1], ['sku-b', 5]]);
 });
 
+
+test('Oracle receipt rows preserve the card brand and keep legacy cash out of KNET totals', () => {
+  const items = new Map();
+  const oldCash = mapReceiptRow({ PAYMENT_METHOD: 'cash', PAID_AMOUNT_KWD: 10 }, items);
+  assert.equal(oldCash.paymentBreakdown.cashKwd, 10);
+  assert.equal(oldCash.paymentBreakdown.knetKwd, 0);
+  assert.equal(oldCash.knetCardBrand, undefined);
+  const visa = mapReceiptRow({
+    PAYMENT_METHOD: 'split', PAID_AMOUNT_KWD: 20, CASH_KWD: 5, KNET_KWD: 15, KNET_CARD_BRAND: 'visa',
+  }, items);
+  assert.equal(visa.paymentBreakdown.knetKwd, 15);
+  assert.equal(visa.knetCardBrand, 'visa');
+});
 
 test('all registered protected API routes require a session', async () => {
   const families = [

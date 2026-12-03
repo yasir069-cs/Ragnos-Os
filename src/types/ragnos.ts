@@ -209,6 +209,7 @@ export interface ReceiptLineItem {
 export type PaymentStatus = 'PAID' | 'CANCELLED';
 export type ReceiptFormat = 'A4' | '80mm';
 export type PaymentMethod = 'knet' | 'cash' | 'card' | 'bank_transfer' | 'split';
+export type KnetCardBrand = 'mastercard' | 'visa';
 
 export interface PaymentBreakdown {
   cashKwd: number;
@@ -299,6 +300,7 @@ export interface Receipt {
   paymentMethodId?: string;
   paymentMethodLabelEn?: string;
   paymentMethodLabelAr?: string;
+  knetCardBrand?: KnetCardBrand;
   paymentBreakdown?: PaymentBreakdown;
   status: PaymentStatus;
   format: ReceiptFormat;

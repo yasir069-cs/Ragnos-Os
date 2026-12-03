@@ -1,12 +1,14 @@
 import type { Connection } from 'oracledb';
 import type { Receipt } from '../../src/types/ragnos.ts';
-import { safeJsonParse } from '../security/schemas.ts';
+import { getDefaultPaymentBreakdown } from '../../src/lib/gymCalculations.ts';
+import { paymentMethodSchema, safeJsonParse } from '../security/schemas.ts';
 
 export function mapReceiptRow(
   r: Record<string, unknown>,
   itemsByReceipt: Map<string, unknown[]>
 ) {
   const paidAmt = Number(r.PAID_AMOUNT_KWD);
+  const paymentMethod = paymentMethodSchema.safeParse(r.PAYMENT_METHOD).data ?? 'knet';
   const cashKwd = Number(r.CASH_KWD ?? 0);
   const knetKwd = Number(r.KNET_KWD ?? 0);
   const cardKwd = Number(r.CARD_KWD ?? 0);
@@ -39,13 +41,14 @@ export function mapReceiptRow(
     lockerDepositKwd: Number(r.LOCKER_DEPOSIT_KWD),
     grandTotalKwd: Number(r.GRAND_TOTAL_KWD),
     paidAmountKwd: paidAmt,
-    paymentMethod: (r.PAYMENT_METHOD || 'knet') as string,
+    paymentMethod,
     paymentMethodId: r.PAYMENT_METHOD_ID ? String(r.PAYMENT_METHOD_ID) : undefined,
     paymentMethodLabelEn: r.PAYMENT_METHOD_LABEL_EN ? String(r.PAYMENT_METHOD_LABEL_EN) : undefined,
     paymentMethodLabelAr: r.PAYMENT_METHOD_LABEL_AR ? String(r.PAYMENT_METHOD_LABEL_AR) : undefined,
+    knetCardBrand: r.KNET_CARD_BRAND === 'mastercard' || r.KNET_CARD_BRAND === 'visa' ? r.KNET_CARD_BRAND : undefined,
     paymentBreakdown: hasBreakdown
       ? { cashKwd, knetKwd, cardKwd, bankTransferKwd }
-      : { cashKwd: 0, knetKwd: paidAmt, cardKwd: 0, bankTransferKwd: 0 },
+      : getDefaultPaymentBreakdown(paymentMethod, paidAmt),
     status: String(r.STATUS),
     format: String(r.FORMAT),
     createdByRole: String(r.CREATED_BY_ROLE),
@@ -79,7 +82,7 @@ export async function writeReceipt(
        locker_deposit_kwd, grand_total_kwd, paid_amount_kwd,
        payment_method, cash_kwd, knet_kwd, card_kwd, bank_transfer_kwd,
        status, format, created_by_role, created_by_name, gym_snapshot_json, inventory_posted,
-       payment_method_id, payment_method_label_en, payment_method_label_ar
+       payment_method_id, payment_method_label_en, payment_method_label_ar, knet_card_brand
      ) VALUES (
        :id, :receiptNumber, :createdAt, :memberId, :visitorId, :purpose, :linkedEntityId, :idempotencyKey,
        :memberNameEn, :memberNameAr, :memberCode, :memberPhone, :memberGender,
@@ -88,7 +91,7 @@ export async function writeReceipt(
        :lockerDepositKwd, :grandTotalKwd, :paidAmountKwd,
        :paymentMethod, :cashKwd, :knetKwd, :cardKwd, :bankTransferKwd,
        :status, :format, :createdByRole, :createdByName, :gymSnapshotJson, :inventoryPosted,
-       :paymentMethodId, :paymentMethodLabelEn, :paymentMethodLabelAr
+       :paymentMethodId, :paymentMethodLabelEn, :paymentMethodLabelAr, :knetCardBrand
      )`,
     {
       id: r.id,
@@ -130,6 +133,7 @@ export async function writeReceipt(
       paymentMethodId: r.paymentMethodId ?? null,
       paymentMethodLabelEn: r.paymentMethodLabelEn ?? null,
       paymentMethodLabelAr: r.paymentMethodLabelAr ?? null,
+      knetCardBrand: r.knetCardBrand ?? null,
     },
     { autoCommit: false }
   );

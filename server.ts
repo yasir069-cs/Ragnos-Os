@@ -22,7 +22,7 @@ async function startServer() {
     if (isProduction) {
       try {
         await withConnection(async (conn) => {
-          await conn.execute('SELECT inventory_posted, payment_method_id FROM receipts WHERE 1 = 0');
+          await conn.execute('SELECT inventory_posted, payment_method_id, knet_card_brand FROM receipts WHERE 1 = 0');
           await conn.execute('SELECT id FROM payment_methods WHERE 1 = 0');
           await conn.execute('SELECT role FROM role_permissions WHERE 1 = 0');
           await conn.execute('SELECT id FROM locker_assignments WHERE 1 = 0');
