@@ -16,10 +16,12 @@ import {
   computeAnnualRevenueBreakdown,
   computeQuarterlyRevenueBreakdown,
   formatCsvCell,
+  formatKnetCardLabel,
   formatKwd,
   formatPaymentBreakdownText,
   getKuwaitTodayIso,
   isTimestampInKuwaitDay,
+  summarizeKnetCards,
 } from '../../lib/gymCalculations';
 import { buildLockerReport } from '../../lib/modules4to10';
 import {
@@ -161,14 +163,23 @@ export function ReportsModule() {
     return receipts.filter((r) => {
       if (r.status === 'CANCELLED') return false;
       const d = r.createdAt.slice(0, 10);
-      return d >= fromDate && d <= toDate;
+      if (d < fromDate || d > toDate) return false;
+      return activeReport !== 'membershipSales' || r.purpose === 'membership' || r.purpose === 'renewal' ||
+        r.purpose === 'upgrade' || r.items.some((item) => item.category === 'membership');
     });
-  }, [isFinancialReport, isDailyCollection, isAnnualOrQuarterly, receipts, todayIso, selectedYear, fromDate, toDate]);
+  }, [activeReport, isFinancialReport, isDailyCollection, isAnnualOrQuarterly, receipts, todayIso, selectedYear, fromDate, toDate]);
 
   const transparency = useMemo(
     () => aggregateReceiptTransparency(scopedFinancialReceipts),
     [scopedFinancialReceipts]
   );
+
+  const knetCards = useMemo(() => summarizeKnetCards(scopedFinancialReceipts), [scopedFinancialReceipts]);
+  const knetReportRows = [
+    [formatKnetCardLabel('mastercard', language), knetCards.mastercard],
+    [formatKnetCardLabel('visa', language), knetCards.visa],
+    [isAr ? 'كي نت بدون نوع بطاقة' : 'KNET (Unclassified)', knetCards.unclassified],
+  ] as const;
 
   const resolveReceiptSourceLabel = (r: (typeof receipts)[number]): string => {
     if (r.visitorId) return t.reports.sourceVisitor;
@@ -225,6 +236,8 @@ export function ReportsModule() {
           t.reports.period,
           t.reports.receiptCount,
           t.billing.paymentChannelKnet,
+          formatKnetCardLabel('mastercard', language),
+          formatKnetCardLabel('visa', language),
           t.billing.paymentChannelCash,
           t.billing.paymentChannelCard,
           t.billing.paymentChannelBank,
@@ -235,6 +248,8 @@ export function ReportsModule() {
           language === 'ar' ? r.labelAr : r.labelEn,
           String(r.receiptCount),
           formatKwd(r.knetKwd, language),
+          formatKwd(r.knetCards.mastercard, language),
+          formatKwd(r.knetCards.visa, language),
           formatKwd(r.cashKwd, language),
           formatKwd(r.cardKwd, language),
           formatKwd(r.bankTransferKwd, language),
@@ -256,6 +271,8 @@ export function ReportsModule() {
           t.reports.period,
           t.reports.receiptCount,
           t.billing.paymentChannelKnet,
+          formatKnetCardLabel('mastercard', language),
+          formatKnetCardLabel('visa', language),
           t.billing.paymentChannelCash,
           t.billing.paymentChannelCard,
           t.billing.paymentChannelBank,
@@ -266,6 +283,8 @@ export function ReportsModule() {
           language === 'ar' ? r.labelAr : r.labelEn,
           String(r.receiptCount),
           formatKwd(r.knetKwd, language),
+          formatKwd(r.knetCards.mastercard, language),
+          formatKwd(r.knetCards.visa, language),
           formatKwd(r.cashKwd, language),
           formatKwd(r.cardKwd, language),
           formatKwd(r.bankTransferKwd, language),
@@ -293,7 +312,7 @@ export function ReportsModule() {
           t.billing.paidAmount,
           t.common.status,
         ],
-        rows: validReceipts.map((r) => [
+        rows: scopedFinancialReceipts.map((r) => [
           r.receiptNumber,
           language === 'ar' ? r.memberNameAr : r.memberNameEn,
           resolveReceiptSourceLabel(r),
@@ -301,9 +320,9 @@ export function ReportsModule() {
           formatKwd(r.paidAmountKwd, language),
           r.status,
         ]),
-        chart: validReceipts.map((r) => ({ name: r.receiptNumber, value: r.paidAmountKwd })),
+        chart: scopedFinancialReceipts.map((r) => ({ name: r.receiptNumber, value: r.paidAmountKwd })),
         totalLabel: formatKwd(
-          validReceipts.reduce((s, r) => s + r.paidAmountKwd, 0),
+          scopedFinancialReceipts.reduce((s, r) => s + r.paidAmountKwd, 0),
           language
         ),
       };
@@ -702,6 +721,14 @@ export function ReportsModule() {
                   </div>
                 ))}
               </div>
+              <dl className="space-y-2 border-t border-desk-line pt-3 text-xs" aria-label={isAr ? 'تفاصيل بطاقات كي نت' : 'KNET card totals'}>
+                {knetReportRows.map(([label, amount]) => (
+                  <div key={label} className="flex justify-between gap-2">
+                    <dt className="text-desk-muted">{label}</dt>
+                    <dd className="font-mono font-medium tabular-nums">{formatKwd(amount, language)}</dd>
+                  </div>
+                ))}
+              </dl>
             </div>
 
             {/* Sources of Income (Gross / Discount / Net) */}
@@ -1095,6 +1122,12 @@ export function ReportsModule() {
                         <span className="text-desk-muted">{t.billing.paymentChannelBank}: </span>
                         <strong>{formatKwd(transparency.channels.bankTransferKwd, language)}</strong>
                       </div>
+                      {knetReportRows.map(([label, amount]) => (
+                        <div key={label}>
+                          <span className="text-desk-muted">{label} </span>
+                          <strong>{formatKwd(amount, language)}</strong>
+                        </div>
+                      ))}
                     </div>
                   )}
                 </div>

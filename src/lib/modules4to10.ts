@@ -17,6 +17,7 @@ import type {
 } from '../types/ragnos';
 import {
   calculatePlanPeriod,
+  formatPaymentBreakdownText,
   roundKwd,
   shiftIsoDate,
 } from './gymCalculations';
@@ -445,14 +446,12 @@ export function buildLockerReport(params: {
       grossKwd: lockerItemsGross,
       discountKwd: allocDiscount,
       collectedKwd: allocNet,
-      paymentMethodLabelEn:
-        linkedAssignment?.paymentMethodLabelEn ??
-        r.paymentMethodLabelEn ??
-        (r.paymentMethod || 'knet').toUpperCase(),
-      paymentMethodLabelAr:
-        linkedAssignment?.paymentMethodLabelAr ??
-        r.paymentMethodLabelAr ??
-        (r.paymentMethod || 'knet').toUpperCase(),
+      paymentMethodLabelEn: r.knetCardBrand
+        ? formatPaymentBreakdownText(r, 'en')
+        : linkedAssignment?.paymentMethodLabelEn ?? r.paymentMethodLabelEn ?? (r.paymentMethod || 'knet').toUpperCase(),
+      paymentMethodLabelAr: r.knetCardBrand
+        ? formatPaymentBreakdownText(r, 'ar')
+        : linkedAssignment?.paymentMethodLabelAr ?? r.paymentMethodLabelAr ?? (r.paymentMethod || 'knet').toUpperCase(),
       date: r.createdAt.slice(0, 10),
     };
   });

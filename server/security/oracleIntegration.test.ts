@@ -16,7 +16,7 @@ test('Oracle app account, bind variables, and receipt migration smoke check', {
       const row = session.rows?.[0];
       assert.equal(row?.APP_USER, (process.env.ORACLE_USER || 'ragnos_app').toUpperCase());
       assert.equal(row?.VALUE, 42);
-      await conn.execute('SELECT inventory_posted FROM receipts WHERE 1 = 0');
+      await conn.execute('SELECT inventory_posted, knet_card_brand FROM receipts WHERE 1 = 0');
       await conn.execute('SELECT role, sections_json FROM role_permissions WHERE 1 = 0');
       await conn.execute('SELECT id, receipt_id FROM locker_assignments WHERE 1 = 0');
       await conn.execute('SELECT request_key FROM complimentary_grants WHERE 1 = 0');

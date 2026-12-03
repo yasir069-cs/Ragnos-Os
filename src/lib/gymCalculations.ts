@@ -2,6 +2,7 @@ import type {
   AttendanceRecord,
   DailyVisitorPlan,
   GenderSection,
+  KnetCardBrand,
   LockerUnit,
   Member,
   MembershipHistoryEntry,
@@ -648,12 +649,33 @@ export function resolveReceiptBreakdown(
   return getDefaultPaymentBreakdown(receipt.paymentMethod ?? 'knet', target);
 }
 
+export function formatKnetCardLabel(brand: KnetCardBrand | undefined, lang: 'en' | 'ar' = 'en'): string {
+  const label = lang === 'ar' ? 'كي نت' : 'KNET';
+  if (!brand) return label;
+  return `${label} (${brand === 'mastercard' ? 'Mastercard' : 'Visa'})`;
+}
+
+type ReceiptPaymentAmounts = Pick<Receipt, 'paidAmountKwd' | 'paymentMethod' | 'paymentBreakdown' | 'knetCardBrand'> &
+  Partial<Pick<Receipt, 'grandTotalKwd'>>;
+
+export function summarizeKnetCards(receipts: ReadonlyArray<ReceiptPaymentAmounts & Pick<Receipt, 'status'>>) {
+  const totals = { mastercard: 0, visa: 0, unclassified: 0 };
+  for (const receipt of receipts) {
+    if (receipt.status === 'CANCELLED') continue;
+    const breakdown = resolveReceiptBreakdown({ ...receipt, grandTotalKwd: receipt.grandTotalKwd ?? receipt.paidAmountKwd });
+    totals[receipt.knetCardBrand ?? 'unclassified'] += breakdown.knetKwd;
+  }
+  return {
+    mastercard: roundKwd(totals.mastercard), visa: roundKwd(totals.visa), unclassified: roundKwd(totals.unclassified),
+  };
+}
+
 export function formatPaymentBreakdownText(
   receipt: Pick<
     Receipt,
     'grandTotalKwd' | 'paidAmountKwd' | 'paymentMethod' | 'paymentBreakdown'
   > &
-    Partial<Pick<Receipt, 'paymentMethodLabelEn' | 'paymentMethodLabelAr'>>,
+    Partial<Pick<Receipt, 'paymentMethodLabelEn' | 'paymentMethodLabelAr' | 'knetCardBrand'>>,
   lang: 'en' | 'ar' = 'en'
 ): string {
   const customLabel =
@@ -661,7 +683,7 @@ export function formatPaymentBreakdownText(
   const bd = resolveReceiptBreakdown(receipt);
   const parts: string[] = [];
   if (bd.knetKwd > 0) {
-    parts.push(`${lang === 'ar' ? 'كي نت' : 'KNET'}: ${formatKwd(bd.knetKwd, lang)}`);
+    parts.push(`${formatKnetCardLabel(receipt.knetCardBrand, lang)}: ${formatKwd(bd.knetKwd, lang)}`);
   }
   if (bd.cashKwd > 0) {
     parts.push(`${lang === 'ar' ? 'نقدي' : 'Cash'}: ${formatKwd(bd.cashKwd, lang)}`);
@@ -672,7 +694,7 @@ export function formatPaymentBreakdownText(
   if (bd.bankTransferKwd > 0) {
     parts.push(`${lang === 'ar' ? 'تحويل بنكي' : 'Bank'}: ${formatKwd(bd.bankTransferKwd, lang)}`);
   }
-  if (customLabel && parts.length <= 1 && receipt.paymentMethod !== 'split') {
+  if (customLabel && parts.length <= 1 && receipt.paymentMethod !== 'split' && (!receipt.knetCardBrand || bd.knetKwd === 0)) {
     const amt = roundKwd(Math.max(0, receipt.paidAmountKwd || receipt.grandTotalKwd));
     return `${customLabel}: ${formatKwd(amt, lang)}`;
   }
@@ -1104,6 +1126,7 @@ export interface PeriodRevenueRow {
   receiptCount: number;
   totalKwd: number;
   knetKwd: number;
+  knetCards: ReturnType<typeof summarizeKnetCards>;
   cashKwd: number;
   cardKwd: number;
   bankTransferKwd: number;
@@ -1375,7 +1398,7 @@ const MONTH_META: Array<{ m: number; en: string; ar: string }> = [
 ];
 
 type RevenueAggregateInput = Pick<Receipt, 'createdAt' | 'paidAmountKwd' | 'status'> &
-  Partial<Pick<Receipt, 'grandTotalKwd' | 'paymentMethod' | 'paymentBreakdown'>>;
+  Partial<Pick<Receipt, 'grandTotalKwd' | 'paymentMethod' | 'paymentBreakdown' | 'knetCardBrand'>>;
 
 function buildPeriodRowChannels(matched: RevenueAggregateInput[]) {
   let knetKwd = 0;
@@ -1396,6 +1419,7 @@ function buildPeriodRowChannels(matched: RevenueAggregateInput[]) {
   }
   return {
     knetKwd: roundKwd(knetKwd),
+    knetCards: summarizeKnetCards(matched),
     cashKwd: roundKwd(cashKwd),
     cardKwd: roundKwd(cardKwd),
     bankTransferKwd: roundKwd(bankTransferKwd),

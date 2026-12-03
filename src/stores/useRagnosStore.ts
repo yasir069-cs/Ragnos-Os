@@ -1,4 +1,4 @@
-import { changeMembershipFreeze, prepareMembershipTransfer, type TransferChange } from '../lib/membershipLifecycle';
+import { changeMembershipFreeze, prepareMembershipTransfer, membershipReceiptPeriod, membershipReceiptPurpose, type TransferChange } from '../lib/membershipLifecycle';
 import { academyAgeGroup, canEnrollInAcademy, isAdultPtEligible, samePtClientAndStart } from '../lib/trainingEligibility';
 import { create } from 'zustand';
 import {
@@ -1183,6 +1183,7 @@ interface RagnosStore extends PersistedSlice {
     paymentMethodId?: string;
     paymentMethodLabelEn?: string;
     paymentMethodLabelAr?: string;
+    knetCardBrand?: Receipt['knetCardBrand'];
     paymentBreakdown?: PaymentBreakdown;
     format: ReceiptFormat;
     remarks?: string;
@@ -1204,6 +1205,7 @@ interface RagnosStore extends PersistedSlice {
     paymentMethodId?: string;
     paymentMethodLabelEn?: string;
     paymentMethodLabelAr?: string;
+    knetCardBrand?: Receipt['knetCardBrand'];
     paymentBreakdown?: PaymentBreakdown;
     format: ReceiptFormat;
     remarks?: string;
@@ -2732,19 +2734,8 @@ export const useRagnosStore = create<RagnosStore>((set, get) => ({
       durationLabelAr: string;
     } | null = null;
     if (selectedPlan && member) {
-      const isActiveCoverage = member.status === 'active' && member.endDate >= todayIso;
-      const periodStart = isActiveCoverage
-        ? shiftIsoDate(member.endDate, 1)
-        : params.membershipStartDate || todayIso;
-      const period = calculatePlanPeriod(periodStart, selectedPlan);
-      computedPlanDates = {
-        periodStart: period.startDate,
-        periodEnd: period.endDate,
-        profileStart: isActiveCoverage ? member.startDate : period.startDate,
-        profileEnd: period.endDate,
-        durationLabelEn: period.durationLabelEn,
-        durationLabelAr: period.durationLabelAr,
-      };
+      const period = membershipReceiptPeriod(member, selectedPlan, todayIso, params.membershipStartDate);
+      computedPlanDates = { ...period, periodStart: period.startDate, periodEnd: period.endDate };
     }
 
     const calc = calculateReceiptTotals({
@@ -2812,6 +2803,7 @@ export const useRagnosStore = create<RagnosStore>((set, get) => ({
       paymentMethodId: params.paymentMethodId,
       paymentMethodLabelEn: params.paymentMethodLabelEn,
       paymentMethodLabelAr: params.paymentMethodLabelAr,
+      knetCardBrand: paymentBreakdown.knetKwd > 0 ? params.knetCardBrand : undefined,
       paymentBreakdown,
       status: calc.status,
       format: params.format,
@@ -2914,22 +2906,29 @@ export const useRagnosStore = create<RagnosStore>((set, get) => ({
     const member = params.memberId
       ? state.members.find((m) => m.id === params.memberId)
       : undefined;
-    if (params.membershipPlanId && member?.status === 'frozen') return { ok: false, error: 'MEMBERSHIP_FROZEN', message: 'Resume the membership before renewing it.' };
+    const selectedPlan = state.plans.find((plan) => plan.id === params.membershipPlanId && plan.isActive);
+    if (params.membershipPlanId && (!member || !selectedPlan ||
+      (selectedPlan.genderEligibility !== 'both' && selectedPlan.genderEligibility !== member.gender) ||
+      membershipReceiptPurpose(member, selectedPlan.id) !== params.purpose)) {
+      return { ok: false, error: 'INVALID_MEMBERSHIP_PLAN', message: 'Select an eligible plan for this membership purchase.' };
+    }
+    if (selectedPlan && member?.status === 'frozen') {
+      return { ok: false, error: 'MEMBERSHIP_FROZEN', message: 'Resume the membership before changing its plan.' };
+    }
     const visitor = params.visitorId
       ? state.dailyVisitors.find((v) => v.id === params.visitorId)
       : undefined;
     if (!member && !visitor) {
       return { ok: false, error: 'MEMBER_REQUIRED', message: 'Please select a member.' };
     }
-    const customer = state.members.find((member) => member.id === params.memberId);
     if (params.purpose === 'academy_program') {
       const program = state.academyPrograms.find((entry) => entry.id === params.linkedEntityId && entry.isActive);
-      if (!program || !customer || !canEnrollInAcademy(program, customer)) {
+      if (!program || !member || !canEnrollInAcademy(program, member)) {
         return { ok: false, error: 'ACADEMY_AGE_INELIGIBLE', message: 'Select a member with an eligible Academy date of birth.' };
       }
     }
     if (params.purpose === 'pt_package' &&
-        (!isAdultPtEligible(customer?.dob) || params.linkedEntityId?.startsWith('pt-rate-youth-'))) {
+        (!isAdultPtEligible(member?.dob) || params.linkedEntityId?.startsWith('pt-rate-youth-'))) {
       return { ok: false, error: 'PT_AGE_INELIGIBLE', message: 'Select a member aged 18+ for Personal Training.' };
     }
 
@@ -2952,6 +2951,10 @@ export const useRagnosStore = create<RagnosStore>((set, get) => ({
       };
     }
 
+    if ((params.paymentBreakdown?.knetKwd ?? (params.paymentMethod === 'knet' ? 1 : 0)) > 0 && !params.knetCardBrand) {
+      return { ok: false, error: 'KNET_CARD_BRAND_REQUIRED', message: 'Select Mastercard or Visa for KNET.' };
+    }
+
     if (state.oracleMode !== 'oracle-live') {
       const created = get().createReceipt(params);
       if (!created) {
@@ -2960,36 +2963,7 @@ export const useRagnosStore = create<RagnosStore>((set, get) => ({
       return { ok: true, receipt: created };
     }
 
-    // In oracle-live mode, build draft receipt and verify on Oracle server first
-    const todayIso = getKuwaitTodayIso();
-    const selectedPlan =
-      params.membershipPlanId && !params.visitorId && member
-        ? state.plans.find((p) => p.id === params.membershipPlanId)
-        : undefined;
-    let computedPlanDates: {
-      periodStart: string;
-      periodEnd: string;
-      profileStart: string;
-      profileEnd: string;
-      durationLabelEn: string;
-      durationLabelAr: string;
-    } | null = null;
-    if (selectedPlan && member) {
-      const isActiveCoverage = member.status === 'active' && member.endDate >= todayIso;
-      const periodStart = isActiveCoverage
-        ? shiftIsoDate(member.endDate, 1)
-        : params.membershipStartDate || todayIso;
-      const period = calculatePlanPeriod(periodStart, selectedPlan);
-      computedPlanDates = {
-        periodStart: period.startDate,
-        periodEnd: period.endDate,
-        profileStart: isActiveCoverage ? member.startDate : period.startDate,
-        profileEnd: period.endDate,
-        durationLabelEn: period.durationLabelEn,
-        durationLabelAr: period.durationLabelAr,
-      };
-    }
-
+    const generation = authGeneration;
     const calc = calculateReceiptTotals({
       items: params.items,
       discountKwd: discountValidation.cleanDiscountKwd,
@@ -3005,13 +2979,7 @@ export const useRagnosStore = create<RagnosStore>((set, get) => ({
       ? normalizePaymentBreakdown(params.paymentBreakdown)
       : getDefaultPaymentBreakdown(params.paymentMethod ?? 'knet', calc.grandTotalKwd);
     const paymentMethod = params.paymentMethod ?? inferPaymentMethodFromBreakdown(paymentBreakdown);
-    const resolvedPurpose: ReceiptPurpose =
-      params.purpose ??
-      (params.visitorId
-        ? 'visitor_pass'
-        : selectedPlan
-          ? 'renewal'
-          : 'other_service');
+    const resolvedPurpose: ReceiptPurpose = params.purpose ?? (params.visitorId ? 'visitor_pass' : 'other_service');
 
     const draftReceipt: Receipt = {
       id: `rec-${crypto.randomUUID()}`,
@@ -3024,10 +2992,8 @@ export const useRagnosStore = create<RagnosStore>((set, get) => ({
       memberCode: member?.memberCode ?? visitor?.visitorCode ?? '',
       memberPhone: member?.phone ?? visitor?.phone ?? '',
       memberGender: member?.gender ?? visitor?.gender ?? 'men',
-      membershipStartDate:
-        computedPlanDates?.periodStart ?? params.membershipStartDate ?? member?.startDate,
-      membershipEndDate:
-        computedPlanDates?.periodEnd ?? params.membershipEndDate ?? member?.endDate,
+      membershipStartDate: params.membershipStartDate ?? member?.startDate,
+      membershipEndDate: params.membershipEndDate ?? member?.endDate,
       items: params.items,
       subtotalKwd: calc.subtotalKwd,
       discountKwd: calc.discountKwd,
@@ -3040,6 +3006,8 @@ export const useRagnosStore = create<RagnosStore>((set, get) => ({
       grandTotalKwd: calc.grandTotalKwd,
       paidAmountKwd: calc.paidAmountKwd,
       paymentMethod,
+      paymentMethodId: params.paymentMethodId,
+      knetCardBrand: paymentBreakdown.knetKwd > 0 ? params.knetCardBrand : undefined,
       paymentBreakdown,
       status: calc.status,
       format: params.format,
@@ -3051,74 +3019,28 @@ export const useRagnosStore = create<RagnosStore>((set, get) => ({
       gymSnapshot: extractSnapshot(state.settings),
     };
 
-    const res = await saveReceiptStrictViaOracle(draftReceipt);
-    if (!res.ok || !res.data) {
-      return {
-        ok: false,
-        error: res.error ?? 'RECEIPT_SAVE_FAILED',
-        message: res.message,
-      };
+    const res = await saveReceiptStrictViaOracle(draftReceipt, selectedPlan?.id);
+    if (!res.ok || !res.data || generation !== authGeneration) {
+      if (generation === authGeneration && [
+        'RECEIPT_ALREADY_EXISTS', 'DUPLICATE_RECEIPT_NUMBER', 'MEMBERSHIP_CHANGED', 'MEMBERSHIP_PERIOD_CHANGED',
+      ].includes(res.error ?? '')) {
+        await get().hydrateFromOracle({ fromLogin: true });
+        return {
+          ok: false, error: res.error,
+          message: 'The receipt or membership changed. Review the updated details and try again.',
+        };
+      }
+      return { ok: false, error: res.error ?? 'RECEIPT_SAVE_FAILED', message: res.message };
     }
 
-    const savedReceipt = res.data;
-    if (res.idempotentReplay && state.receipts.some((r) => r.id === savedReceipt.id)) {
-      return { ok: true, receipt: savedReceipt };
-    }
-
-    let updatedMember: Member | undefined;
-    const updatedMembers =
-      selectedPlan && computedPlanDates && !params.visitorId && member
-        ? state.members.map((m) => {
-            if (m.id !== member.id) return m;
-            const baseHistory = ensureMemberPlanHistory(m, state.plans, state.receipts);
-            const oldPlan = state.plans.find((p) => p.id === m.planId);
-            const histEntry: MembershipHistoryEntry = {
-              id: `hist-rec-${crypto.randomUUID()}`,
-              memberId: m.id,
-              action: !m.planId ? 'initial_purchase' : resolvedPurpose === 'upgrade' ? 'upgrade' : 'renewal',
-              oldPlanId: m.planId,
-              oldPlanNameEn: oldPlan?.nameEn ?? m.planId,
-              oldPlanNameAr: oldPlan?.nameAr ?? m.planId,
-              oldStartDate: m.startDate,
-              oldEndDate: m.endDate,
-              newPlanId: selectedPlan.id,
-              newPlanNameEn: selectedPlan.nameEn,
-              newPlanNameAr: selectedPlan.nameAr,
-              newStartDate: computedPlanDates.periodStart,
-              newEndDate: computedPlanDates.periodEnd,
-              durationLabelEn: computedPlanDates.durationLabelEn,
-              durationLabelAr: computedPlanDates.durationLabelAr,
-              bonusDaysIncluded: selectedPlan.bonusDays ?? 0,
-              grossKwd: savedReceipt.subtotalKwd,
-              discountKwd: savedReceipt.discountKwd,
-              netKwd: savedReceipt.grandTotalKwd,
-              receiptId: savedReceipt.id,
-              receiptNumber: savedReceipt.receiptNumber,
-              performedByName: state.auth.displayNameEn,
-              performedByRole: state.auth.role,
-              timestamp: savedReceipt.createdAt,
-            };
-            updatedMember = {
-              ...m,
-              planId: selectedPlan.id,
-              startDate: computedPlanDates.profileStart,
-              endDate: computedPlanDates.profileEnd,
-              status: 'active',
-              frozenAt: undefined,
-              gateSyncPending: true,
-              planHistory: [...baseHistory, histEntry],
-            };
-            return updatedMember;
-          })
-        : state.members;
-
-    set((s) => ({
-      members: updatedMembers,
-      receipts: s.receipts.some((r) => r.id === savedReceipt.id)
-        ? s.receipts
-        : [savedReceipt, ...s.receipts],
+    const { billingMember, ...savedReceipt } = res.data;
+    set((current) => ({
+      members: billingMember ? current.members.map((entry) => entry.id === billingMember.id ? billingMember : entry) : current.members,
+      receipts: current.receipts.some((receipt) => receipt.id === savedReceipt.id)
+        ? current.receipts
+        : [savedReceipt, ...current.receipts],
     }));
-    if (updatedMember) oracleSync.saveMember(updatedMember);
+    if (selectedPlan && !billingMember) void get().hydrateFromOracle({ fromLogin: true });
     saveFromState(get());
     return { ok: true, receipt: savedReceipt };
   },

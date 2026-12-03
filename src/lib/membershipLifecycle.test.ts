@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { changeMembershipFreeze, membershipDaysRemaining, prepareMembershipTransfer } from './membershipLifecycle';
+import { changeMembershipFreeze, membershipDaysRemaining, membershipReceiptPeriod, membershipReceiptPurpose, prepareMembershipTransfer } from './membershipLifecycle';
 
 const source = {
   id: 'source', fullNameEn: 'Source Member', fullNameAr: 'العضو الأول',
@@ -67,4 +67,19 @@ test('correcting the latest wrong recipient preserves the expiry and retains pre
   assert.equal(prepareMembershipTransfer({
     ...correctionInput, previousRecipient: { ...correctionInput.previousRecipient, endDate: '2027-01-31' },
   }).ok, false);
+});
+
+
+test('receipt purpose reflects the selected plan and a renewed period follows existing coverage', () => {
+  const plan = {
+    id: source.planId, nameEn: 'Test plan', nameAr: 'خطة اختبار', durationDays: 30,
+    priceKwd: 40, freezeDaysAllowed: 5, genderEligibility: 'both' as const, featuresEn: [], featuresAr: [], isActive: true,
+  };
+  assert.equal(membershipReceiptPurpose(recipient, plan.id), 'membership');
+  assert.equal(membershipReceiptPurpose(source, plan.id), 'renewal');
+  assert.equal(membershipReceiptPurpose(source, 'another-plan'), 'upgrade');
+  assert.equal(membershipReceiptPeriod(recipient, plan, today).startDate, today);
+  const renewal = membershipReceiptPeriod(source, plan, today);
+  assert.equal(renewal.startDate, '2027-01-01');
+  assert.equal(renewal.profileStart, source.startDate);
 });

@@ -6,6 +6,7 @@ import { resolveLiveReceiptSnapshot } from '../../lib/branding';
 import {
   amountToWordsAr,
   amountToWordsEn,
+  formatKnetCardLabel,
   formatKwd,
   formatPaymentBreakdownText,
   resolveReceiptBreakdown,
@@ -405,7 +406,7 @@ export function ReceiptPreviewModal({
             </div>
             {paymentBreakdown.knetKwd > 0 && (
               <div className="flex justify-between">
-                <span>{docLang === 'ar' ? 'كي نت (أونلاين)' : 'KNET'}</span>
+                <span>{formatKnetCardLabel(receipt.knetCardBrand, breakdownLang)}</span>
                 <span className="font-mono tabular-nums font-bold">
                   {formatKwd(paymentBreakdown.knetKwd, breakdownLang)}
                 </span>
@@ -720,7 +721,7 @@ export function ReceiptPreviewModal({
                 {paymentBreakdown.knetKwd > 0 && (
                   <div className="flex justify-between gap-4">
                     <span className="text-slate-700 font-medium">
-                      {docLang === 'ar' ? 'كي نت (أونلاين)' : 'KNET'}
+                      {formatKnetCardLabel(receipt.knetCardBrand, breakdownLang)}
                     </span>
                     <span className="font-mono tabular-nums font-bold text-slate-950">
                       {formatKwd(paymentBreakdown.knetKwd, breakdownLang)}

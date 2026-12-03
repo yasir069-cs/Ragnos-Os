@@ -468,12 +468,13 @@ export async function upgradeMemberViaOracle(
 
 export async function saveReceiptStrictViaOracle(
   receipt: Receipt,
-): Promise<StrictApiResult<Receipt>> {
-  return apiJsonStrict<Receipt>(
+  membershipPlanId?: string,
+): Promise<StrictApiResult<Receipt & { billingMember?: Member }>> {
+  return apiJsonStrict(
     FUTURE_ORACLE_ENDPOINTS.receipts,
     {
       method: 'POST',
-      body: JSON.stringify(receipt),
+      body: JSON.stringify({ ...receipt, membershipPlanId }),
     }
   );
 }
