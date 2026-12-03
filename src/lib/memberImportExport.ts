@@ -486,10 +486,9 @@ export function normalizeImportedMemberRows(
         ? normalizeKuwaitPhone(rawEmergency)
         : cleanPhone;
 
-    const chosenPlan = resolvePlan(
-      pickField(normMap, ['planid', 'plan', 'planname', 'plannameen', 'membershipplan', 'package']),
-      context.plans
-    );
+    const planValue = pickField(normMap, ['planid', 'plan', 'planname', 'plannameen', 'membershipplan', 'package']);
+    const admissionOnly = Object.hasOwn(normMap, 'planid') && !planValue;
+    const chosenPlan = admissionOnly ? undefined : resolvePlan(planValue, context.plans);
     const startDate = normalizeDateValue(
       normMap.startdate ?? normMap.joindate ?? normMap.joinedat ?? normMap.createdat,
       context.todayIso
@@ -497,7 +496,7 @@ export function normalizeImportedMemberRows(
     const endDateRaw = normMap.enddate ?? normMap.expirydate ?? normMap.expiresat ?? normMap.validuntil;
     const endDate = endDateRaw
       ? normalizeDateValue(endDateRaw, addDaysIso(startDate, chosenPlan?.durationDays ?? 30))
-      : addDaysIso(startDate, chosenPlan?.durationDays ?? 30);
+      : admissionOnly ? startDate : addDaysIso(startDate, chosenPlan?.durationDays ?? 30);
 
     const gender = resolveGender(pickField(normMap, ['gender', 'sex', 'section', 'القسم']));
     const status = resolveStatus(pickField(normMap, ['status', 'state', 'membershipstatus']), endDate, context.todayIso);
@@ -553,10 +552,10 @@ export function normalizeImportedMemberRows(
       emergencyContact: cleanEmergency,
       referralSource,
       referralDetails: referralDetails || undefined,
-      planId: chosenPlan?.id ?? context.plans[0]?.id ?? 'plan-spec-1m-1w',
+      planId: admissionOnly ? '' : chosenPlan?.id ?? context.plans[0]?.id ?? 'plan-spec-1m-1w',
       startDate,
       endDate,
-      status,
+      status: admissionOnly && status !== 'cancelled' ? 'expired' : status,
       freezeDaysUsed: Number(pickField(normMap, ['freezedaysused', 'freezedays'])) || 0,
       zktecoPin: assignedCode,
       faceEnrolled: true,

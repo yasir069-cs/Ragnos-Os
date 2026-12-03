@@ -10,15 +10,17 @@ export function Avatar({
 }: {
   src?: string;
   name: string;
-  size?: 'sm' | 'md' | 'lg';
+  size?: 'sm' | 'md' | 'lg' | 'xl';
 }) {
   const [failed, setFailed] = useState(false);
   const dims =
     size === 'sm'
       ? 'h-8 w-8 text-xs'
-      : size === 'lg'
-        ? 'h-14 w-14 text-base'
-        : 'h-10 w-10 text-sm';
+      : size === 'xl'
+        ? 'h-24 w-24 text-xl'
+        : size === 'lg'
+          ? 'h-14 w-14 text-base'
+          : 'h-10 w-10 text-sm';
 
   const initials = name
     .split(/\s+/)

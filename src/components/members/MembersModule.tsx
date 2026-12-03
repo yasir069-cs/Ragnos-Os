@@ -1,4 +1,5 @@
-import React, { useMemo, useRef, useState } from 'react';
+import { membershipDaysRemaining } from '../../lib/membershipLifecycle';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   ArrowUpDown,
@@ -8,24 +9,17 @@ import {
   ChevronRight,
   Clock,
   Download,
-  Dumbbell,
   Edit3,
   Eye,
   FileSpreadsheet,
   Gift,
-  GraduationCap,
-  History,
-  Lock,
   Plus,
   Printer,
   RefreshCw,
   Search,
-  ShieldCheck,
   Snowflake,
   Trash2,
   Upload,
-  UserCheck,
-  Wifi,
   XCircle,
 } from 'lucide-react';
 import { toast } from 'sonner';
@@ -39,6 +33,7 @@ import {
   formatPlanDurationLabels,
   getDefaultPaymentBreakdown,
   getKuwaitTodayIso,
+  getMsUntilKuwaitMidnight,
   inferPaymentMethodFromBreakdown,
   isValidKuwaitPhone,
   isValidRequiredCivilId,
@@ -94,17 +89,31 @@ const REFERRAL_SOURCES: ReferralSource[] = [
   'other',
 ];
 
+const NATIONALITY_REGIONS = ['KW', 'SA', 'AE', 'QA', 'BH', 'OM', 'YE', 'IQ', 'IR', 'JO', 'PS', 'IL',
+  'LB', 'SY', 'EG', 'TR', 'CY', 'IN', 'PK'] as const;
+const regionNamesEn = new Intl.DisplayNames('en', { type: 'region' });
+const nationalityAliases: Record<string, string> = {
+  Kuwaiti: 'KW', Saudi: 'SA', Emirati: 'AE', Qatari: 'QA', Bahraini: 'BH', Omani: 'OM', Yemeni: 'YE',
+  Iraqi: 'IQ', Iranian: 'IR', Jordanian: 'JO', Palestinian: 'PS', Israeli: 'IL', Lebanese: 'LB',
+  Syrian: 'SY', Egyptian: 'EG', Turkish: 'TR', Cypriot: 'CY', Indian: 'IN', Pakistani: 'PK',
+};
+
+function nationalityChoice(value: string): string {
+  if (!value) return '';
+  return nationalityAliases[value] ?? NATIONALITY_REGIONS.find((region) => regionNamesEn.of(region) === value) ?? 'other';
+}
+
 const memberFormSchema = z.object({
-  fullNameEn: z.string().trim().min(2, 'English name is required'),
-  fullNameAr: z.string().trim().min(2, 'Arabic name is required'),
+  fullNameEn: z.string().trim().min(1, 'Name is required').max(160),
+  fullNameAr: z.string().trim().max(160),
   phone: z.string().refine(isValidKuwaitPhone, 'Enter a valid 8-digit Kuwait phone (+965)'),
   civilId: z.string().refine(isValidRequiredCivilId, 'Valid 12-digit Kuwait Civil ID is mandatory'),
-  address: z.string().trim().min(3, 'Address is required'),
-  nationality: z.string().trim().min(2, 'Nationality is required'),
-  gender: z.enum(['men']),
+  address: z.string().trim().max(240),
+  nationality: z.string().trim().max(80),
+  gender: z.enum(['men', 'women']),
   emergencyContact: z
     .string()
-    .refine(isValidKuwaitPhone, 'Enter a valid 8-digit emergency phone (+965)'),
+    .refine((value) => !value.replace(/^\+965\s*/, '').trim() || isValidKuwaitPhone(value), 'Enter a valid 8-digit emergency phone (+965)'),
   referralSource: z.enum([
     'instagram',
     'snapchat',
@@ -115,7 +124,7 @@ const memberFormSchema = z.object({
     'promotion',
     'other',
   ]),
-  planId: z.string().min(1),
+  planId: z.string(),
   startDate: z.string().min(1),
   endDate: z.string().optional(),
 });
@@ -127,11 +136,8 @@ export function MembersModule() {
     members,
     plans,
     receipts,
-    attendance,
     lockers,
     lockerAssignments,
-    personalTraining,
-    ptLogs,
     academyPrograms,
     staff,
     settings,
@@ -140,17 +146,31 @@ export function MembersModule() {
     updateMember,
     cancelMember,
     deleteMember,
-    freezeMember,
-    unfreezeMember,
+    changeMembershipState,
     upgradeMemberWithReceipt,
     startMemberBillingFlow,
     transferMember,
     importMembers,
     grantComplimentaryDays,
-    syncMemberGateAccess,
+    hydrateFromOracle,
   } = useRagnosStore();
   const t = getTranslations(language);
-  const kuwaitToday = getKuwaitTodayIso();
+  const [kuwaitToday, setKuwaitToday] = useState(getKuwaitTodayIso);
+  useEffect(() => {
+    const refresh = () => setKuwaitToday(getKuwaitTodayIso());
+    const timer = window.setTimeout(refresh, getMsUntilKuwaitMidnight());
+    document.addEventListener('visibilitychange', refresh);
+    return () => { window.clearTimeout(timer); document.removeEventListener('visibilitychange', refresh); };
+  }, [kuwaitToday]);
+  const ar = language === 'ar';
+  const nationalityNames = useMemo(() => new Intl.DisplayNames(language, { type: 'region' }), [language]);
+  const noPlanLabel = ar ? 'تسجيل فقط' : 'Admission only';
+  const displayedStatus = (member: Member) => member.status === 'active' && !membershipDaysRemaining(member, kuwaitToday)
+    ? 'expired' : member.status;
+  const remainingLabel = (member: Member) => {
+    const days = membershipDaysRemaining(member, kuwaitToday);
+    return days ? ` (${days} ${ar ? 'يوم' : days === 1 ? 'day' : 'days'})` : '';
+  };
   const { defaultMethod, hasPermittedMethod } = usePermittedPaymentMethods();
 
   const canViewUnmaskedCivilId = Boolean(rolePermissions[auth.role]?.canViewUnmaskedCivilId);
@@ -183,7 +203,6 @@ export function MembersModule() {
   const compIdemKeyRef = useRef('');
 
   // Module 10 — Gate Sync loading state
-  const [syncingGateMemberId, setSyncingGateMemberId] = useState<string | null>(null);
 
   // Upgrade Plan Modal State (Module 2 + Module 7 permitted payment methods)
   const [upgradeTarget, setUpgradeTarget] = useState<Member | null>(null);
@@ -220,17 +239,17 @@ export function MembersModule() {
   const [fullNameAr, setFullNameAr] = useState('');
   const [phone, setPhone] = useState('');
   const [civilId, setCivilId] = useState('');
-  const [civilIdPhotoUrl, setCivilIdPhotoUrl] = useState('');
   const [dob, setDob] = useState('');
   const [occupation, setOccupation] = useState('');
   const [address, setAddress] = useState('Salmiya, Block 4');
-  const [nationality, setNationality] = useState('Kuwaiti');
+  const [nationality, setNationality] = useState('');
+  const [nationalityRegion, setNationalityRegion] = useState('');
   const [gender, setGender] = useState<GenderSection>('men');
   const [emergencyContact, setEmergencyContact] = useState('');
   const [photoUrl, setPhotoUrl] = useState('');
   const [referralSource, setReferralSource] = useState<ReferralSource>('instagram');
   const [referralDetails, setReferralDetails] = useState('');
-  const [planId, setPlanId] = useState(plans[0]?.id ?? 'plan-spec-1m-1w');
+  const [planId, setPlanId] = useState('');
   const [startDate, setStartDate] = useState(kuwaitToday);
   const [endDate, setEndDate] = useState(() =>
     plans[0] ? calculatePlanPeriod(kuwaitToday, plans[0]).endDate : kuwaitToday
@@ -238,34 +257,45 @@ export function MembersModule() {
   const [formErrors, setFormErrors] = useState<Record<string, string>>({});
 
   // Transfer state
-  const [transferNameEn, setTransferNameEn] = useState('');
-  const [transferNameAr, setTransferNameAr] = useState('');
-  const [transferPhone, setTransferPhone] = useState('');
+  const [profileTab, setProfileTab] = useState<'profile' | 'plan' | 'payments' | 'lockers'>('profile');
+  const [transferQuery, setTransferQuery] = useState('');
+  const [transferRecipientId, setTransferRecipientId] = useState('');
+  const [transferCorrectionId, setTransferCorrectionId] = useState<string>();
+  const [transferAccepted, setTransferAccepted] = useState(false);
+  const [membershipBusy, setMembershipBusy] = useState(false);
+  const [transferBusy, setTransferBusy] = useState(false);
+
+  const openTransfer = (member: Member, correctsId?: string) => {
+    setTransferQuery('');
+    setTransferRecipientId('');
+    setTransferCorrectionId(correctsId);
+    setTransferAccepted(false);
+    setTransferTarget(member);
+  };
 
   const isTrainer = auth.role === 'trainer';
   const canModifyMembers = auth.role !== 'trainer';
 
   const openAddModal = () => {
     const todayNow = getKuwaitTodayIso();
-    const defaultPlan = plans.find((p) => p.isActive) || plans[0];
     setEditingMember(null);
     setFullNameEn('');
     setFullNameAr('');
     setPhone('');
     setCivilId('');
-    setCivilIdPhotoUrl('');
     setDob('');
     setOccupation('');
-    setAddress('Salmiya, Block 4');
-    setNationality('Kuwaiti');
+    setAddress('');
+    setNationality('');
+    setNationalityRegion('');
     setGender('men');
     setEmergencyContact('');
     setPhotoUrl('');
-    setReferralSource('instagram');
+    setReferralSource('walk_in');
     setReferralDetails('');
-    setPlanId(defaultPlan?.id ?? '');
+    setPlanId('');
     setStartDate(todayNow);
-    setEndDate(defaultPlan ? calculatePlanPeriod(todayNow, defaultPlan).endDate : todayNow);
+    setEndDate(todayNow);
     setFormErrors({});
     setFormModalOpen(true);
   };
@@ -277,11 +307,11 @@ export function MembersModule() {
     setFullNameAr(m.fullNameAr);
     setPhone(m.phone);
     setCivilId(m.civilId ?? '');
-    setCivilIdPhotoUrl(m.civilIdPhotoUrl ?? '');
     setDob(m.dob ?? '');
     setOccupation(m.occupation ?? '');
     setAddress(m.address);
-    setNationality(m.nationality);
+    setNationality(m.nationality ?? '');
+    setNationalityRegion(nationalityChoice(m.nationality ?? ''));
     setGender(m.gender);
     setEmergencyContact(m.emergencyContact);
     setPhotoUrl(m.photoUrl ?? '');
@@ -400,23 +430,6 @@ export function MembersModule() {
       setCompTarget(null);
     } finally {
       setSubmittingComp(false);
-    }
-  };
-
-  const handleSyncGateAccess = async (memberIdToSync: string) => {
-    if (syncingGateMemberId) return;
-    setSyncingGateMemberId(memberIdToSync);
-    try {
-      const res = await syncMemberGateAccess(memberIdToSync);
-      if (res.status === 'synced') {
-        toast.success(res.message);
-      } else if (res.status === 'pending') {
-        toast.info(res.message);
-      } else {
-        toast.error(res.message);
-      }
-    } finally {
-      setSyncingGateMemberId(null);
     }
   };
 
@@ -555,21 +568,16 @@ export function MembersModule() {
     reader.readAsDataURL(file);
   };
 
-  const handleCivilIdPhotoUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === 'string') setCivilIdPhotoUrl(reader.result);
-    };
-    reader.readAsDataURL(file);
-  };
-
   const memberSaveInFlight = useRef(false);
   const handleSaveMember = async (e: React.FormEvent) => {
     e.preventDefault();
-    const effectiveStartDate = editingMember ? editingMember.startDate : getKuwaitTodayIso();
-    const parsed = memberFormSchema.safeParse({
+    const effectiveStartDate = startDate || getKuwaitTodayIso();
+    const editCivilId = !editingMember || canViewUnmaskedCivilId;
+    if (nationalityRegion === 'other' && !nationality.trim()) {
+      setFormErrors({ nationality: ar ? 'أدخل الجنسية' : 'Enter the nationality.' });
+      return;
+    }
+    const parsed = memberFormSchema.extend({ civilId: editCivilId ? memberFormSchema.shape.civilId : z.string() }).safeParse({
       fullNameEn,
       fullNameAr,
       phone,
@@ -593,23 +601,36 @@ export function MembersModule() {
       return;
     }
 
-    const chosenPlan = plans.find((p) => p.id === planId) ?? plans[0];
-    const resolvedEndDate = editingMember
-      ? (endDate || editingMember.endDate)
-      : (chosenPlan ? calculatePlanPeriod(effectiveStartDate, chosenPlan).endDate : effectiveStartDate);
+    const chosenPlan = plans.find((p) => p.id === planId);
+    const resolvedEndDate = chosenPlan
+      ? (endDate || calculatePlanPeriod(effectiveStartDate, chosenPlan).endDate)
+      : effectiveStartDate;
+    if (resolvedEndDate < effectiveStartDate) {
+      setFormErrors({ endDate: ar ? 'تاريخ الانتهاء قبل تاريخ البدء' : 'End date cannot be before start date.' });
+      return;
+    }
+    const memberDetails = {
+      fullNameEn: parsed.data.fullNameEn,
+      fullNameAr: parsed.data.fullNameAr || parsed.data.fullNameEn,
+      phone: parsed.data.phone,
+      civilId: parsed.data.civilId,
+      address: parsed.data.address,
+      nationality: parsed.data.nationality,
+      gender: parsed.data.gender,
+      emergencyContact: parsed.data.emergencyContact,
+      referralSource: parsed.data.referralSource,
+      referralDetails: referralDetails.trim() || undefined,
+      dob: dob.trim() || undefined,
+      occupation: occupation.trim() || undefined,
+      photoUrl: photoUrl || undefined,
+    };
 
     if (memberSaveInFlight.current) return;
     memberSaveInFlight.current = true;
     try {
       if (editingMember) {
         const saved = await updateMember(editingMember.id, {
-          ...parsed.data,
-          endDate: resolvedEndDate,
-          referralDetails: referralDetails.trim() || undefined,
-          dob: dob.trim() || undefined,
-          occupation: occupation.trim() || undefined,
-          civilIdPhotoUrl: civilIdPhotoUrl || undefined,
-          photoUrl: photoUrl || undefined,
+          ...memberDetails, civilId: editCivilId ? memberDetails.civilId : undefined,
         });
         if (!saved) {
           setFormErrors({ civilId: language === 'ar' ? 'هذا الرقم المدني مسجل لعضو آخر.' : 'This Civil ID is already registered.' });
@@ -620,13 +641,7 @@ export function MembersModule() {
         );
       } else {
         const saved = await addMember({
-          ...parsed.data,
-          endDate: resolvedEndDate,
-          referralDetails: referralDetails.trim() || undefined,
-          dob: dob.trim() || undefined,
-          occupation: occupation.trim() || undefined,
-          civilIdPhotoUrl: civilIdPhotoUrl || undefined,
-          photoUrl: photoUrl || undefined,
+          ...memberDetails, planId, startDate: effectiveStartDate, endDate: resolvedEndDate,
         });
         if (!saved) {
           setFormErrors({ civilId: language === 'ar' ? 'هذا الرقم المدني مسجل لعضو آخر.' : 'This Civil ID is already registered.' });
@@ -950,15 +965,15 @@ export function MembersModule() {
                         {maskCivilIdWithPermission(m.civilId, auth.role, canViewUnmaskedCivilId)}
                       </td>
                       <td className="py-3 px-4">
-                        {plan ? (language === 'ar' ? plan.nameAr : plan.nameEn) : '—'}
+                        {plan ? (language === 'ar' ? plan.nameAr : plan.nameEn) : noPlanLabel}
                       </td>
                       <td className="py-3 px-4 font-mono tabular-nums whitespace-nowrap">
-                        {m.endDate}
+                        {m.planId ? m.endDate : '—'}
                       </td>
                       <td className="py-3 px-4">
                         <StatusText
                           status={
-                            m.status === 'active'
+                            !m.planId ? 'neutral' : displayedStatus(m) === 'active'
                               ? 'success'
                               : m.status === 'frozen'
                                 ? 'warning'
@@ -966,14 +981,14 @@ export function MembersModule() {
                                   ? 'neutral'
                                   : 'danger'
                           }
-                          label={t.common[m.status]}
+                          label={m.planId ? t.common[displayedStatus(m)] + remainingLabel(m) : noPlanLabel}
                         />
                       </td>
                       <td className="py-3 px-4 text-end">
                         <div className="inline-flex items-center gap-1">
                           <button
                             type="button"
-                            onClick={() => setProfileMember(m)}
+                            onClick={() => { setProfileTab('profile'); setProfileMember(m); }}
                             aria-label={`${t.members.viewProfile} ${m.fullNameEn}`}
                             className="px-2.5 py-1.5 rounded-lg border border-desk-line hover:border-[#00D9F5] text-[11px] font-medium inline-flex items-center gap-1"
                           >
@@ -1054,6 +1069,275 @@ export function MembersModule() {
         </div>
       </div>
 
+      <ModalDialog
+        open={Boolean(liveProfileMember)}
+        onClose={() => setProfileMember(null)}
+        title={t.members.viewProfile}
+        maxWidth="max-w-5xl"
+      >
+        {liveProfileMember && (() => {
+          const member = liveProfileMember;
+          const name = ar ? member.fullNameAr : member.fullNameEn;
+          const plan = plans.find((entry) => entry.id === member.planId);
+          const payments = receipts.filter((receipt) => receipt.memberId === member.id)
+            .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+          const history = [...ensureMemberPlanHistory(member, plans, payments)].reverse();
+          const latestTransfer = history.find((entry) => entry.transfer?.direction === 'sent')?.transfer;
+          const assigned = lockers.filter((locker) => locker.assignedMemberId === member.id);
+          const lockerHistory = lockerAssignments.filter((item) => item.memberId === member.id)
+            .sort((a, b) => b.timestamp.localeCompare(a.timestamp));
+          const status = displayedStatus(member);
+          const age = calculateAgeFromDob(member.dob, kuwaitToday);
+          const tabs: Array<{ id: typeof profileTab; label: string }> = [
+            { id: 'profile', label: ar ? 'الملف الشخصي' : 'Profile' },
+            { id: 'plan', label: ar ? 'الخطة' : 'Plan' },
+            ...(canViewBilling && !isTrainer ? [{ id: 'payments' as const, label: ar ? 'المدفوعات' : 'Payments' }] : []),
+            { id: 'lockers', label: ar ? 'الخزائن' : 'Lockers' },
+          ] as const;
+          const personalDetails = [
+            { label: t.members.fullNameEn, value: member.fullNameEn },
+            { label: t.members.fullNameAr, value: member.fullNameAr },
+            { label: t.members.phone, value: member.phone },
+            { label: t.members.civilId, value: maskCivilIdWithPermission(member.civilId, auth.role, canViewUnmaskedCivilId) },
+            { label: t.members.gender, value: t.common[member.gender] },
+            { label: t.members.nationality, value: member.nationality },
+            { label: t.members.dob, value: member.dob && age !== null ? `${member.dob} (${age})` : member.dob },
+            { label: t.members.occupation, value: member.occupation },
+            { label: t.members.address, value: member.address },
+            { label: t.members.emergencyContact, value: member.emergencyContact },
+          ];
+
+          return (
+            <div className="space-y-5" data-testid="member-360-profile">
+              <header className="flex flex-wrap items-center justify-between gap-4 border-b border-desk-line pb-4">
+                <div className="flex min-w-0 items-center gap-4">
+                  <Avatar src={member.photoUrl} name={name} size="xl" />
+                  <div className="min-w-0">
+                    <h2 className="break-words text-2xl font-semibold"><bdi>{name}</bdi></h2>
+                    <p className="mt-0.5 font-mono text-xs text-desk-muted">#{member.memberCode}</p>
+                    <div className="mt-2" data-testid="member-coverage-status">
+                      <StatusText
+                        status={!member.planId ? 'neutral' : status === 'active' ? 'success' : status === 'frozen' ? 'warning' : 'neutral'}
+                        label={member.planId ? t.common[status] + remainingLabel(member) : noPlanLabel}
+                      />
+                    </div>
+                  </div>
+                </div>
+                <button type="button" className="desk-control text-sm" onClick={async () => {
+                  setKuwaitToday(getKuwaitTodayIso());
+                  await hydrateFromOracle();
+                }}>
+                  <RefreshCw className="h-4 w-4" /> {ar ? 'تحديث' : 'Refresh'}
+                </button>
+              </header>
+              <nav aria-label={ar ? 'أقسام العضو' : 'Member sections'} className="flex flex-wrap gap-2">
+                {tabs.map((tab) => (
+                  <button key={tab.id} type="button" aria-pressed={profileTab === tab.id}
+                    className={profileTab === tab.id ? 'desk-primary text-sm' : 'desk-control text-sm'}
+                    onClick={() => setProfileTab(tab.id)}>
+                    {tab.label}
+                  </button>
+                ))}
+              </nav>
+
+              {profileTab === 'profile' && (
+                <section className="space-y-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h3 className="text-sm font-semibold">{ar ? 'البيانات الشخصية' : 'Personal details'}</h3>
+                    <div className="flex flex-wrap gap-2">
+                      {canModifyMembers && (
+                        <button type="button" className="desk-control text-sm" onClick={() => openEditModal(member)}>
+                          <Edit3 className="h-4 w-4" /> {t.common.edit}
+                        </button>
+                      )}
+                      <button type="button" data-testid="open-member-pdf-btn" className="desk-control text-sm"
+                        onClick={() => setPrintDossierMember(member)}>
+                        <Printer className="h-4 w-4" /> {ar ? 'طباعة الملف' : 'Print profile'}
+                      </button>
+                    </div>
+                  </div>
+                  <dl className="grid grid-cols-1 gap-px overflow-hidden rounded-xl border border-desk-line bg-desk-line sm:grid-cols-2 lg:grid-cols-3">
+                    {personalDetails.map(({ label, value }) => (
+                      <div key={label} className="bg-desk-panel p-3">
+                        <dt className="text-xs text-desk-muted">{label}</dt>
+                        <dd className="mt-1 break-words text-sm font-medium"><bdi>{value || '—'}</bdi></dd>
+                      </div>
+                    ))}
+                  </dl>
+                  {canModifyMembers && (
+                    <div className="flex flex-wrap gap-2">
+                      {member.planId && status !== 'cancelled' && (
+                        <button type="button" onClick={() => setCancelTarget(member)} className="desk-control text-sm">
+                          <Ban className="h-4 w-4" /> {t.members.cancelMembership}
+                        </button>
+                      )}
+                      <button type="button" onClick={() => setDeleteTarget(member)} className="desk-control text-sm text-red-600">
+                        <Trash2 className="h-4 w-4" /> {t.members.deleteMember}
+                      </button>
+                    </div>
+                  )}
+                </section>
+              )}
+
+              {profileTab === 'plan' && (
+                <section className="space-y-4">
+                  <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-desk-line bg-desk-nav p-4">
+                    <div>
+                      <h3 className="text-base font-semibold">{plan ? (ar ? plan.nameAr : plan.nameEn) : noPlanLabel}</h3>
+                      {member.planId && <p className="mt-1 text-sm text-desk-muted"><bdi dir="ltr">{member.startDate} → {member.endDate}</bdi></p>}
+                    </div>
+                    {canModifyMembers && (
+                      <div className="flex flex-wrap gap-2">
+                        {canViewBilling && member.status !== 'frozen' && (
+                          <button type="button" className="desk-primary text-sm" data-testid="profile-renew-member-btn" onClick={() => {
+                            setProfileMember(null);
+                            startMemberBillingFlow({ mode: 'renew', memberId: member.id, planId: member.planId || undefined });
+                          }}>
+                            <RefreshCw className="h-4 w-4" />
+                            {member.planId ? t.members.renew : ar ? 'اختيار خطة' : 'Choose plan'}
+                          </button>
+                        )}
+                        {member.planId && canViewBilling && member.status !== 'frozen' && (
+                          <button type="button" className="desk-control text-sm" data-testid="profile-upgrade-member-btn"
+                            onClick={() => openUpgradeModal(member)}>{t.members.upgrade}</button>
+                        )}
+                        {member.planId && (status === 'active' || status === 'frozen') && (
+                          <button type="button" className="desk-control text-sm" disabled={membershipBusy} onClick={async () => {
+                            setMembershipBusy(true);
+                            try {
+                              const result = await changeMembershipState(member.id, status === 'frozen' ? 'unfreeze' : 'freeze');
+                              if (result.ok) toast.success(result.message);
+                              else toast.error(result.message);
+                            } finally {
+                              setMembershipBusy(false);
+                            }
+                          }}>
+                            <Snowflake className="h-4 w-4" />
+                            {status === 'frozen' ? t.members.unfreeze : t.members.freeze}
+                          </button>
+                        )}
+                        {canGrantExtraDays && member.planId && (status === 'active' || status === 'frozen') && (
+                          <button type="button" className="desk-control text-sm" data-testid="grant-extra-days-btn"
+                            onClick={() => openComplimentaryModal(member)}>
+                            <Gift className="h-4 w-4" /> {ar ? 'منح أيام إضافية' : 'Grant extra days'}
+                          </button>
+                        )}
+                        {member.planId && status === 'active' && membershipDaysRemaining(member, kuwaitToday) > 0 &&
+                          member.startDate <= kuwaitToday && (
+                            <button type="button" className="desk-control text-sm" onClick={() => openTransfer(member)}>
+                              {t.members.transfer}
+                            </button>
+                          )}
+                      </div>
+                    )}
+                  </div>
+                  <h3 className="text-sm font-semibold">{t.members.planHistoryTitle}</h3>
+                  <div data-testid="member-plan-history" className="divide-y divide-desk-line rounded-xl border border-desk-line">
+                    {!history.length && <p className="p-3 text-sm text-desk-muted">{t.members.noPlanHistory}</p>}
+                    {history.map((entry) => {
+                      const transfer = entry.transfer;
+                      let action: string = t.members.planHistoryActionInitial;
+                      if (transfer) action = transfer.direction === 'reversed' ? (ar ? 'تم تصحيح المستلم السابق' : 'Previous recipient corrected')
+                        : transfer.direction === 'received' ? (ar ? 'نقل وارد' : 'Transfer received')
+                        : transfer.correctsId ? (ar ? 'تم تصحيح النقل' : 'Transfer corrected') : (ar ? 'نقل صادر' : 'Transfer sent');
+                      else if (entry.action === 'upgrade') action = t.members.planHistoryActionUpgrade;
+                      else if (entry.action === 'renewal') action = t.members.planHistoryActionRenewal;
+                      else if (entry.action === 'complimentary_days') action = ar ? 'أيام إضافية' : 'Extra days';
+                      else if (entry.action === 'plan_change') action = ar ? 'تغيير الخطة' : 'Plan changed';
+                      return (
+                        <article key={entry.id} className="space-y-1 p-3 text-sm">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <h4 className="font-semibold">{action} · {ar ? entry.newPlanNameAr : entry.newPlanNameEn}</h4>
+                            <span className="font-mono text-xs text-desk-muted"><bdi dir="ltr">{entry.timestamp.slice(0, 10)}</bdi></span>
+                          </div>
+                          <p className="text-xs text-desk-secondary">
+                            <bdi dir="ltr">{entry.newStartDate} → {entry.newEndDate}</bdi>
+                            {(entry.complimentaryDays ?? entry.bonusDaysIncluded) > 0 &&
+                              <> · +{entry.complimentaryDays ?? entry.bonusDaysIncluded} {ar ? 'يوم إضافي' : 'extra days'}</>}
+                          </p>
+                          {transfer && <p className="text-xs text-desk-secondary">
+                            <bdi>{ar ? transfer.sourceNameAr : transfer.sourceNameEn}</bdi>
+                            {' → '}<bdi>{ar ? transfer.recipientNameAr : transfer.recipientNameEn}</bdi>
+                          </p>}
+                          <p className="text-xs text-desk-muted">
+                            {ar ? 'بواسطة' : 'By'} <bdi>{entry.performedByName}</bdi>
+                            {entry.receiptNumber && <> · #{entry.receiptNumber}</>}
+                          </p>
+                          {entry.note && <p className="text-xs text-desk-muted">{entry.note}</p>}
+                          {canModifyMembers && !member.planId && transfer?.direction === 'sent' && transfer.id === latestTransfer?.id && (
+                            <button type="button" className="desk-control mt-1 text-xs" onClick={() => openTransfer(member, transfer.id)}>
+                              <Edit3 className="h-3 w-3" /> {ar ? 'تصحيح المستلم' : 'Correct recipient'}
+                            </button>
+                          )}
+                        </article>
+                      );
+                    })}
+                  </div>
+                </section>
+              )}
+
+              {profileTab === 'payments' && canViewBilling && !isTrainer && (
+                <section className="space-y-3" data-testid="member-payment-history">
+                  <h3 className="text-sm font-semibold">{t.members.paymentHistory}</h3>
+                  {!payments.length ? <p className="text-sm text-desk-muted">{ar ? 'لا توجد مدفوعات' : 'No payments yet'}</p> : (
+                    <div className="overflow-x-auto rounded-xl border border-desk-line">
+                      <table className="desk-table text-sm">
+                        <thead><tr className="desk-table-head">
+                          <th scope="col" className="p-3 text-start">{ar ? 'رقم الإيصال' : 'Receipt no.'}</th>
+                          <th scope="col" className="p-3 text-start">{ar ? 'تاريخ الدفع' : 'Payment date'}</th>
+                          <th scope="col" className="p-3 text-start">{t.billing.paymentMethod}</th>
+                          <th scope="col" className="p-3 text-start">{ar ? 'المبلغ المدفوع' : 'Amount paid'}</th>
+                          <th scope="col" className="p-3 text-start">{t.common.status}</th>
+                        </tr></thead>
+                        <tbody className="divide-y divide-desk-line">
+                          {payments.map((receipt) => (
+                            <tr key={receipt.id}>
+                              <td className="p-3"><button className="font-medium text-desk-accent hover:underline" type="button"
+                                onClick={() => setUpgradedReceipt(receipt)}>#{receipt.receiptNumber}</button></td>
+                              <td className="p-3"><bdi dir="ltr">{receipt.createdAt.slice(0, 10)}</bdi></td>
+                              <td className="p-3">{(ar ? receipt.paymentMethodLabelAr : receipt.paymentMethodLabelEn) ?? receipt.paymentMethod?.toUpperCase() ?? '—'}</td>
+                              <td className="p-3">{formatKwd(receipt.paidAmountKwd, language)}</td>
+                              <td className="p-3">{receipt.status}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                </section>
+              )}
+
+              {profileTab === 'lockers' && (
+                <section className="space-y-4" data-testid="member-locker-history">
+                  <h3 className="text-sm font-semibold">{ar ? 'الخزائن الحالية' : 'Current lockers'}</h3>
+                  {!assigned.length && <p className="text-sm text-desk-muted">{t.members.noLockerAssigned}</p>}
+                  {assigned.map((locker) => (
+                    <div key={locker.id} className="rounded-xl border border-desk-line p-3 text-sm">
+                      <strong>#{locker.lockerNumber}</strong> · <bdi dir="ltr">{locker.startDate ?? '—'} → {locker.endDate ?? '—'}</bdi>
+                    </div>
+                  ))}
+                  <h3 className="text-sm font-semibold">{ar ? 'سجل الخزائن' : 'Locker history'}</h3>
+                  <div className="divide-y divide-desk-line rounded-xl border border-desk-line">
+                    {!lockerHistory.length && <p className="p-3 text-sm text-desk-muted">{ar ? 'لا يوجد سجل' : 'No locker history'}</p>}
+                    {lockerHistory.map((item) => (
+                      <div key={item.id} className="flex flex-wrap justify-between gap-2 p-3 text-sm">
+                        <div>
+                          <strong>#{item.lockerNumber}</strong> · {ar
+                            ? { assigned: 'تخصيص', renewed: 'تجديد', released: 'إخلاء', maintenance: 'صيانة' }[item.action]
+                            : { assigned: 'Assigned', renewed: 'Renewed', released: 'Released', maintenance: 'Maintenance' }[item.action]}
+                          <p className="text-xs text-desk-muted"><bdi dir="ltr">{item.startDate} → {item.endDate}</bdi></p>
+                        </div>
+                        <div className="text-xs text-desk-muted"><bdi dir="ltr">{item.timestamp.slice(0, 10)}</bdi> · {item.performedByName}</div>
+                      </div>
+                    ))}
+                  </div>
+                </section>
+              )}
+            </div>
+          );
+        })()}
+      </ModalDialog>
+
       {/* Add / Edit Member Modal */}
       <ModalDialog
         open={formModalOpen}
@@ -1065,10 +1349,11 @@ export function MembersModule() {
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
               <label htmlFor="m-name-en" className="block text-xs font-medium mb-1">
-                {t.members.fullNameEn}
+                {ar ? 'الاسم' : 'Name'} <span className="text-red-500">*</span>
               </label>
               <input
                 id="m-name-en"
+                required
                 type="text"
                 value={fullNameEn}
                 onChange={(e) => setFullNameEn(e.target.value)}
@@ -1103,9 +1388,9 @@ export function MembersModule() {
 
             <div>
               <label htmlFor="m-phone" className="block text-xs font-medium mb-1">
-                {t.members.phone}
+                {t.members.phone} <span className="text-red-500">*</span>
               </label>
-              <KuwaitPhoneInput id="m-phone" value={phone} onChange={setPhone} />
+              <KuwaitPhoneInput id="m-phone" value={phone} onChange={setPhone} required />
               {formErrors.phone && (
                 <p className="text-[11px] text-red-500 mt-1">{formErrors.phone}</p>
               )}
@@ -1115,13 +1400,12 @@ export function MembersModule() {
               <label htmlFor="m-civil-id" className="block text-xs font-medium mb-1">
                 {t.members.civilId} <span className="text-red-500">*</span>
               </label>
-              <CivilIdInput
-                id="m-civil-id"
-                value={civilId}
-                onChange={setCivilId}
-                required
-                isInvalid={Boolean(formErrors.civilId)}
-              />
+              {editingMember && !canViewUnmaskedCivilId ? (
+                <input id="m-civil-id" className="desk-field w-full" value={civilId} readOnly />
+              ) : (
+                <CivilIdInput id="m-civil-id" value={civilId} onChange={setCivilId}
+                  required isInvalid={Boolean(formErrors.civilId)} />
+              )}
               {formErrors.civilId && (
                 <p className="text-[11px] text-red-500 mt-1">{formErrors.civilId}</p>
               )}
@@ -1138,6 +1422,7 @@ export function MembersModule() {
                 className="desk-field w-full"
               >
                 <option value="men">{t.common.men}</option>
+                <option value="women">{t.common.women}</option>
               </select>
             </div>
 
@@ -1145,13 +1430,24 @@ export function MembersModule() {
               <label htmlFor="m-nationality" className="block text-xs font-medium mb-1">
                 {t.members.nationality}
               </label>
-              <input
-                id="m-nationality"
-                type="text"
-                value={nationality}
-                onChange={(e) => setNationality(e.target.value)}
-                className="desk-field w-full"
-              />
+              <select id="m-nationality" value={nationalityRegion} className="desk-field w-full"
+                onChange={(event) => {
+                  const region = event.target.value;
+                  setNationalityRegion(region);
+                  setNationality(region && region !== 'other' ? regionNamesEn.of(region) ?? region : '');
+                }}>
+                <option value="">{ar ? 'اختر الجنسية' : 'Select nationality'}</option>
+                {NATIONALITY_REGIONS.map((region) => (
+                  <option key={region} value={region}>{nationalityNames.of(region)}</option>
+                ))}
+                <option value="other">{ar ? 'أخرى' : 'Other'}</option>
+              </select>
+              {nationalityRegion === 'other' && (
+                <input aria-label={ar ? 'الجنسية الأخرى' : 'Other nationality'} maxLength={80}
+                  className="desk-field mt-2 w-full" value={nationality} onChange={(event) => setNationality(event.target.value)} />
+              )}
+              {formErrors.nationality && <p className="mt-1 text-xs text-red-600">{formErrors.nationality}</p>}
+
             </div>
 
             <div>
@@ -1185,6 +1481,7 @@ export function MembersModule() {
               )}
             </div>
 
+            {!editingMember && (
             <div>
               <label htmlFor="m-plan" className="block text-xs font-medium mb-1">
                 {t.members.plan}
@@ -1195,6 +1492,7 @@ export function MembersModule() {
                 onChange={(e) => handlePlanChange(e.target.value)}
                 className="desk-field w-full"
               >
+                <option value="">{ar ? 'بدون خطة – تسجيل فقط' : 'No plan — admission only'}</option>
                 {plans.map((p) => (
                   <option key={p.id} value={p.id}>
                     {language === 'ar' ? p.nameAr : p.nameEn} — {formatKwd(p.priceKwd, language)}
@@ -1202,6 +1500,7 @@ export function MembersModule() {
                 ))}
               </select>
             </div>
+            )}
 
             <div>
               <label htmlFor="m-dob" className="block text-xs font-medium mb-1">
@@ -1243,29 +1542,19 @@ export function MembersModule() {
               />
             </div>
 
-            <div>
-              <label htmlFor="m-civil-photo" className="block text-xs font-medium mb-1">
-                {t.members.civilIdPhoto}
-              </label>
-              <div className="flex items-center gap-2">
-                <input
-                  id="m-civil-photo"
-                  type="file"
-                  accept="image/*"
-                  onChange={handleCivilIdPhotoUpload}
-                  className="w-full text-xs text-slate-500 file:me-3 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-medium file:bg-slate-100 dark:file:bg-slate-800 file:text-slate-700 dark:file:text-slate-200"
-                />
-                {civilIdPhotoUrl && (
-                  <img
-                    src={civilIdPhotoUrl}
-                    alt="Civil ID Preview"
-                    className="h-9 w-14 rounded object-cover border border-desk-line shrink-0"
-                  />
-                )}
+            {!editingMember && planId && (
+              <div>
+                <label htmlFor="m-start" className="mb-1 block text-xs font-medium">{t.members.startDate}</label>
+                <input id="m-start" type="date" value={startDate} className="desk-field w-full"
+                  onChange={(event) => {
+                    const date = event.target.value;
+                    setStartDate(date);
+                    const plan = plans.find((entry) => entry.id === planId);
+                    if (date && plan) setEndDate(calculatePlanPeriod(date, plan).endDate);
+                  }} />
               </div>
-            </div>
-
-            {editingMember && (
+            )}
+            {!editingMember && planId && (
               <div>
                 <label htmlFor="m-end" className="block text-xs font-medium mb-1">
                   {t.members.endDate}
@@ -1277,6 +1566,7 @@ export function MembersModule() {
                   onChange={(e) => setEndDate(e.target.value)}
                   className="desk-field w-full font-mono"
                 />
+                {formErrors.endDate && <p className="mt-1 text-xs text-red-600">{formErrors.endDate}</p>}
               </div>
             )}
           </div>
@@ -1291,7 +1581,7 @@ export function MembersModule() {
                 {t.members.referralTitle}
               </div>
               <div className="text-xs font-semibold mt-0.5 text-desk-ink">
-                {t.members.referralQuestion} <span className="text-red-500">*</span>
+                {t.members.referralQuestion}
               </div>
             </div>
 
@@ -1349,873 +1639,83 @@ export function MembersModule() {
         </form>
       </ModalDialog>
 
-      {/* Complete 360° Member Profile Modal */}
-      <ModalDialog
-        open={Boolean(liveProfileMember)}
-        onClose={() => setProfileMember(null)}
-        title={
-          liveProfileMember
-            ? `${language === 'ar' ? liveProfileMember.fullNameAr : liveProfileMember.fullNameEn} · ${liveProfileMember.memberCode}`
-            : ''
-        }
-        maxWidth="max-w-3xl"
-      >
-        {liveProfileMember && (() => {
-          const memberPlan = plans.find((p) => p.id === liveProfileMember.planId);
-          const memberCoach = liveProfileMember.assignedTrainerId
-            ? staff.find((s) => s.id === liveProfileMember.assignedTrainerId)
-            : undefined;
-          const memberLockers = lockers.filter(
-            (l) => l.assignedMemberId === liveProfileMember.id
-          );
-          const memberPtPackages = personalTraining.filter(
-            (p) => p.memberId === liveProfileMember.id
-          );
-          const memberPtLogs = ptLogs.filter((l) => l.memberId === liveProfileMember.id);
-          const memberAcademy = academyPrograms.filter((a) =>
-            a.enrolledMemberIds.includes(liveProfileMember.id)
-          );
-          const memberReceipts = receipts.filter((r) => r.memberId === liveProfileMember.id);
-          const memberAttendance = attendance.filter((a) => a.memberId === liveProfileMember.id);
-          const memberPlanHistory = ensureMemberPlanHistory(
-            liveProfileMember,
-            plans,
-            memberReceipts
-          );
-          const memberAge = calculateAgeFromDob(liveProfileMember.dob, kuwaitToday);
-
-          return (
-            <div className="space-y-5" data-testid="member-360-profile">
-              <div className="flex flex-wrap items-center justify-between gap-4 pb-4 border-b border-desk-line">
-                <div className="flex items-center gap-3">
-                  <Avatar
-                    src={liveProfileMember.photoUrl}
-                    name={
-                      language === 'ar'
-                        ? liveProfileMember.fullNameAr
-                        : liveProfileMember.fullNameEn
-                    }
-                    size="lg"
-                  />
-                  <div>
-                    <div className="text-base font-bold">
-                      {language === 'ar'
-                        ? liveProfileMember.fullNameAr
-                        : liveProfileMember.fullNameEn}
-                    </div>
-                    <div className="text-xs text-desk-muted">
-                      <span dir="ltr">{liveProfileMember.phone}</span> ·{' '}
-                      {t.common[liveProfileMember.gender]} · {liveProfileMember.nationality} ·{' '}
-                      {liveProfileMember.address}
-                    </div>
-                    <div className="mt-1">
-                      <StatusText
-                        status={
-                          liveProfileMember.status === 'active'
-                            ? 'success'
-                            : liveProfileMember.status === 'frozen'
-                              ? 'warning'
-                              : liveProfileMember.status === 'cancelled'
-                                ? 'neutral'
-                                : 'danger'
-                        }
-                        label={t.common[liveProfileMember.status]}
-                      />
-                    </div>
-                  </div>
-                </div>
-
-                <div className="flex flex-wrap gap-2">
-                  <button
-                    type="button"
-                    data-testid="open-member-pdf-btn"
-                    onClick={() => setPrintDossierMember(liveProfileMember)}
-                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-[#00AEEF]/60 bg-[#00AEEF]/10 text-desk-accent hover:bg-[#00AEEF]/20 text-xs font-semibold"
-                  >
-                    <Printer className="h-3.5 w-3.5" />
-                    <span>{t.printStudio.memberDossierBtn}</span>
-                  </button>
-
-                  {canModifyMembers && (
-                    <>
-                      <button
-                        type="button"
-                        onClick={() => openEditModal(liveProfileMember)}
-                        className="desk-control text-sm"
-                      >
-                        <Edit3 className="h-3.5 w-3.5" />
-                        <span>{t.common.edit}</span>
-                      </button>
-                    {liveProfileMember.status === 'frozen' ? (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          unfreezeMember(liveProfileMember.id);
-                          toast.success(t.members.unfreeze);
-                        }}
-                        className="px-3 py-1.5 rounded-lg border border-emerald-500/40 text-emerald-600 dark:text-emerald-400 text-xs font-medium"
-                      >
-                        {t.members.unfreeze}
-                      </button>
-                    ) : (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const res = freezeMember(liveProfileMember.id);
-                          if (res.ok) toast.success(res.message);
-                          else toast.error(res.message);
-                        }}
-                        className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-amber-500/40 text-amber-600 dark:text-amber-400 text-xs font-medium"
-                      >
-                        <Snowflake className="h-3.5 w-3.5" />
-                        <span>{t.members.freeze}</span>
-                      </button>
-                    )}
-                    {canViewBilling && (
-                      <>
-                        <button
-                          type="button"
-                          data-testid="profile-renew-member-btn"
-                          onClick={() => {
-                            setProfileMember(null);
-                            startMemberBillingFlow({
-                              mode: 'renew',
-                              memberId: liveProfileMember.id,
-                              planId: liveProfileMember.planId,
-                            });
-                          }}
-                          className="desk-primary text-sm"
-                        >
-                          <RefreshCw className="h-3.5 w-3.5" />
-                          <span>{t.members.renew}</span>
-                        </button>
-                        <button
-                          type="button"
-                          data-testid="profile-upgrade-member-btn"
-                          onClick={() => openUpgradeModal(liveProfileMember)}
-                          className="px-3 py-1.5 rounded-lg border border-[#00AEEF]/60 bg-[#00AEEF]/10 text-desk-accent hover:bg-[#00AEEF]/20 text-xs font-semibold"
-                        >
-                          {t.members.upgrade}
-                        </button>
-                      </>
-                    )}
-                    {canGrantExtraDays && (
-                      <button
-                        type="button"
-                        data-testid="grant-extra-days-btn"
-                        onClick={() => openComplimentaryModal(liveProfileMember)}
-                        className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-purple-500/40 bg-purple-500/10 text-purple-700 dark:text-purple-300 hover:bg-purple-500/20 text-xs font-semibold"
-                      >
-                        <Gift className="h-3.5 w-3.5" />
-                        <span>{language === 'ar' ? 'منح أيام مجانية' : 'Grant Extra Days'}</span>
-                      </button>
-                    )}
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setTransferNameEn('');
-                        setTransferNameAr('');
-                        setTransferPhone('');
-                        setTransferTarget(liveProfileMember);
-                      }}
-                      className="desk-control text-sm"
-                    >
-                      {t.members.transfer}
-                    </button>
-                    {liveProfileMember.status !== 'cancelled' && (
-                      <button
-                        type="button"
-                        onClick={() => setCancelTarget(liveProfileMember)}
-                        className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-amber-300 dark:border-amber-800 text-amber-600 dark:text-amber-400 text-xs font-medium"
-                      >
-                        <Ban className="h-3.5 w-3.5" />
-                        <span>{t.members.cancelMembership}</span>
-                      </button>
-                    )}
-                    <button
-                      type="button"
-                      onClick={() => setDeleteTarget(liveProfileMember)}
-                      className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-red-200 dark:border-red-900/60 text-red-600 dark:text-red-400 text-xs font-medium hover:bg-red-50 dark:hover:bg-red-950/30"
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
-                      <span>{t.members.deleteMember}</span>
-                    </button>
-                    </>
-                  )}
-                </div>
-              </div>
-
-              {/* Active Plan & Assigned Coach Card */}
-              <div className="p-4 rounded-xl bg-[#00AEEF]/[0.06] border border-[#00D9F5]/30 flex flex-wrap items-center justify-between gap-4 text-xs">
-                <div>
-                  <div className="text-sm font-medium text-desk-secondary">
-                    {t.members.plan}
-                  </div>
-                  <div className="text-sm font-bold mt-0.5">
-                    {memberPlan
-                      ? language === 'ar'
-                        ? memberPlan.nameAr
-                        : memberPlan.nameEn
-                      : '—'}
-                  </div>
-                  <div className="text-[11px] text-desk-muted mt-1 font-mono tabular-nums">
-                    {liveProfileMember.startDate} → {liveProfileMember.endDate} ·{' '}
-                    {t.members.freeze}: {liveProfileMember.freezeDaysUsed}/
-                    {memberPlan?.freezeDaysAllowed ?? 0} {t.common.days}
-                  </div>
-                </div>
-                <div className="text-end space-y-1">
-                  {memberPlan && (
-                    <div className="font-mono font-bold text-sm text-desk-accent tabular-nums">
-                      {formatKwd(memberPlan.priceKwd, language)}
-                    </div>
-                  )}
-                  {memberCoach && (
-                    <div className="text-[11px] text-desk-muted">
-                      {t.members.assignedCoach}:{' '}
-                      <span className="font-semibold text-slate-800 dark:text-slate-200">
-                        {language === 'ar' ? memberCoach.fullNameAr : memberCoach.fullNameEn}
-                      </span>
-                    </div>
-                  )}
-                </div>
-              </div>
-
-              {/* Module 10: Membership Saved & ZKBio CVSecurity Gate Access Sync Panel */}
-              {(() => {
-                const syncStatus = liveProfileMember.gateSyncStatus ?? 'pending';
-                const devStatus = liveProfileMember.gateSyncDeviceDelivery ?? 'unknown';
-                const syncHistory = liveProfileMember.gateSyncHistory ?? [];
-                const latestSyncMessage =
-                  liveProfileMember.gateSyncLastError || syncHistory[0]?.message;
-                const isSyncingNow = syncingGateMemberId === liveProfileMember.id;
-
-                const syncBadge =
-                  syncStatus === 'synced'
-                    ? {
-                        cls: 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/30',
-                        label: language === 'ar' ? 'متزامن مع ZKBio' : 'Synced to ZKBio',
-                        icon: <CheckCircle2 className="h-3.5 w-3.5" />,
-                      }
-                    : syncStatus === 'failed'
-                      ? {
-                          cls: 'bg-rose-500/15 text-rose-700 dark:text-rose-300 border-rose-500/30',
-                          label: language === 'ar' ? 'فشل التزامن' : 'Failed',
-                          icon: <XCircle className="h-3.5 w-3.5" />,
-                        }
-                      : {
-                          cls: 'bg-amber-500/15 text-amber-700 dark:text-amber-300 border-amber-500/30',
-                          label: language === 'ar' ? 'بانتظار التزامن' : 'Pending',
-                          icon: <Clock className="h-3.5 w-3.5" />,
-                        };
-
-                const devLabel =
-                  devStatus === 'confirmed'
-                    ? language === 'ar'
-                      ? 'تم التوصيل للجهاز'
-                      : 'Confirmed on Terminal'
-                    : devStatus === 'pending_device'
-                      ? language === 'ar'
-                        ? 'بانتظار التوصيل للجهاز'
-                        : 'Pending Device Delivery'
-                      : devStatus === 'not_applicable'
-                        ? language === 'ar'
-                          ? 'غير مطبق'
-                          : 'Not Applicable'
-                        : language === 'ar'
-                          ? 'غير مؤكد / خادم ZKBio غير متصل'
-                          : 'Unconfirmed (ZKBio Not Configured)';
-
-                return (
-                  <div
-                    data-testid="member-gate-sync-panel"
-                    className="rounded-xl border border-desk-line bg-slate-50/80 dark:bg-[#0B0F17] p-4 space-y-3 text-xs"
-                  >
-                    <div className="flex flex-wrap items-center justify-between gap-3">
-                      <div className="flex items-center gap-2">
-                        <ShieldCheck className="h-4 w-4 text-[#00AEEF]" />
-                        <span className="font-bold text-desk-ink">
-                          {language === 'ar'
-                            ? 'حالة الاشتراك وتزامن بوابة الدخول (ZKBio CVSecurity)'
-                            : 'Membership Save & ZKBio CVSecurity Gate Access Sync'}
-                        </span>
-                      </div>
-                      {canModifyMembers && (
-                        <button
-                          type="button"
-                          disabled={isSyncingNow}
-                          data-testid="sync-gate-access-btn"
-                          onClick={() => void handleSyncGateAccess(liveProfileMember.id)}
-                          className="desk-primary text-sm disabled:opacity-60"
-                        >
-                          <Wifi className={`h-3.5 w-3.5 ${isSyncingNow ? 'animate-pulse' : ''}`} />
-                          <span>
-                            {isSyncingNow
-                              ? language === 'ar'
-                                ? 'جارٍ التزامن...'
-                                : 'Syncing...'
-                              : language === 'ar'
-                                ? 'تحديث / مزامنة صلاحية البوابة'
-                                : 'Update / Sync Gate Access'}
-                          </span>
-                        </button>
-                      )}
-                    </div>
-
-                    {/* Two explicit answers: (1) Membership Saved? (2) Access System Received Validity? */}
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                      <div className="rounded-lg border border-emerald-500/30 bg-desk-panel p-3 space-y-1">
-                        <div className="text-xs font-medium text-desk-muted">
-                          {language === 'ar' ? '١. هل تم حفظ الاشتراك؟' : '1. Was the membership saved?'}
-                        </div>
-                        <div className="flex items-center gap-1.5 text-emerald-600 dark:text-emerald-400 font-bold">
-                          <CheckCircle2 className="h-3.5 w-3.5" />
-                          <span>
-                            {language === 'ar' ? 'محفوظ في GymOS' : 'Saved in GymOS'} ·{' '}
-                            {t.common[liveProfileMember.status]}
-                          </span>
-                        </div>
-                        <div className="text-[11px] font-mono text-slate-500">
-                          {liveProfileMember.startDate} → {liveProfileMember.endDate} · v
-                          {liveProfileMember.gateSyncVersion ?? 1}
-                        </div>
-                      </div>
-
-                      <div className="rounded-lg border border-desk-line bg-desk-panel p-3 space-y-1">
-                        <div className="text-xs font-medium text-desk-muted">
-                          {language === 'ar'
-                            ? '٢. هل استلم نظام الدخول الصلاحية الجديدة؟'
-                            : '2. Has ZKBio received the new validity?'}
-                        </div>
-                        <div className="flex flex-wrap items-center gap-2">
-                          <span
-                            data-testid="gate-sync-status-badge"
-                            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded border text-[11px] font-bold ${syncBadge.cls}`}
-                          >
-                            {syncBadge.icon}
-                            <span>{syncBadge.label}</span>
-                          </span>
-                          <span className="text-[11px] text-desk-muted">
-                            {language === 'ar' ? 'توصيل الجهاز:' : 'Device:'}{' '}
-                            <strong className="text-slate-700 dark:text-slate-200">{devLabel}</strong>
-                          </span>
-                        </div>
-                        {latestSyncMessage && (
-                          <div
-                            data-testid="gate-sync-message"
-                            className="text-[11px] text-desk-secondary"
-                          >
-                            {latestSyncMessage}
-                          </div>
-                        )}
-                        <div className="text-[10.5px] font-mono text-slate-400 flex flex-wrap gap-x-3 gap-y-0.5">
-                          {liveProfileMember.gateSyncLastAttemptAt && (
-                            <span>
-                              {language === 'ar' ? 'آخر محاولة:' : 'Last attempt:'}{' '}
-                              {liveProfileMember.gateSyncLastAttemptAt.slice(0, 19).replace('T', ' ')}
-                            </span>
-                          )}
-                          {liveProfileMember.gateSyncLastSuccessAt && (
-                            <span>
-                              {language === 'ar' ? 'آخر نجاح:' : 'Last success:'}{' '}
-                              {liveProfileMember.gateSyncLastSuccessAt.slice(0, 19).replace('T', ' ')}
-                            </span>
-                          )}
-                        </div>
-                      </div>
-                    </div>
-
-                    {syncHistory.length > 0 && (
-                      <div className="pt-2 border-t border-desk-line space-y-1">
-                        <div className="text-xs font-medium text-desk-muted">
-                          {language === 'ar' ? 'سجل محاولات تزامن البوابة' : 'Recent Gate Sync History'}
-                        </div>
-                        <div className="divide-y divide-desk-line rounded-lg border border-desk-line bg-desk-panel">
-                          {syncHistory.slice(0, 4).map((entry) => (
-                            <div
-                              key={entry.id}
-                              className="px-3 py-1.5 flex flex-wrap items-center justify-between gap-2 text-[11px]"
-                            >
-                              <div className="flex items-center gap-2 min-w-0">
-                                <span className="font-mono text-slate-400">
-                                  {entry.timestamp.slice(0, 19).replace('T', ' ')}
-                                </span>
-                                <span className="font-semibold uppercase text-[10px] px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800">
-                                  {entry.action}
-                                </span>
-                                <span className="truncate text-desk-secondary">
-                                  {entry.message}
-                                </span>
-                              </div>
-                              <span className="font-mono text-[10px] text-slate-500 shrink-0">
-                                v{entry.syncVersion} · {entry.status} / {entry.deviceDeliveryStatus}
-                              </span>
-                            </div>
-                          ))}
-                        </div>
-                      </div>
-                    )}
-                  </div>
-                );
-              })()}
-
-              {/* Personal & Identity Details */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3 text-xs">
-                <div className="p-3 rounded-xl bg-desk-nav border border-desk-line">
-                  <div className="text-slate-500">{t.members.civilId}</div>
-                  <div className="font-mono font-semibold mt-1">
-                    {maskCivilIdWithPermission(
-                      liveProfileMember.civilId,
-                      auth.role,
-                      canViewUnmaskedCivilId
-                    )}
-                  </div>
-                </div>
-                <div className="p-3 rounded-xl bg-desk-nav border border-desk-line">
-                  <div className="text-slate-500">{t.members.dob}</div>
-                  <div className="font-mono font-semibold mt-1">
-                    {liveProfileMember.dob || '—'}
-                    {memberAge !== null ? ` (${memberAge} ${t.trainers.yearsOld})` : ''}
-                  </div>
-                </div>
-                <div className="p-3 rounded-xl bg-desk-nav border border-desk-line">
-                  <div className="text-slate-500">{t.members.occupation}</div>
-                  <div className="font-semibold mt-1">{liveProfileMember.occupation || '—'}</div>
-                </div>
-                <div className="p-3 rounded-xl bg-desk-nav border border-desk-line">
-                  <div className="text-slate-500">{t.members.nationality}</div>
-                  <div className="font-semibold mt-1">{liveProfileMember.nationality}</div>
-                </div>
-                <div className="p-3 rounded-xl bg-desk-nav border border-desk-line">
-                  <div className="text-slate-500">{t.members.address}</div>
-                  <div className="font-semibold mt-1">{liveProfileMember.address}</div>
-                </div>
-                <div className="p-3 rounded-xl bg-desk-nav border border-desk-line">
-                  <div className="text-slate-500">{t.members.emergencyContact}</div>
-                  <div className="font-mono font-semibold mt-1" dir="ltr">
-                    {liveProfileMember.emergencyContact}
-                  </div>
-                </div>
-                <div className="sm:col-span-2 md:col-span-3 p-3 rounded-xl bg-desk-nav border border-desk-line">
-                  <div className="text-slate-500">{t.members.referralQuestion}</div>
-                  <div className="font-semibold mt-1">
-                    {liveProfileMember.referralSource
-                      ? t.members.referralOptions[liveProfileMember.referralSource]
-                      : '—'}
-                    {liveProfileMember.referralDetails ? ` · ${liveProfileMember.referralDetails}` : ''}
-                  </div>
-                </div>
-              </div>
-
-              {liveProfileMember.civilIdPhotoUrl && (
-                <div className="p-3 rounded-xl bg-desk-nav border border-desk-line">
-                  <div className="text-xs font-medium text-slate-500 mb-2">
-                    {t.members.civilIdPhoto}
-                  </div>
-                  {canViewUnmaskedCivilId ? (
-                    <img
-                      src={liveProfileMember.civilIdPhotoUrl}
-                      alt="Member Civil ID"
-                      className="max-h-40 rounded-lg border border-desk-line object-contain"
-                    />
-                  ) : (
-                    <div className="text-xs text-amber-600 dark:text-amber-400">
-                      {t.members.civilIdMaskedNote}
-                    </div>
-                  )}
-                </div>
-              )}
-
-              {/* Assigned Locker(s) */}
-              <div>
-                <h3 className="text-xs font-semibold mb-2 flex items-center gap-1.5">
-                  <Lock className="h-3.5 w-3.5 text-[#FF6B2C]" />
-                  <span>{t.members.assignedLocker}</span>
-                </h3>
-                <div className="rounded-xl border border-desk-line divide-y divide-desk-line text-xs">
-                  {memberLockers.length === 0 ? (
-                    <div className="p-3 text-slate-500">{t.members.noLockerAssigned}</div>
-                  ) : (
-                    memberLockers.map((loc) => {
-                      const latestAssign = lockerAssignments.find(
-                        (a) => a.lockerId === loc.id && a.memberId === liveProfileMember.id
-                      );
-                      const linkedLockerReceipt = latestAssign?.receiptId
-                        ? receipts.find((r) => r.id === latestAssign.receiptId)
-                        : loc.receiptId
-                          ? receipts.find((r) => r.id === loc.receiptId)
-                          : undefined;
-                      return (
-                        <div
-                          key={loc.id}
-                          className="px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2"
-                        >
-                          <div className="flex items-center gap-2">
-                            <span className="font-mono font-bold text-[#00AEEF]">
-                              #{loc.lockerNumber}
-                            </span>
-                            <span className="text-slate-500">
-                              ({loc.zone || t.common[loc.gender]})
-                            </span>
-                            {latestAssign && (
-                              <span className="text-[11px] font-medium text-slate-700 dark:text-slate-200">
-                                · {language === 'ar' ? latestAssign.planNameAr : latestAssign.planNameEn}
-                              </span>
-                            )}
-                          </div>
-                          <span className="font-mono text-slate-500 tabular-nums">
-                            {loc.startDate} → {loc.endDate}
-                          </span>
-                          <div className="flex items-center gap-2">
-                            <span className="font-mono font-semibold tabular-nums">
-                              {formatKwd(latestAssign?.paidKwd ?? loc.monthlyFeeKwd, language)}
-                            </span>
-                            {linkedLockerReceipt && (
-                              <button
-                                type="button"
-                                onClick={() => setUpgradedReceipt(linkedLockerReceipt)}
-                                className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-desk-line hover:border-[#00D9F5] text-[10.5px] font-medium"
-                              >
-                                <Printer className="h-3 w-3 text-[#00AEEF]" />
-                                <span>{linkedLockerReceipt.receiptNumber}</span>
-                              </button>
-                            )}
-                          </div>
-                        </div>
-                      );
-                    })
-                  )}
-                </div>
-              </div>
-
-              {/* Personal Training (PT) Packages & Sessions */}
-              <div>
-                <h3 className="text-xs font-semibold mb-2 flex items-center gap-1.5">
-                  <Dumbbell className="h-3.5 w-3.5 text-[#00AEEF]" />
-                  <span>{t.members.personalTrainingPackages}</span>
-                </h3>
-                <div className="rounded-xl border border-desk-line divide-y divide-desk-line text-xs">
-                  {memberPtPackages.length === 0 ? (
-                    <div className="p-3 text-slate-500">{t.members.noPtPackages}</div>
-                  ) : (
-                    memberPtPackages.map((pt) => {
-                      const ptTrainer = staff.find((s) => s.id === pt.trainerId);
-                      const remaining = Math.max(0, pt.totalSessions - pt.completedSessions);
-                      return (
-                        <div key={pt.id} className="p-3.5 space-y-1.5">
-                          <div className="flex flex-wrap items-center justify-between gap-2">
-                            <span className="font-bold">
-                              {language === 'ar' ? pt.packageNameAr : pt.packageNameEn}
-                            </span>
-                            <StatusText
-                              status={pt.status === 'active' ? 'success' : 'neutral'}
-                              label={
-                                pt.status === 'active'
-                                  ? t.common.active
-                                  : pt.status === 'cancelled'
-                                    ? t.common.cancelled
-                                    : t.personalTraining.completed
-                              }
-                            />
-                          </div>
-                          <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-desk-muted">
-                            <span>
-                              {t.personalTraining.trainer}:{' '}
-                              <strong className="text-slate-700 dark:text-slate-200">
-                                {ptTrainer
-                                  ? language === 'ar'
-                                    ? ptTrainer.fullNameAr
-                                    : ptTrainer.fullNameEn
-                                  : '—'}
-                              </strong>
-                            </span>
-                            <span className="font-mono tabular-nums">
-                              {pt.completedSessions}/{pt.totalSessions} ({t.members.sessionsRemaining}:{' '}
-                              {remaining}) · {pt.sessionDurationMins ?? 45}m ·{' '}
-                              {formatKwd(pt.priceKwd, language)}
-                            </span>
-                          </div>
-                        </div>
-                      );
-                    })
-                  )}
-                  {memberPtLogs.length > 0 && (
-                    <div className="px-3.5 py-2.5 bg-desk-nav space-y-1">
-                      <div className="text-[11px] font-semibold text-slate-500">
-                        {t.personalTraining.recentSessions}
-                      </div>
-                      {memberPtLogs.map((log) => (
-                        <div
-                          key={log.id}
-                          className="flex items-center justify-between text-[11px] text-desk-secondary"
-                        >
-                          <span>{log.notes}</span>
-                          <span className="font-mono text-slate-400">
-                            {log.date} · {log.time}
-                          </span>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              </div>
-
-              {/* Academy Enrollments */}
-              <div>
-                <h3 className="text-xs font-semibold mb-2 flex items-center gap-1.5">
-                  <GraduationCap className="h-3.5 w-3.5 text-emerald-500" />
-                  <span>{t.members.academyEnrollments}</span>
-                </h3>
-                <div className="rounded-xl border border-desk-line divide-y divide-desk-line text-xs">
-                  {memberAcademy.length === 0 ? (
-                    <div className="p-3 text-slate-500">{t.members.noAcademyEnrollments}</div>
-                  ) : (
-                    memberAcademy.map((prog) => {
-                      const coach = staff.find((s) => s.id === prog.coachId);
-                      return (
-                        <div
-                          key={prog.id}
-                          className="px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2"
-                        >
-                          <div>
-                            <div className="font-semibold">
-                              {language === 'ar' ? prog.nameAr : prog.nameEn}
-                            </div>
-                            <div className="text-[11px] text-slate-500">
-                              {prog.discipline} ·{' '}
-                              {coach
-                                ? language === 'ar'
-                                  ? coach.fullNameAr
-                                  : coach.fullNameEn
-                                : '—'}
-                            </div>
-                          </div>
-                          <div className="text-end font-mono text-[11px]">
-                            <div>{language === 'ar' ? prog.scheduleAr : prog.scheduleEn}</div>
-                            <div className="font-bold text-[#00AEEF]">
-                              {formatKwd(prog.feeKwd, language)}
-                            </div>
-                          </div>
-                        </div>
-                      );
-                    })
-                  )}
-                </div>
-              </div>
-
-              {/* Membership Purchase & Upgrade History */}
-              <div data-testid="member-plan-history">
-                <h3 className="text-xs font-semibold mb-2 flex items-center gap-1.5">
-                  <History className="h-3.5 w-3.5 text-[#00AEEF]" />
-                  <span>{t.members.planHistoryTitle}</span>
-                </h3>
-                <div className="rounded-xl border border-desk-line divide-y divide-desk-line text-xs">
-                  {memberPlanHistory.length === 0 ? (
-                    <div className="p-3 text-slate-500">{t.members.noPlanHistory}</div>
-                  ) : (
-                    memberPlanHistory.map((h) => {
-                      const actionLabel =
-                        h.action === 'upgrade'
-                          ? t.members.planHistoryActionUpgrade
-                          : h.action === 'renewal'
-                            ? t.members.planHistoryActionRenewal
-                            : h.action === 'visitor_conversion'
-                              ? language === 'ar'
-                                ? 'تحويل زائر'
-                                : 'Visitor Conversion'
-                              : h.action === 'complimentary_days'
-                                ? language === 'ar'
-                                  ? 'أيام مجانية'
-                                  : 'Complimentary Days'
-                                : t.members.planHistoryActionInitial;
-                      return (
-                        <div key={h.id} className="p-3 space-y-1">
-                          <div className="flex flex-wrap items-center justify-between gap-2">
-                            <div className="flex flex-wrap items-center gap-2">
-                              <span
-                                className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase ${
-                                  h.action === 'upgrade'
-                                    ? 'bg-[#00AEEF]/15 text-desk-accent'
-                                    : h.action === 'complimentary_days'
-                                      ? 'bg-purple-500/15 text-purple-700 dark:text-purple-300'
-                                      : h.action === 'visitor_conversion'
-                                        ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
-                                        : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200'
-                                }`}
-                              >
-                                {actionLabel}
-                              </span>
-                              <span className="font-bold text-desk-ink">
-                                {h.oldPlanNameEn
-                                  ? `${language === 'ar' ? h.oldPlanNameAr : h.oldPlanNameEn} → ${language === 'ar' ? h.newPlanNameAr : h.newPlanNameEn}`
-                                  : language === 'ar'
-                                    ? h.newPlanNameAr
-                                    : h.newPlanNameEn}
-                              </span>
-                            </div>
-                            <span className="font-mono font-bold tabular-nums text-emerald-600 dark:text-emerald-400">
-                              {formatKwd(h.netKwd, language)}
-                            </span>
-                          </div>
-                          <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-desk-muted font-mono">
-                            <span>
-                              {h.newStartDate} → {h.newEndDate}
-                              {h.oldEndDate ? ` (prev ${h.oldEndDate})` : ''} ·{' '}
-                              {language === 'ar' ? h.durationLabelAr : h.durationLabelEn}
-                            </span>
-                            <span>
-                              {h.receiptNumber ? `#${h.receiptNumber} · ` : ''}
-                              {h.performedByName} · {h.timestamp.slice(0, 16).replace('T', ' ')}
-                            </span>
-                          </div>
-                          {h.note && (
-                            <div className="text-[11px] text-desk-secondary">
-                              {h.note}
-                            </div>
-                          )}
-                        </div>
-                      );
-                    })
-                  )}
-                </div>
-              </div>
-
-              {/* Payment History */}
-              {!isTrainer && canViewBilling && (
-                <div>
-                  <h3 className="text-xs font-semibold mb-2">{t.members.paymentHistory}</h3>
-                  <div className="rounded-xl border border-desk-line divide-y divide-desk-line text-xs">
-                    {memberReceipts.length === 0 ? (
-                      <div className="p-3 text-slate-500">{t.common.emptyTitle}</div>
-                    ) : (
-                      memberReceipts.map((r) => (
-                        <div key={r.id} className="px-3.5 py-2.5 flex items-center justify-between gap-2">
-                          <span className="font-mono">{r.receiptNumber}</span>
-                          <span className="font-mono tabular-nums">
-                            {formatKwd(r.grandTotalKwd, language)}
-                          </span>
-                          <StatusText
-                            status={r.status === 'PAID' ? 'success' : 'neutral'}
-                            label={r.status}
-                          />
-                        </div>
-                      ))
-                    )}
-                  </div>
-                </div>
-              )}
-
-              {/* Attendance History */}
-              <div>
-                <h3 className="text-xs font-semibold mb-2">{t.members.attendanceHistory}</h3>
-                <div className="rounded-xl border border-desk-line divide-y divide-desk-line text-xs">
-                  {memberAttendance.length === 0 ? (
-                    <div className="p-3 text-slate-500">{t.common.emptyTitle}</div>
-                  ) : (
-                    memberAttendance.map((a) => (
-                      <div key={a.id} className="px-3.5 py-2.5 flex items-center justify-between font-mono">
-                        <span>{a.date}</span>
-                        <span className="inline-flex items-center gap-2">
-                          <span>{a.checkInTime}</span>
-                          <StatusText
-                            status={a.status === 'cancelled' ? 'neutral' : 'success'}
-                            label={
-                              a.status === 'cancelled'
-                                ? t.common.cancelled
-                                : t.attendance.checkedInStatus
-                            }
-                          />
-                        </span>
-                      </div>
-                    ))
-                  )}
-                </div>
-              </div>
-            </div>
-          );
-        })()}
-      </ModalDialog>
-
-      {/* Transfer Membership Modal */}
       <ModalDialog
         open={Boolean(transferTarget)}
-        onClose={() => setTransferTarget(null)}
-        title={t.members.transfer}
+        onClose={() => { if (!transferBusy) setTransferTarget(null); }}
+        title={transferCorrectionId ? (ar ? 'تصحيح مستلم العضوية' : 'Correct membership recipient') : t.members.transfer}
         maxWidth="max-w-md"
       >
-        {transferTarget && (
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              if (!transferNameEn.trim() || !isValidKuwaitPhone(transferPhone)) {
-                toast.error('Provide valid recipient name and 8-digit Kuwait phone.');
-                return;
+        {transferTarget && (() => {
+          const recipient = members.find((member) => member.id === transferRecipientId);
+          const correction = transferTarget.planHistory?.find((entry) => entry.transfer?.id === transferCorrectionId)?.transfer;
+          const available = transferQuery.trim()
+            ? searchMembersByQuery(members, transferQuery)
+              .filter((member) => member.id !== transferTarget.id && member.id !== correction?.recipientId).slice(0, 8)
+            : [];
+          const eligible = recipient && recipient.status !== 'frozen' && membershipDaysRemaining(recipient, kuwaitToday) === 0;
+          return (
+            <form className="space-y-4" onSubmit={async (event) => {
+              event.preventDefault();
+              if (!recipient || !eligible || !transferAccepted || transferBusy) return;
+              setTransferBusy(true);
+              try {
+                const result = await transferMember(transferTarget.id, recipient.id, transferCorrectionId);
+                if (!result.ok) {
+                  toast.error(result.message);
+                  return;
+                }
+                toast.success(result.message);
+                setProfileTab('plan');
+                setTransferTarget(null);
+              } finally {
+                setTransferBusy(false);
               }
-              transferMember(transferTarget.id, transferNameEn, transferNameAr, transferPhone);
-              toast.success(t.members.transfer);
-              setTransferTarget(null);
-            }}
-            className="space-y-4"
-          >
-            <div>
-              <label htmlFor="tr-name-en" className="block text-xs font-medium mb-1">
-                {t.members.transferToName}
-              </label>
-              <input
-                id="tr-name-en"
-                type="text"
-                value={transferNameEn}
-                onChange={(e) => setTransferNameEn(e.target.value)}
-                className="desk-field w-full"
-              />
-            </div>
-            <div>
-              <label htmlFor="tr-name-ar" className="block text-xs font-medium mb-1">
-                {t.members.fullNameAr}
-              </label>
-              <input
-                id="tr-name-ar"
-                type="text"
-                dir="rtl"
-                value={transferNameAr}
-                onChange={(e) => setTransferNameAr(e.target.value)}
-                className="desk-field w-full"
-              />
-              <ArabicSuggestHelper
-                englishValue={transferNameEn}
-                arabicValue={transferNameAr}
-                onApply={setTransferNameAr}
-              />
-            </div>
-            <div>
-              <label htmlFor="tr-phone" className="block text-xs font-medium mb-1">
-                {t.members.transferPhone}
-              </label>
-              <KuwaitPhoneInput
-                id="tr-phone"
-                value={transferPhone}
-                onChange={setTransferPhone}
-                placeholder="99112233"
-              />
-            </div>
-            <div className="flex justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => setTransferTarget(null)}
-                className="desk-control text-sm"
-              >
-                {t.common.cancel}
-              </button>
-              <button
-                type="submit"
-                className="desk-primary text-sm"
-              >
-                <UserCheck className="h-3.5 w-3.5" />
-                <span>{t.common.save}</span>
-              </button>
-            </div>
-          </form>
-        )}
+            }}>
+              <div>
+                <label htmlFor="transfer-member-search" className="mb-1 block text-sm font-medium">{t.members.transferToName}</label>
+                <input id="transfer-member-search" type="search" className="desk-field w-full" value={transferQuery}
+                  placeholder={ar ? 'الاسم أو رقم العضو' : 'Search by name or member number'}
+                  disabled={transferBusy}
+                  onChange={(event) => { setTransferQuery(event.target.value); setTransferRecipientId(''); setTransferAccepted(false); }} />
+              </div>
+              {available.length > 0 && (
+                <div className="divide-y divide-desk-line rounded-xl border border-desk-line">
+                  {available.map((member) => (
+                    <button key={member.id} type="button" aria-pressed={member.id === transferRecipientId}
+                      disabled={transferBusy} className="block w-full p-2.5 text-start text-sm hover:bg-desk-raised"
+                      onClick={() => { setTransferRecipientId(member.id); setTransferAccepted(false); }}>
+                      <bdi>{ar ? member.fullNameAr : member.fullNameEn}</bdi> · #{member.memberCode}
+                    </button>
+                  ))}
+                </div>
+              )}
+              {recipient && (
+                <div className="space-y-2 rounded-xl border border-desk-line bg-desk-nav p-3 text-sm">
+                  <p className="font-semibold">
+                    {ar ? 'هل تريد تأكيد نقل العضوية إلى' : 'Transfer this membership to'} <bdi>{ar ? recipient.fullNameAr : recipient.fullNameEn}</bdi>?
+                  </p>
+                  <p className="text-xs text-desk-muted">
+                    {ar ? 'ينتقل رصيد الأيام المتبقية فقط. تبقى الإيصالات وبيانات الحساب مع أصحابها.'
+                      : 'Only the remaining membership days move. Receipts and account details stay with their original members.'}
+                  </p>
+                  {eligible ? (
+                    <label className="flex items-center gap-2">
+                      <input type="checkbox" checked={transferAccepted} disabled={transferBusy}
+                        onChange={(event) => setTransferAccepted(event.target.checked)} />
+                      {ar ? 'أوافق وأؤكد النقل' : 'I confirm the transfer'}
+                    </label>
+                  ) : <p className="text-xs text-red-600">{ar ? 'لدى المستلم عضوية سارية' : 'This member already has an active or frozen membership.'}</p>}
+                </div>
+              )}
+              <div className="flex justify-end gap-2">
+                <button type="button" className="desk-control text-sm" disabled={transferBusy} onClick={() => setTransferTarget(null)}>{t.common.cancel}</button>
+                <button type="submit" className="desk-primary text-sm" disabled={!eligible || !transferAccepted || transferBusy}>
+                  {ar ? 'تأكيد النقل' : 'Confirm transfer'}
+                </button>
+              </div>
+            </form>
+          );
+        })()}
       </ModalDialog>
 
       {/* Cancel Membership Confirmation Modal */}
@@ -2539,12 +2039,10 @@ export function MembersModule() {
                 : undefined
             }
             memberLockers={lockers.filter((l) => l.assignedMemberId === livePrintMember.id)}
-            memberPtPackages={personalTraining.filter((p) => p.memberId === livePrintMember.id)}
             memberAcademy={academyPrograms.filter((a) =>
               a.enrolledMemberIds.includes(livePrintMember.id)
             )}
             memberReceipts={receipts.filter((r) => r.memberId === livePrintMember.id)}
-            memberAttendance={attendance.filter((a) => a.memberId === livePrintMember.id)}
             staff={staff}
             onClose={() => setPrintDossierMember(null)}
           />

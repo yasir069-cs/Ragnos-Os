@@ -151,7 +151,7 @@ export const membershipHistoryEntrySchema = z.object({
   note: z.string().trim().max(400).optional().nullable(),
 });
 
-export const memberSchema = z.object({
+const memberFields = z.object({
   id: safeId,
   memberCode: z.string().trim().min(1).max(40),
   fullNameEn: z.string().trim().min(1).max(160),
@@ -162,15 +162,15 @@ export const memberSchema = z.object({
   dob: z.string().trim().max(20).optional().nullable(),
   occupation: z.string().trim().max(120).optional().nullable(),
   address: z.string().trim().max(240).optional().default(''),
-  nationality: z.string().trim().max(80).optional().default('Kuwaiti'),
+  nationality: z.string().trim().max(80).optional().default(''),
   gender: genderSchema,
   emergencyContact: z.string().trim().max(40).optional(),
   photoUrl: optionalSafeUrl.nullable(),
-  planId: z.string().trim().min(1).max(80),
+  planId: z.string().trim().max(80).optional().default(''),
   startDate: z.string().trim().regex(/^\d{4}-\d{2}-\d{2}$/),
   endDate: z.string().trim().regex(/^\d{4}-\d{2}-\d{2}$/),
   status: z.enum(['active', 'expired', 'frozen', 'cancelled']).optional().default('active'),
-  freezeDaysUsed: z.number().int().min(0).max(365).optional().default(0),
+  freezeDaysUsed: z.number().int().min(0).max(9999).optional().default(0),
   frozenAt: z.string().trim().max(20).optional().nullable(),
   assignedTrainerId: z.string().trim().max(64).optional().nullable(),
   zktecoPin: z.string().trim().max(40).optional().nullable(),
@@ -192,7 +192,15 @@ export const memberSchema = z.object({
   planHistory: z.array(membershipHistoryEntrySchema).max(200).optional(),
   gateSyncPending: z.boolean().optional().default(false),
   createdAt: z.string().trim().max(30).optional(),
-}).refine((m) => m.endDate >= m.startDate, {
+});
+
+export const memberProfileSchema = memberFields.pick({
+  fullNameEn: true, fullNameAr: true, phone: true, civilId: true, dob: true, occupation: true,
+  address: true, nationality: true, gender: true, emergencyContact: true, photoUrl: true,
+  referralSource: true, referralDetails: true,
+});
+
+export const memberSchema = memberFields.refine((m) => m.endDate >= m.startDate, {
   message: 'Membership end date must be on or after start date',
   path: ['endDate'],
 });
@@ -414,6 +422,7 @@ export const ptAssignmentSchema = z.object({
   walkInNameEn: z.string().trim().max(160).optional().nullable(),
   walkInNameAr: z.string().trim().max(160).optional().nullable(),
   walkInPhone: z.string().trim().max(40).optional().nullable(),
+  walkInDob: z.string().trim().regex(/^\d{4}-\d{2}-\d{2}$/).optional().nullable(),
   category: z.enum(['gym_adult', 'gym_youth', 'swimming_private']).optional().nullable(),
   sessionDurationMins: z.number().int().min(15).max(180).optional().default(45),
   trainerId: z.string().trim().min(1).max(64),

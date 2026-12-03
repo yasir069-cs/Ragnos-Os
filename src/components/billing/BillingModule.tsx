@@ -151,7 +151,7 @@ export function BillingModule() {
           quantity: 1,
           unitPriceKwd: plan?.priceKwd ?? 0,
         },
-        purpose: billingFlowMode === 'upgrade' ? 'upgrade' : 'renewal',
+        purpose: billingFlowMode === 'upgrade' ? 'upgrade' : selectedMember && !selectedMember.planId ? 'membership' : 'renewal',
         linkedEntityId: plan?.id,
         planForDates: plan,
       };
@@ -297,6 +297,7 @@ export function BillingModule() {
     otherDescEn,
     otherDescAr,
     editingReceipt,
+    selectedMember,
   ]);
 
   const items = useMemo(() => [structuredItemSpec.item], [structuredItemSpec.item]);
@@ -533,6 +534,10 @@ export function BillingModule() {
     if (!memberId && !isVisitorReceipt) {
       setSubmitError(t.billing.memberRequiredError);
       toast.error(t.billing.memberRequiredError);
+      return;
+    }
+    if (!editingReceipt && purposeChoice === 'membership_renewal' && selectedMember?.status === 'frozen') {
+      setSubmitError(language === 'ar' ? 'استأنف العضوية قبل تجديدها.' : 'Resume the membership before renewing it.');
       return;
     }
     if (!discountValidation.ok) {
@@ -1195,7 +1200,7 @@ export function BillingModule() {
                     }}
                     className="desk-field w-full desk-panel"
                   >
-                    {PT_RATE_CARDS.map((r) => (
+                    {PT_RATE_CARDS.filter((tier) => editingReceipt || tier.category !== 'gym_youth').map((r) => (
                       <React.Fragment key={r.id}>
                         <option value={`${r.id}:member`}>
                           {language === 'ar' ? r.labelAr : r.labelEn} ({formatKwd(r.memberPriceKwd, language)})

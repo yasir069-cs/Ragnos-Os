@@ -211,3 +211,20 @@ test('TSV export neutralizes formula triggers and parseJsonMemberRows strips __p
   assert.equal(Object.prototype.hasOwnProperty.call(parsed[0], '__proto__'), false);
 });
 
+
+test('an exported admission-only member keeps its empty plan on import', () => {
+  const member: Member = {
+    ...EXISTING_MEMBERS[0],
+    planId: '',
+    endDate: EXISTING_MEMBERS[0].startDate,
+    status: 'expired',
+  };
+  const csv = buildMembersExportPayload([member], SAMPLE_PLANS, 'csv').content;
+  assert.equal(typeof csv, 'string');
+  const [row] = normalizeImportedMemberRows(parseDelimitedText(String(csv), ','), {
+    existingMembers: [], plans: SAMPLE_PLANS, todayIso: member.startDate,
+  });
+  assert.equal(row.member.planId, '');
+  assert.equal(row.member.status, 'expired');
+  assert.equal(row.member.endDate, member.startDate);
+});

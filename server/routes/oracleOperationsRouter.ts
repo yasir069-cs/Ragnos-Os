@@ -1,4 +1,5 @@
-import { asyncHandler } from '../security/asyncHandler.ts';
+import { academyAgeGroup, canEnrollInAcademy, isAdultPtEligible, samePtClientAndStart } from '../../src/lib/trainingEligibility.ts';
+import { ApiRouteError, asyncHandler } from '../security/asyncHandler.ts';
 import type { Router } from 'express';
 import { isOracleConnected, withConnection } from '../db/oracle.ts';
 import { recordAuditEvent, requireCsrf } from '../security/auth.ts';
@@ -518,13 +519,34 @@ export function registerOracleOperationsRoutes(router: Router): void {
       const pt = parsed.data;
       try {
         await withConnection(async (conn) => {
+          const previous = (await conn.execute<{
+            MEMBER_ID: string | null; CLIENT_TYPE: 'member' | 'non_member' | null; START_DATE: string;
+            CATEGORY: typeof pt.category; WALK_IN_DOB: string | null;
+          }>(
+            'SELECT member_id, client_type, start_date, category, walk_in_dob FROM pt_assignments WHERE id = :id FOR UPDATE',
+            { id: pt.id }
+          )).rows?.[0];
+          const booking = { ...pt, category: pt.category ?? undefined, walkInDob: pt.walkInDob ?? undefined };
+          if (!previous || !samePtClientAndStart({
+            memberId: previous.MEMBER_ID ?? '', clientType: previous.CLIENT_TYPE ?? undefined,
+            startDate: previous.START_DATE, category: previous.CATEGORY ?? undefined,
+            walkInDob: previous.WALK_IN_DOB ?? undefined,
+          }, booking)) {
+            const dob = pt.clientType === 'non_member' ? booking.walkInDob
+              : (await conn.execute<{ DOB: string | null }>(
+                'SELECT dob FROM members WHERE id = :id', { id: pt.memberId }
+              )).rows?.[0]?.DOB ?? undefined;
+            if (pt.category === 'gym_youth' || !isAdultPtEligible(dob, pt.startDate)) {
+              throw new ApiRouteError(400, 'PT_AGE_INELIGIBLE', 'Personal Training requires a date of birth showing age 18+.');
+            }
+          }
           await conn.execute(
             `MERGE INTO pt_assignments dst
              USING (SELECT :id AS id FROM DUAL) src ON (dst.id = src.id)
              WHEN MATCHED THEN UPDATE SET
                member_id = :memberId, client_type = :clientType,
                walk_in_name_en = :walkInNameEn, walk_in_name_ar = :walkInNameAr,
-               walk_in_phone = :walkInPhone, category = :category,
+               walk_in_phone = :walkInPhone, walk_in_dob = :walkInDob, category = :category,
                session_duration_mins = :sessionDurationMins, trainer_id = :trainerId,
                package_name_en = :packageNameEn, package_name_ar = :packageNameAr,
                total_sessions = :totalSessions, completed_sessions = :completedSessions,
@@ -533,23 +555,24 @@ export function registerOracleOperationsRoutes(router: Router): void {
                start_date = :startDate, goal_en = :goalEn,
                goal_ar = :goalAr, status = :status
              WHEN NOT MATCHED THEN INSERT (
-               id, member_id, client_type, walk_in_name_en, walk_in_name_ar, walk_in_phone,
+               id, member_id, client_type, walk_in_name_en, walk_in_name_ar, walk_in_phone, walk_in_dob,
                category, session_duration_mins, trainer_id, package_name_en, package_name_ar,
                total_sessions, completed_sessions, price_kwd, payment_method,
                payment_breakdown_json, receipt_id, start_date, goal_en, goal_ar, status
              ) VALUES (
-               :id, :memberId, :clientType, :walkInNameEn, :walkInNameAr, :walkInPhone,
+               :id, :memberId, :clientType, :walkInNameEn, :walkInNameAr, :walkInPhone, :walkInDob,
                :category, :sessionDurationMins, :trainerId, :packageNameEn, :packageNameAr,
                :totalSessions, :completedSessions, :priceKwd, :paymentMethod,
                :paymentBreakdownJson, :receiptId, :startDate, :goalEn, :goalAr, :status
              )`,
             {
               id: pt.id,
-              memberId: pt.memberId || null,
+              memberId: pt.clientType === 'member' ? pt.memberId : null,
               clientType: pt.clientType,
               walkInNameEn: pt.walkInNameEn || null,
               walkInNameAr: pt.walkInNameAr || null,
               walkInPhone: pt.walkInPhone || null,
+              walkInDob: pt.clientType === 'non_member' ? pt.walkInDob ?? null : null,
               category: pt.category || null,
               sessionDurationMins: pt.sessionDurationMins,
               trainerId: pt.trainerId,
@@ -570,7 +593,11 @@ export function registerOracleOperationsRoutes(router: Router): void {
           );
         });
         res.status(201).json({ ok: true, data: pt });
-      } catch {
+      } catch (error) {
+        if (error instanceof ApiRouteError) {
+          res.status(error.status).json({ ok: false, error: error.code, message: error.message });
+          return;
+        }
         res.status(500).json({ ok: false, error: 'PT_SAVE_FAILED' });
       }
     })
@@ -828,7 +855,7 @@ export function registerOracleOperationsRoutes(router: Router): void {
         return;
       }
       if (!ensureOracleAvailable(res)) return;
-      const a = parsed.data;
+      const a = { ...parsed.data, ageGroup: academyAgeGroup(parsed.data) };
       try {
         await withConnection(async (conn) => {
           await conn.execute(
@@ -881,6 +908,25 @@ export function registerOracleOperationsRoutes(router: Router): void {
             { autoCommit: false }
           );
 
+          const enrolled = (await conn.execute<{ MEMBER_ID: string }>(
+            'SELECT member_id FROM academy_enrollments WHERE program_id = :id', { id: a.id }
+          )).rows ?? [];
+          const existingIds = new Set(enrolled.map((member) => member.MEMBER_ID));
+          const addedIds = [...new Set(a.enrolledMemberIds)].filter((id) => !existingIds.has(id));
+          if (addedIds.length) {
+            if (!a.isActive || new Set(a.enrolledMemberIds).size > a.capacity) {
+              throw new ApiRouteError(409, 'ACADEMY_FULL_OR_INACTIVE', 'The Academy program is full or inactive.');
+            }
+            const placeholders = addedIds.map((_, index) => `:${index + 1}`).join(', ');
+            const eligible = (await conn.execute<{ DOB: string | null; GENDER: 'men' | 'women' }>(
+              `SELECT dob, gender FROM members WHERE id IN (${placeholders})`, addedIds
+            )).rows ?? [];
+            if (eligible.length !== addedIds.length ||
+                eligible.some((member) => !canEnrollInAcademy(a, { dob: member.DOB ?? undefined, gender: member.GENDER }))) {
+              throw new ApiRouteError(400, 'ACADEMY_AGE_INELIGIBLE', 'New enrollments require a matching date of birth and program eligibility.');
+            }
+          }
+
           await conn.execute(
             `DELETE FROM academy_enrollments WHERE program_id = :pid`,
             { pid: a.id },
@@ -896,7 +942,11 @@ export function registerOracleOperationsRoutes(router: Router): void {
           await conn.commit();
         });
         res.status(201).json({ ok: true, data: a });
-      } catch {
+      } catch (error) {
+        if (error instanceof ApiRouteError) {
+          res.status(error.status).json({ ok: false, error: error.code, message: error.message });
+          return;
+        }
         res.status(500).json({ ok: false, error: 'ACADEMY_SAVE_FAILED' });
       }
     })

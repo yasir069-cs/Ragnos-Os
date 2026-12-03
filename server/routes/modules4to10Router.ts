@@ -527,6 +527,7 @@ export function registerModules4to10Routes(router: Router): void {
           }>('SELECT end_date, status, plan_id, start_date FROM members WHERE id = :id FOR UPDATE', { id: memberId });
           const member = mRes.rows?.[0];
           if (!member) throw new ApiRouteError(404, 'MEMBER_NOT_FOUND', 'Member not found.');
+          if (!member.PLAN_ID) throw new ApiRouteError(409, 'NO_MEMBERSHIP', 'A membership plan is required.');
           const grantRows = await conn.execute<Record<string, unknown>>(
             'SELECT * FROM complimentary_grants WHERE request_key = :key', { key: d.idempotencyKey }
           );

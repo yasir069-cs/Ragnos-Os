@@ -1,3 +1,4 @@
+import { isAdultPtEligible, samePtClientAndStart } from '../../lib/trainingEligibility';
 import React, { useMemo, useState } from 'react';
 import {
   CheckCircle2,
@@ -12,9 +13,10 @@ import {
   XCircle,
 } from 'lucide-react';
 import { toast } from 'sonner';
-import { PT_RATE_CARDS, type PtRateTier, TODAY_ISO } from '../../data/mockData';
+import { PT_RATE_CARDS, type PtRateTier } from '../../data/mockData';
 import { getTranslations } from '../../i18n/translations';
 import {
+  getKuwaitTodayIso,
   formatKwd,
   formatPaymentBreakdownText,
   getDefaultPaymentBreakdown,
@@ -69,6 +71,7 @@ export function PersonalTrainingModule() {
   const [walkInNameEn, setWalkInNameEn] = useState('');
   const [walkInNameAr, setWalkInNameAr] = useState('');
   const [walkInPhone, setWalkInPhone] = useState('');
+  const [walkInDob, setWalkInDob] = useState('');
   const [trainerId, setTrainerId] = useState(trainers[0]?.id ?? staff[0]?.id ?? '');
   const [packageNameEn, setPackageNameEn] = useState('12 Sessions (Gym PT · 45 Min)');
   const [packageNameAr, setPackageNameAr] = useState('١٢ جلسة (تدريب شخصي · ٤٥ دقيقة)');
@@ -94,12 +97,15 @@ export function PersonalTrainingModule() {
 
   const [editingLog, setEditingLog] = useState<PtSessionLog | null>(null);
   const [editLogNotes, setEditLogNotes] = useState('');
-  const [editLogDate, setEditLogDate] = useState(TODAY_ISO);
+  const [editLogDate, setEditLogDate] = useState(getKuwaitTodayIso);
   const [editLogTime, setEditLogTime] = useState('10:00');
   const [confirmDeleteLog, setConfirmDeleteLog] = useState<PtSessionLog | null>(null);
 
   const adultRates = PT_RATE_CARDS.filter((r) => r.category === 'gym_adult');
-  const youthRates = PT_RATE_CARDS.filter((r) => r.category === 'gym_youth');
+  const adultMembers = members.filter((member) => isAdultPtEligible(member.dob, editingPt?.startDate));
+  const ageMessage = language === 'ar'
+    ? 'التدريب الشخصي للبالغين من عمر ١٨ سنة. يرجى إدخال تاريخ الميلاد أو استخدام الأكاديمية للناشئين.'
+    : 'Personal Training requires a date of birth showing age 18+. Younger clients can enroll in Academy.';
   const swimRates = PT_RATE_CARDS.filter((r) => r.category === 'swimming_private');
 
   const numericPrice = roundKwd(Math.max(0, Number(priceKwd) || 0));
@@ -126,28 +132,24 @@ export function PersonalTrainingModule() {
     setTotalSessions(String(tier.sessions));
     setPriceKwd(price.toFixed(3));
     setPackageNameEn(
-      asNonMember
+      asNonMember && tier.category === 'gym_adult'
         ? `${tier.sessions} Sessions Gym PT (Non-Member · 45 Min)`
         : tier.labelEn
     );
     setPackageNameAr(
-      asNonMember
+      asNonMember && tier.category === 'gym_adult'
         ? `${tier.sessions} جلسة تدريب شخصي (غير مشترك · ٤٥ دقيقة)`
         : tier.labelAr
     );
     setGoalEn(
       tier.category === 'swimming_private'
         ? 'Private Swimming Technique (45 Min)'
-        : tier.category === 'gym_youth'
-          ? 'Youth Conditioning (Below 16Y)'
-          : 'Strength & Conditioning'
+        : 'Strength & Conditioning'
     );
     setGoalAr(
       tier.category === 'swimming_private'
         ? 'تدريب سباحة خاص (٤٥ دقيقة)'
-        : tier.category === 'gym_youth'
-          ? 'لياقة الناشئين (تحت ١٦ سنة)'
-          : 'القوة واللياقة البدنية'
+        : 'القوة واللياقة البدنية'
     );
     if (!isSplit) {
       setPaymentBreakdown(
@@ -164,45 +166,40 @@ export function PersonalTrainingModule() {
     const defaultTrainer =
       tier.category === 'swimming_private'
         ? trainers.find((tr) => tr.id === 'staff-mekky')?.id ?? trainers[0]?.id
-        : tier.category === 'gym_youth'
-          ? trainers.find((tr) => tr.id === 'staff-tariq')?.id ?? trainers[0]?.id
-          : trainers[0]?.id;
+        : trainers[0]?.id;
 
     setEditingPt(null);
     setPtRemarks('');
     setSelectedTierId(tier.id);
     setPtCategory(tier.category);
     setClientType(asNonMember ? 'non_member' : 'member');
-    setMemberId(members[0]?.id ?? '');
+    setMemberId(members.find((member) => isAdultPtEligible(member.dob))?.id ?? '');
     setWalkInNameEn('');
     setWalkInNameAr('');
     setWalkInPhone('');
+    setWalkInDob('');
     setTrainerId(defaultTrainer ?? staff[0]?.id ?? '');
     setTotalSessions(String(tier.sessions));
     setPriceKwd(price.toFixed(3));
     setPackageNameEn(
-      asNonMember
+      asNonMember && tier.category === 'gym_adult'
         ? `${tier.sessions} Sessions Gym PT (Non-Member · 45 Min)`
         : tier.labelEn
     );
     setPackageNameAr(
-      asNonMember
+      asNonMember && tier.category === 'gym_adult'
         ? `${tier.sessions} جلسة تدريب شخصي (غير مشترك · ٤٥ دقيقة)`
         : tier.labelAr
     );
     setGoalEn(
       tier.category === 'swimming_private'
         ? 'Private Swimming Technique (45 Min)'
-        : tier.category === 'gym_youth'
-          ? 'Youth Conditioning (Below 16Y)'
-          : 'Strength & Conditioning'
+        : 'Strength & Conditioning'
     );
     setGoalAr(
       tier.category === 'swimming_private'
         ? 'تدريب سباحة خاص (٤٥ دقيقة)'
-        : tier.category === 'gym_youth'
-          ? 'لياقة الناشئين (تحت ١٦ سنة)'
-          : 'القوة واللياقة البدنية'
+        : 'القوة واللياقة البدنية'
     );
     setSelectedPm(defaultMethod);
     setIsSplit(false);
@@ -221,6 +218,7 @@ export function PersonalTrainingModule() {
     setWalkInNameEn(pt.walkInNameEn ?? '');
     setWalkInNameAr(pt.walkInNameAr ?? '');
     setWalkInPhone(pt.walkInPhone ?? '');
+    setWalkInDob(pt.walkInDob ?? '');
     setTrainerId(pt.trainerId);
     setPackageNameEn(pt.packageNameEn);
     setPackageNameAr(pt.packageNameAr);
@@ -280,12 +278,13 @@ export function PersonalTrainingModule() {
     const effectiveMethod = inferPaymentMethodFromBreakdown(effectiveBreakdown);
 
     const payload = {
-      memberId: clientType === 'member' ? memberId : 'walkin',
+      memberId: clientType === 'member' ? memberId : '',
       clientType,
       walkInNameEn: clientType === 'non_member' ? walkInNameEn.trim() : undefined,
       walkInNameAr:
         clientType === 'non_member' ? walkInNameAr.trim() || walkInNameEn.trim() : undefined,
       walkInPhone: clientType === 'non_member' ? walkInPhone.trim() : undefined,
+      walkInDob: clientType === 'non_member' ? walkInDob || undefined : undefined,
       category: ptCategory,
       sessionDurationMins: 45,
       trainerId,
@@ -293,12 +292,19 @@ export function PersonalTrainingModule() {
       packageNameAr: packageNameAr.trim() || packageNameEn.trim(),
       totalSessions: sessions,
       priceKwd: price,
-      startDate: editingPt?.startDate ?? TODAY_ISO,
+      startDate: editingPt?.startDate ?? getKuwaitTodayIso(),
       goalEn: goalEn.trim() || 'General Fitness',
       goalAr: goalAr.trim() || 'لياقة عامة',
       paymentMethod: effectiveMethod,
       paymentBreakdown: effectiveBreakdown,
     };
+
+    const dob = clientType === 'non_member' ? walkInDob : members.find((member) => member.id === memberId)?.dob;
+    if ((!editingPt || !samePtClientAndStart(editingPt, payload)) &&
+        (ptCategory === 'gym_youth' || !isAdultPtEligible(dob, payload.startDate))) {
+      toast.error(ageMessage);
+      return;
+    }
 
     if (editingPt) {
       updatePtPackage(editingPt.id, payload);
@@ -338,7 +344,7 @@ export function PersonalTrainingModule() {
     <div className="space-y-6">
       <div className="desk-module-header">
         <div>
-          <h1 className="desk-heading">{t.personalTraining.title}</h1>
+          <h1 className="desk-heading">{t.personalTraining.title} · 18+</h1>
           <p className="desk-caption tabular-nums flex flex-wrap items-center gap-2">
             <span>
               {personalTraining.filter((p) => p.status === 'active').length} {t.common.active} ·{' '}
@@ -363,7 +369,7 @@ export function PersonalTrainingModule() {
       </div>
 
       {/* Official Rate Cards Grid (Matching Gym PT, Below 16Y & Swimming Private Posters) */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
         {/* Gym PT Adult */}
         <div className="desk-panel p-4">
           <div className="flex items-center justify-between gap-2 pb-3 border-b border-desk-line">
@@ -415,45 +421,6 @@ export function PersonalTrainingModule() {
         </div>
 
         {/* Gym PT Below 16Y */}
-        <div className="desk-panel p-4">
-          <div className="flex items-center justify-between gap-2 pb-3 border-b border-desk-line">
-            <div>
-              <h2 className="text-sm font-bold">
-                {language === 'ar' ? 'التدريب الشخصي (تحت ١٦ سنة)' : 'Gym PT (Below 16Y)'}
-              </h2>
-              <div className="text-[11px] text-desk-muted">
-                {language === 'ar' ? 'فئة الناشئين · ٤٥ دقيقة' : 'Youth Conditioning · 45 Min'}
-              </div>
-            </div>
-            <UserCheck className="h-4 w-4 text-[#FF6B2C]" />
-          </div>
-
-          <table className="desk-table mt-2">
-            <thead>
-              <tr className="desk-table-head">
-                <th scope="col" className="py-2 text-start">{t.personalTraining.sessions}</th>
-                <th scope="col" className="py-2 text-end">{t.plans.priceKwd}</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-desk-line">
-              {youthRates.map((r) => (
-                <tr key={r.id}>
-                  <td className="py-2.5 font-mono font-semibold">{r.sessions}</td>
-                  <td className="py-2.5 text-end">
-                    <button
-                      type="button"
-                      onClick={() => openAssignFromRate(r, false)}
-                      className="px-2.5 py-1 rounded-lg bg-[#FF6B2C]/10 hover:bg-[#FF6B2C]/20 text-[#D9531E] dark:text-[#FF8A54] font-mono font-bold tabular-nums"
-                    >
-                      {r.memberPriceKwd} KD
-                    </button>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-
         {/* Swimming Pool Private Training */}
         <div className="desk-panel p-4">
           <div className="flex items-center justify-between gap-2 pb-3 border-b border-desk-line">
@@ -746,6 +713,7 @@ export function PersonalTrainingModule() {
         maxWidth="max-w-2xl"
       >
         <form onSubmit={handleAssignSubmit} className="space-y-4">
+          <p className="text-xs text-desk-muted">{ageMessage}</p>
           {/* Client Type Toggle (Member vs Non-Member) */}
           <div className="flex items-center gap-2 p-1 rounded-xl bg-desk-nav">
             <button
@@ -796,13 +764,6 @@ export function PersonalTrainingModule() {
                   </option>
                 ))}
               </optgroup>
-              <optgroup label={t.personalTraining.gymYouthTitle}>
-                {youthRates.map((r) => (
-                  <option key={r.id} value={r.id}>
-                    {r.sessions} {t.personalTraining.sessions} — {r.memberPriceKwd} KD (Below 16Y · 45 Min)
-                  </option>
-                ))}
-              </optgroup>
               <optgroup label={t.personalTraining.swimPrivateTitle}>
                 {swimRates.map((r) => (
                   <option key={r.id} value={r.id}>
@@ -825,7 +786,8 @@ export function PersonalTrainingModule() {
                   onChange={(e) => setMemberId(e.target.value)}
                   className="desk-field w-full"
                 >
-                  {members.map((m) => (
+                  <option value="">{t.billing.member}</option>
+                  {members.filter((member) => adultMembers.includes(member) || editingPt?.memberId === member.id).map((m) => (
                     <option key={m.id} value={m.id}>
                       {m.memberCode} — {language === 'ar' ? m.fullNameAr : m.fullNameEn}
                     </option>
@@ -834,6 +796,12 @@ export function PersonalTrainingModule() {
               </div>
             ) : (
               <>
+                <div>
+                  <label htmlFor="pt-walkin-dob" className="mb-1 block text-xs font-medium">{t.members.dob}</label>
+                  <input id="pt-walkin-dob" type="date" value={walkInDob}
+                    max={getKuwaitTodayIso()} onChange={(e) => setWalkInDob(e.target.value)}
+                    className="desk-field w-full" />
+                </div>
                 <div>
                   <label htmlFor="pt-walkin-en" className="block text-xs font-medium mb-1">
                     {t.members.fullNameEn}

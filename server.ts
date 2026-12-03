@@ -27,6 +27,8 @@ async function startServer() {
           await conn.execute('SELECT role FROM role_permissions WHERE 1 = 0');
           await conn.execute('SELECT id FROM locker_assignments WHERE 1 = 0');
           await conn.execute('SELECT request_key FROM complimentary_grants WHERE 1 = 0');
+          await conn.execute('SELECT walk_in_dob FROM pt_assignments WHERE 1 = 0');
+          await conn.execute('SELECT transfer_json FROM membership_history WHERE 1 = 0');
           const duplicateGuards = await conn.execute<{ INDEX_NAME: string }>(
             `SELECT index_name FROM all_indexes
               WHERE owner = SYS_CONTEXT('USERENV', 'CURRENT_SCHEMA') AND uniqueness = 'UNIQUE' AND status = 'VALID'
