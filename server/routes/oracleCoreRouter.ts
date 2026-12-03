@@ -1,3 +1,4 @@
+import { academyAgeGroup } from '../../src/lib/trainingEligibility.ts';
 import { asyncHandler } from '../security/asyncHandler.ts';
 import crypto from 'crypto';
 import type { Response, Router } from 'express';
@@ -685,6 +686,7 @@ export function registerOracleCoreRoutes(router: Router): void {
             walkInNameEn: pt.WALK_IN_NAME_EN || undefined,
             walkInNameAr: pt.WALK_IN_NAME_AR || undefined,
             walkInPhone: pt.WALK_IN_PHONE || undefined,
+            walkInDob: pt.WALK_IN_DOB || undefined,
             category: pt.CATEGORY || undefined,
             sessionDurationMins:
               pt.SESSION_DURATION_MINS != null ? Number(pt.SESSION_DURATION_MINS) : 45,
@@ -722,7 +724,7 @@ export function registerOracleCoreRoutes(router: Router): void {
             discipline: a.DISCIPLINE,
             coachId: a.COACH_ID,
             genderEligibility: a.GENDER_ELIGIBILITY,
-            ageGroup: a.AGE_GROUP || '',
+            ageGroup: academyAgeGroup({ ageGroup: String(a.AGE_GROUP ?? ''), discipline: String(a.DISCIPLINE ?? '') }),
             classesCount: a.CLASSES_COUNT != null ? Number(a.CLASSES_COUNT) : undefined,
             sessionDurationMins:
               a.SESSION_DURATION_MINS != null ? Number(a.SESSION_DURATION_MINS) : undefined,

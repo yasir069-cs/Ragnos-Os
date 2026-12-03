@@ -684,8 +684,12 @@ export function calculateAgeFromDob(
   dob?: string,
   referenceIso = '2026-11-17'
 ): number | null {
-  if (!dob || !/^\d{4}-\d{2}-\d{2}$/.test(dob.trim())) return null;
-  const [by, bm, bd] = dob.trim().split('-').map(Number);
+  const birthDate = dob?.trim();
+  if (!birthDate || !/^\d{4}-\d{2}-\d{2}$/.test(birthDate) ||
+      !/^\d{4}-\d{2}-\d{2}$/.test(referenceIso)) return null;
+  const parsed = new Date(birthDate + 'T00:00:00Z');
+  if (!Number.isFinite(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== birthDate) return null;
+  const [by, bm, bd] = birthDate.split('-').map(Number);
   const [ry, rm, rd] = referenceIso.split('-').map(Number);
   let age = ry - by;
   if (rm < bm || (rm === bm && rd < bd)) {

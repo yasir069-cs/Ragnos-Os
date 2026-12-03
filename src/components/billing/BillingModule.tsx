@@ -1195,7 +1195,7 @@ export function BillingModule() {
                     }}
                     className="desk-field w-full desk-panel"
                   >
-                    {PT_RATE_CARDS.map((r) => (
+                    {PT_RATE_CARDS.filter((tier) => editingReceipt || tier.category !== 'gym_youth').map((r) => (
                       <React.Fragment key={r.id}>
                         <option value={`${r.id}:member`}>
                           {language === 'ar' ? r.labelAr : r.labelEn} ({formatKwd(r.memberPriceKwd, language)})

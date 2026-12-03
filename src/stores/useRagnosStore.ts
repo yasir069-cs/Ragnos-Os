@@ -1,3 +1,4 @@
+import { academyAgeGroup, canEnrollInAcademy, isAdultPtEligible, samePtClientAndStart } from '../lib/trainingEligibility';
 import { create } from 'zustand';
 import {
   GYM_LOGO_PATH,
@@ -644,16 +645,16 @@ function loadInitialState(): PersistedSlice {
                 ? 'Hamad Al-Subaie'
                 : st.fullNameEn === 'Hessa Al-Qabandi'
                   ? 'Saad Al-Qabandi'
-                  : st.fullNameEn === 'Cap. Nahed'
-                    ? 'Cap. Tariq'
+                  : normalizedId === 'staff-tariq' && st.fullNameEn === 'Cap. Tariq'
+                    ? 'Cap. Nahed'
                     : st.fullNameEn;
             const cleanNameAr =
               st.fullNameAr === 'نورة السبيعي'
                 ? 'حمد السبيعي'
                 : st.fullNameAr === 'حصة القبندي'
                   ? 'سعد القبندي'
-                  : st.fullNameAr === 'الكابتن ناهد'
-                    ? 'الكابتن طارق'
+                  : normalizedId === 'staff-tariq' && st.fullNameAr === 'الكابتن طارق'
+                    ? 'الكابتن ناهد'
                     : st.fullNameAr;
             const cleanPhoto =
               st.photoUrl?.includes('female') && fallback?.photoUrl
@@ -703,6 +704,7 @@ function loadInitialState(): PersistedSlice {
             : defaults.academyPrograms
       ).map((a) => ({
         ...a,
+        ageGroup: academyAgeGroup(a),
         coachId: a.coachId === 'staff-nahed' ? 'staff-tariq' : a.coachId,
         genderEligibility: 'men' as const,
       }));
@@ -1290,7 +1292,7 @@ interface RagnosStore extends PersistedSlice {
       format?: ReceiptFormat;
       remarks?: string;
     }
-  ) => { program: AcademyProgram; receipt?: Receipt };
+  ) => { program: AcademyProgram; receipt?: Receipt } | null;
   updateAcademyProgram: (id: string, patch: Partial<AcademyProgram>) => void;
   toggleAcademyProgramActive: (id: string) => void;
   deleteAcademyProgram: (id: string) => void;
@@ -2935,6 +2937,18 @@ export const useRagnosStore = create<RagnosStore>((set, get) => ({
     if (!member && !visitor) {
       return { ok: false, error: 'MEMBER_REQUIRED', message: 'Please select a member.' };
     }
+    const customer = state.members.find((member) => member.id === params.memberId);
+    if (params.purpose === 'academy_program') {
+      const program = state.academyPrograms.find((entry) => entry.id === params.linkedEntityId && entry.isActive);
+      if (!program || !customer || !canEnrollInAcademy(program, customer)) {
+        return { ok: false, error: 'ACADEMY_AGE_INELIGIBLE', message: 'Select a member with an eligible Academy date of birth.' };
+      }
+    }
+    if (params.purpose === 'pt_package' &&
+        (!isAdultPtEligible(customer?.dob) || params.linkedEntityId?.startsWith('pt-rate-youth-'))) {
+      return { ok: false, error: 'PT_AGE_INELIGIBLE', message: 'Select a member aged 18+ for Personal Training.' };
+    }
+
     const itemsSubtotal = roundKwd(
       params.items.reduce(
         (sum, item) => sum + Math.max(0, item.quantity) * Math.max(0, item.unitPriceKwd),
@@ -3372,6 +3386,8 @@ export const useRagnosStore = create<RagnosStore>((set, get) => ({
   assignPtPackage: (data) => {
     const state = get();
     const member = state.members.find((m) => m.id === data.memberId);
+    const dob = data.clientType === 'non_member' ? data.walkInDob : member?.dob;
+    if (data.category === 'gym_youth' || !isAdultPtEligible(dob, data.startDate)) return null;
     const clientNameEn =
       data.clientType === 'non_member'
         ? data.walkInNameEn?.trim() || 'Non-Member Client'
@@ -3483,6 +3499,13 @@ export const useRagnosStore = create<RagnosStore>((set, get) => ({
   },
 
   updatePtPackage: (id, patch) => {
+    const existing = get().personalTraining.find((entry) => entry.id === id);
+    if (!existing) return;
+    const proposed = { ...existing, ...patch };
+    const dob = proposed.clientType === 'non_member' ? proposed.walkInDob
+      : get().members.find((member) => member.id === proposed.memberId)?.dob;
+    if (!samePtClientAndStart(existing, proposed) &&
+        (proposed.category === 'gym_youth' || !isAdultPtEligible(dob, proposed.startDate))) return;
     set((s) => ({
       personalTraining: s.personalTraining.map((pt) => {
         if (pt.id !== id) return pt;
@@ -3862,6 +3885,8 @@ export const useRagnosStore = create<RagnosStore>((set, get) => ({
       ? state.members.find((m) => m.id === initialMemberId)
       : undefined;
 
+    if (initialMemberId && (!enrolledMember || !canEnrollInAcademy(progFields, enrolledMember))) return null;
+
     let generatedReceipt: Receipt | undefined;
     const programId = `aca-${crypto.randomUUID()}`;
 
@@ -3915,6 +3940,7 @@ export const useRagnosStore = create<RagnosStore>((set, get) => ({
 
     const program: AcademyProgram = {
       ...progFields,
+      ageGroup: academyAgeGroup(progFields),
       feeKwd,
       paymentMethod,
       paymentBreakdown,
@@ -3952,6 +3978,7 @@ export const useRagnosStore = create<RagnosStore>((set, get) => ({
         return {
           ...p,
           ...patch,
+          ageGroup: academyAgeGroup({ ...p, ...patch }),
           feeKwd: nextFee,
           paymentMethod: nextMethod,
           paymentBreakdown: nextBreakdown,
@@ -3987,6 +4014,7 @@ export const useRagnosStore = create<RagnosStore>((set, get) => ({
   },
 
   toggleMemberAcademyEnrollment: (programId, memberId) => {
+    const member = get().members.find((entry) => entry.id === memberId);
     set((s) => ({
       academyPrograms: s.academyPrograms.map((prog) => {
         if (prog.id !== programId) return prog;
@@ -3997,7 +4025,7 @@ export const useRagnosStore = create<RagnosStore>((set, get) => ({
             enrolledMemberIds: prog.enrolledMemberIds.filter((id) => id !== memberId),
           };
         }
-        if (prog.enrolledMemberIds.length >= prog.capacity) {
+        if (!prog.isActive || !member || !canEnrollInAcademy(prog, member) || prog.enrolledMemberIds.length >= prog.capacity) {
           return prog;
         }
         return {
@@ -4017,7 +4045,7 @@ export const useRagnosStore = create<RagnosStore>((set, get) => ({
     const state = get();
     const prog = state.academyPrograms.find((p) => p.id === programId);
     const member = state.members.find((m) => m.id === memberId);
-    if (!prog || !member) return null;
+    if (!prog || !member || !prog.isActive || !canEnrollInAcademy(prog, member)) return null;
 
     const existing = state.receipts.find((receipt) => receipt.purpose === 'academy_program' &&
       receipt.linkedEntityId === programId && receipt.memberId === memberId && receipt.status === 'PAID');

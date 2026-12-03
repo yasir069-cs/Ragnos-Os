@@ -428,6 +428,7 @@ export interface PersonalTrainingAssignment {
   walkInNameEn?: string;
   walkInNameAr?: string;
   walkInPhone?: string;
+  walkInDob?: string;
   category?: PtCategory;
   sessionDurationMins?: number;
   trainerId: string;

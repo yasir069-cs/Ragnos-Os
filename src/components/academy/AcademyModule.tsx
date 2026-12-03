@@ -1,3 +1,5 @@
+import { academyAgeGroup, ACADEMY_AGE_GROUPS, canEnrollInAcademy } from '../../lib/trainingEligibility';
+import { PT_RATE_CARDS } from '../../data/mockData';
 import React, { useMemo, useState } from 'react';
 import {
   AlertCircle,
@@ -70,7 +72,8 @@ export function AcademyModule() {
   const [discipline, setDiscipline] = useState('Swimming Pool');
   const [coachId, setCoachId] = useState(coaches[0]?.id ?? staff[0]?.id ?? '');
   const [genderEligibility, setGenderEligibility] = useState<PlanGenderEligibility>('men');
-  const [ageGroup, setAgeGroup] = useState('All Ages');
+  const [ageGroup, setAgeGroup] = useState('Under 18');
+  const [privatePresetId, setPrivatePresetId] = useState('');
   const [classesCount, setClassesCount] = useState('8');
   const [sessionDurationMins, setSessionDurationMins] = useState('45');
   const [scheduleEn, setScheduleEn] = useState('Mon / Wed / Sat · 6:00 – 7:00 PM');
@@ -151,11 +154,12 @@ export function AcademyModule() {
     setDiscipline('Swimming Pool');
     setCoachId(coaches[0]?.id ?? staff[0]?.id ?? '');
     setGenderEligibility('men');
-    setAgeGroup('All Ages');
+    setAgeGroup('Under 18');
+    setPrivatePresetId('');
     setClassesCount('8');
     setSessionDurationMins('45');
-    setScheduleEn('Mon / Wed / Sat · 6:00 – 7:00 PM');
-    setScheduleAr('الإثنين / الأربعاء / السبت · ٦:٠٠ – ٧:٠٠ م');
+    setScheduleEn('');
+    setScheduleAr('');
     setFeeKwd('40.000');
     setCapacity('15');
     setSelectedPm(defaultMethod);
@@ -175,7 +179,8 @@ export function AcademyModule() {
     setDiscipline(prog.discipline);
     setCoachId(prog.coachId);
     setGenderEligibility('men');
-    setAgeGroup(prog.ageGroup);
+    setAgeGroup(academyAgeGroup(prog));
+    setPrivatePresetId('');
     setClassesCount(String(prog.classesCount ?? 8));
     setSessionDurationMins(String(prog.sessionDurationMins ?? 45));
     setScheduleEn(prog.scheduleEn);
@@ -195,6 +200,40 @@ export function AcademyModule() {
     setInitialMemberId('');
     setAddOpen(true);
   };
+
+  const privatePresets = PT_RATE_CARDS.filter((tier) => tier.category !== 'gym_adult');
+  const selectPrivatePreset = (id: string) => {
+    setPrivatePresetId(id);
+    const tier = privatePresets.find((entry) => entry.id === id);
+    if (!tier) return;
+    const swim = tier.category === 'swimming_private';
+    setDiscipline(swim ? 'Private Swimming' : 'Junior Gym Training');
+    setAgeGroup(swim ? 'Under 18' : 'Under 16');
+    setNameEn(tier.labelEn);
+    setNameAr(tier.labelAr);
+    const coach = coaches.find((entry) => swim ? entry.id === 'staff-mekky'
+      : ['staff-nahed', 'staff-tariq'].includes(entry.id));
+    if (coach) setCoachId(coach.id);
+    setClassesCount(String(tier.sessions));
+    setSessionDurationMins('45');
+    setScheduleEn('By appointment');
+    setScheduleAr('حسب الموعد');
+    setFeeKwd(tier.memberPriceKwd.toFixed(3));
+    setIsSplit(false);
+    setCapacity('1');
+    setInitialMemberId('');
+  };
+  const ageProgram = { discipline, ageGroup, genderEligibility };
+  const ageLabel = (program: Pick<AcademyProgram, 'ageGroup' | 'discipline'>) => {
+    const group = academyAgeGroup(program);
+    if (language !== 'ar') return group;
+    if (group === '5–15 yrs') return '٥–١٥ سنة';
+    if (group === 'Under 16') return 'أقل من ١٦ سنة';
+    return 'أقل من ١٨ سنة';
+  };
+  const eligibilityMessage = language === 'ar'
+    ? 'تتطلب الأكاديمية تاريخ ميلاد يطابق الفئة العمرية. التدريب الشخصي متاح من عمر ١٨ سنة.'
+    : 'Academy requires a date of birth within the program’s age range. Ages 18+ can book Personal Training.';
 
   const handleSaveProgram = (e: React.FormEvent) => {
     e.preventDefault();
@@ -239,7 +278,7 @@ export function AcademyModule() {
       discipline: discipline.trim() || 'Fitness',
       coachId,
       genderEligibility,
-      ageGroup: ageGroup.trim() || 'All Ages',
+      ageGroup: academyAgeGroup(ageProgram),
       classesCount: Math.max(1, Math.round(Number(classesCount) || 8)),
       sessionDurationMins: Math.max(15, Math.round(Number(sessionDurationMins) || 45)),
       scheduleEn: scheduleEn.trim(),
@@ -263,6 +302,10 @@ export function AcademyModule() {
         issueReceipt: Boolean(initialMemberId),
         remarks: academyRemarks.trim() || undefined,
       });
+      if (!created) {
+        toast.error(eligibilityMessage);
+        return;
+      }
       toast.success(t.academy.addProgram);
       if (created.receipt) {
         setPreviewReceipt(created.receipt);
@@ -302,7 +345,7 @@ export function AcademyModule() {
           <h1 className="desk-heading">{t.academy.title}</h1>
           <p className="desk-caption tabular-nums flex flex-wrap items-center gap-2">
             <span>
-              {academyPrograms.length} {t.nav.academy}
+              {language === 'ar' ? 'أكاديمية تحت ١٨ سنة' : 'Under-18 Academy'}
             </span>
             <span>·</span>
             <span className="inline-flex items-center gap-1 text-desk-accent font-medium">
@@ -374,7 +417,7 @@ export function AcademyModule() {
                       </td>
                       <td className="py-3 px-2 text-desk-secondary text-[11px]">
                         <div>{row.discipline}</div>
-                        <div className="text-slate-400">({row.ageGroup})</div>
+                        <div className="text-slate-400">({ageLabel(row)})</div>
                       </td>
                       {DAY_COLUMNS.map((d) => {
                         const val = slots[d.key];
@@ -440,7 +483,7 @@ export function AcademyModule() {
                         {language === 'ar' ? prog.nameAr : prog.nameEn}
                       </h2>
                       <div className="text-xs text-[#00AEEF] font-medium">
-                        {prog.discipline} · {prog.ageGroup}
+                        {prog.discipline} · {ageLabel(prog)}
                         {prog.classesCount
                           ? ` · ${prog.classesCount} ${language === 'ar' ? 'حصة' : 'Classes'}`
                           : ''}{' '}
@@ -571,6 +614,22 @@ export function AcademyModule() {
         maxWidth="max-w-2xl"
       >
         <form onSubmit={handleSaveProgram} className="space-y-3">
+          {!editingProgram && (
+            <div>
+              <label htmlFor="academy-private-preset" className="mb-1 block text-xs font-medium">
+                {language === 'ar' ? 'باقات فردية' : 'One-to-one packages'}
+              </label>
+              <select id="academy-private-preset" value={privatePresetId}
+                onChange={(e) => selectPrivatePreset(e.target.value)} className="desk-field w-full">
+                <option value="">{language === 'ar' ? 'برنامج مخصص أو جماعي' : 'Custom or group program'}</option>
+                {privatePresets.map((tier) => (
+                  <option key={tier.id} value={tier.id}>
+                    {language === 'ar' ? tier.labelAr : tier.labelEn} · {formatKwd(tier.memberPriceKwd, language)}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label htmlFor="aca-name-en" className="block text-xs font-medium mb-1">
@@ -675,13 +734,13 @@ export function AcademyModule() {
               <label htmlFor="aca-age" className="block text-xs font-medium mb-1">
                 {t.academy.ageGroup}
               </label>
-              <input
-                id="aca-age"
-                type="text"
-                value={ageGroup}
-                onChange={(e) => setAgeGroup(e.target.value)}
-                className="desk-field w-full"
-              />
+              <select id="aca-age" value={academyAgeGroup(ageProgram)}
+                onChange={(e) => { setAgeGroup(e.target.value); setInitialMemberId(''); }}
+                className="desk-field w-full">
+                {ACADEMY_AGE_GROUPS.map((group) => (
+                  <option key={group} value={group}>{ageLabel({ ageGroup: group, discipline: '' })}</option>
+                ))}
+              </select>
             </div>
             <div>
               <label htmlFor="aca-fee" className="block text-xs font-medium mb-1">
@@ -773,13 +832,14 @@ export function AcademyModule() {
                 >
                   <option value="">{t.academy.noInitialMember}</option>
                   {members
-                    .filter((m) => genderEligibility === 'both' || m.gender === genderEligibility)
+                    .filter((m) => canEnrollInAcademy(ageProgram, m))
                     .map((m) => (
                       <option key={m.id} value={m.id}>
                         {m.memberCode} · {language === 'ar' ? m.fullNameAr : m.fullNameEn}
                       </option>
                     ))}
                 </select>
+                <p className="mt-1 text-xs text-desk-muted">{eligibilityMessage}</p>
               </div>
             )}
 
@@ -931,12 +991,12 @@ export function AcademyModule() {
               )}
             </div>
 
+            <p className="text-xs text-desk-muted">{eligibilityMessage}</p>
             <div className="max-h-64 overflow-y-auto divide-y divide-desk-line rounded-xl border border-desk-line">
               {members
                 .filter(
-                  (m) =>
-                    liveRosterProgram.genderEligibility === 'both' ||
-                    m.gender === liveRosterProgram.genderEligibility
+                  (m) => liveRosterProgram.enrolledMemberIds.includes(m.id) ||
+                    canEnrollInAcademy(liveRosterProgram, m)
                 )
                 .map((m) => {
                   const enrolled = liveRosterProgram.enrolledMemberIds.includes(m.id);
@@ -1005,6 +1065,8 @@ export function AcademyModule() {
                               if (created) {
                                 toast.success(`${created.receiptNumber} · ${m.memberCode}`);
                                 setPreviewReceipt(created);
+                              } else {
+                                toast.error(eligibilityMessage);
                               }
                             } else {
                               toggleMemberAcademyEnrollment(liveRosterProgram.id, m.id);

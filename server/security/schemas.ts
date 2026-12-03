@@ -414,6 +414,7 @@ export const ptAssignmentSchema = z.object({
   walkInNameEn: z.string().trim().max(160).optional().nullable(),
   walkInNameAr: z.string().trim().max(160).optional().nullable(),
   walkInPhone: z.string().trim().max(40).optional().nullable(),
+  walkInDob: z.string().trim().regex(/^\d{4}-\d{2}-\d{2}$/).optional().nullable(),
   category: z.enum(['gym_adult', 'gym_youth', 'swimming_private']).optional().nullable(),
   sessionDurationMins: z.number().int().min(15).max(180).optional().default(45),
   trainerId: z.string().trim().min(1).max(64),
