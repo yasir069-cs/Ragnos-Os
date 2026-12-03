@@ -462,6 +462,7 @@ export async function upgradeMemberViaOracle(
     discountReason?: string;
     paymentMethod: PaymentMethod;
     paymentBreakdown?: PaymentBreakdown;
+    knetCardBrand?: Receipt['knetCardBrand'];
     format: ReceiptFormat;
     idempotencyKey: string;
     note?: string;
@@ -618,6 +619,10 @@ export const oracleSync = {
       method: 'DELETE',
     }),
 
+  updateLockerSize: (id: string, size: LockerUnit['size']) =>
+    apiJsonStrict(`${FUTURE_ORACLE_ENDPOINTS.lockers}/${encodeURIComponent(id)}/size`, {
+      method: 'PATCH', body: JSON.stringify({ size }),
+    }),
   saveLocker: (l: LockerUnit) =>
     apiJsonStrict<LockerUnit>(FUTURE_ORACLE_ENDPOINTS.lockers, {
       method: 'POST', body: JSON.stringify(l),
@@ -698,6 +703,7 @@ export const oracleSync = {
       paymentMethodConfigId?: string;
       paymentMethod?: PaymentMethod;
       paymentBreakdown?: PaymentBreakdown;
+      knetCardBrand?: Receipt['knetCardBrand'];
       isRenewal?: boolean;
       format?: ReceiptFormat;
       idempotencyKey: string;

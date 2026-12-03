@@ -12,8 +12,8 @@ import { isAdultPtEligible } from './trainingEligibility';
 export type OperationsDeskId = 'pt' | 'visitors';
 const id = z.string().max(70).regex(/^[a-zA-Z0-9_-]+$/);
 const text = z.string().trim().min(1).max(160);
-const categories = ['gym_adult', 'swimming_private', 'time_based', 'visit_count'] as const;
-const ptCategories = ['gym_adult', 'swimming_private'] as const;
+const categories = ['gym_adult', 'swimming_private', 'swimming_group', 'time_based', 'visit_count'] as const;
+const ptCategories = ['gym_adult', 'swimming_private', 'swimming_group'] as const;
 const scope = z.enum(['member', 'non_member', 'visitor']);
 const amount = z.number().min(0).max(10000);
 const personSchema = z.object({
@@ -27,7 +27,7 @@ const planSchema = z.object({
 });
 const trainerSchema = z.object({
   nameEn: text, nameAr: text, phone: z.string().trim().max(32),
-  categories: z.array(z.enum(ptCategories)).min(1).max(2), active: z.boolean(),
+  categories: z.array(z.enum(ptCategories)).min(1).max(3), active: z.boolean(),
 });
 const chargeSchema = z.object({
   requestId: id, customerId: id, planId: id, trainerId: id.optional(), startDate: z.iso.date(),
@@ -39,6 +39,7 @@ const chargeSchema = z.object({
 export const operationsCommandSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('customer'), id: id.optional(), fields: personSchema }),
   z.object({ type: z.literal('recover'), id }),
+  z.object({ type: z.literal('convert'), id, memberId: id, memberCode: text }),
   z.object({ type: z.literal('plan'), id: id.optional(), fields: planSchema }),
   z.object({ type: z.literal('trainer'), id: id.optional(), fields: trainerSchema }),
   z.object({ type: z.literal('delete'), entity: z.enum(['plan', 'trainer']), id }),
@@ -53,7 +54,7 @@ export type DeskPlanFields = z.infer<typeof planSchema>;
 export type DeskTrainerFields = z.infer<typeof trainerSchema>;
 export type DeskCategory = DeskPlanFields['category'];
 export type DeskCharge = z.infer<typeof chargeSchema>;
-export type DeskCustomer = DeskCustomerFields & { id: string; createdAt: string; legacyIds: string[] };
+export type DeskCustomer = DeskCustomerFields & { id: string; createdAt: string; legacyIds: string[]; convertedMember?: { id: string; code: string } };
 export type DeskPlan = DeskPlanFields & { id: string };
 export type DeskTrainer = DeskTrainerFields & { id: string };
 export type DeskUse = { id: string; at: string; by: string; endedAt?: string; notes?: string };
@@ -62,6 +63,7 @@ export type DeskPackage = {
   endDate?: string; receiptId: string; visits: DeskUse[]; cancelledAt?: string;
 };
 export type OperationsDesk = {
+  swimmingGroupAdded?: boolean;
   customers: DeskCustomer[]; plans: DeskPlan[]; trainers: DeskTrainer[]; packages: DeskPackage[]; receipts: Receipt[];
   nextCustomer: number; nextPlan: number; nextTrainer: number; nextReceipt: number;
 };
@@ -70,6 +72,7 @@ export type OperationsContext = AcademyDeskContext & { legacy?: DeskCustomerFiel
 export const deskCategoryLabels: Record<DeskCategory, [string, string]> = {
   gym_adult: ['Gym PT', 'التدريب الشخصي'],
   swimming_private: ['Private swimming', 'سباحة خاصة'],
+  swimming_group: ['Swimming group classes', 'حصص سباحة جماعية'],
   time_based: ['Day pass', 'دخول حسب المدة'],
   visit_count: ['Visit pack', 'باقة زيارات'],
 };
@@ -100,8 +103,23 @@ export function createOperationsDesk(key: OperationsDeskId, demo = false): Opera
       id: `PTC-${101 + index}`, nameEn: staff.fullNameEn, nameAr: staff.fullNameAr, phone: '',
       categories: /swim|aquatic|pool/i.test(staff.specialtyEn) ? ['swimming_private'] : ['gym_adult'], active: true,
     })) : [];
-  return { customers: [], plans, trainers, packages: [], receipts: [],
-    nextCustomer: 101, nextPlan: 101, nextTrainer: 101 + trainers.length, nextReceipt: 1001 };
+  return migrateOperationsDesk(key, { customers: [], plans, trainers, packages: [], receipts: [],
+    nextCustomer: 101, nextPlan: 101, nextTrainer: 101 + trainers.length, nextReceipt: 1001 });
+}
+
+export function migrateOperationsDesk(key: OperationsDeskId, state: OperationsDesk): OperationsDesk {
+  if (key !== 'pt' || state.swimmingGroupAdded) return state;
+  const groupPlans = (['member', 'non_member'] as const).flatMap((scope) =>
+    [[8, 40], [12, 50]].map(([units, feeKwd]): DeskPlan => ({
+      id: `pt-swim-group-${units}-${scope}`, scope, category: 'swimming_group', units, duration: 45,
+      nameEn: `Swimming group · ${units} classes`, nameAr: `سباحة جماعية · ${units} حصة`, feeKwd, active: true,
+    })));
+  return {
+    ...state, swimmingGroupAdded: true,
+    plans: [...state.plans, ...groupPlans.filter((entry) => !state.plans.some((plan) => plan.id === entry.id))],
+    trainers: state.trainers.map((trainer) => trainer.categories.includes('swimming_private') &&
+      !trainer.categories.includes('swimming_group') ? { ...trainer, categories: [...trainer.categories, 'swimming_group'] } : trainer),
+  };
 }
 
 export function operationsManager(role: OperationsContext['actor']['role']) {
@@ -122,7 +140,7 @@ export class OperationsDeskError extends Error {}
 function reject(message: string): never { throw new OperationsDeskError(message); }
 
 const cleanName = (value: string) => value.trim().toLowerCase().replace(/\s+/g, ' ');
-const isPt = (category: DeskCategory) => category === 'gym_adult' || category === 'swimming_private';
+const isPt = (category: DeskCategory) => category === 'gym_adult' || category === 'swimming_private' || category === 'swimming_group';
 const matches = (a: DeskCustomerFields, b: DeskCustomerFields) =>
   a.phone === b.phone && (cleanName(a.nameEn) === cleanName(b.nameEn) || Boolean(a.nameAr && b.nameAr && cleanName(a.nameAr) === cleanName(b.nameAr)));
 
@@ -158,6 +176,16 @@ export function updateOperationsDesk(
   if (['plan', 'trainer', 'delete', 'void'].includes(command.type) && !operationsManager(actor.role)) {
     reject('A manager must make this change.');
   }
+  if (command.type === 'convert') {
+    const visitor = state.customers.find((entry) => entry.id === command.id);
+    if (key !== 'visitors' || !visitor) reject('Visitor profile was not found.');
+    if (visitor.convertedMember && visitor.convertedMember.id !== command.memberId) {
+      reject('This visitor is already linked to a gym member.');
+    }
+    return { state: { ...state, customers: replace(state.customers, {
+      ...visitor, convertedMember: { id: command.memberId, code: command.memberCode },
+    }) } };
+  }
   if (command.type === 'customer' || command.type === 'recover') {
     const old = command.type === 'customer' && command.id ? state.customers.find((entry) => entry.id === command.id) : undefined;
     if (command.type === 'customer' && command.id && !old) reject('The original profile could not be found.');
@@ -167,7 +195,7 @@ export function updateOperationsDesk(
     if (!validated.success) reject('This previous record needs a valid name and phone before it can be reused.');
     const phone = normalizeDisplayDigits(validated.data.phone);
     if (!isValidKuwaitPhone(phone)) reject('Enter a valid Kuwait phone number.');
-    if (key === 'pt' && command.type === 'customer' && !isAdultPtEligible(validated.data.dob, today)) {
+    if (key === 'pt' && command.type === 'customer' && validated.data.dob && !isAdultPtEligible(validated.data.dob, today)) {
       reject('Personal Training requires a date of birth showing age 18+.');
     }
     const details = { ...validated.data, phone: normalizeKuwaitPhone(phone) };
@@ -177,7 +205,7 @@ export function updateOperationsDesk(
     const keep = old ?? existing;
     const record = { ...(keep && command.type === 'recover' ? keep : details),
       id: keep?.id ?? `${key === 'pt' ? 'PT' : 'DV'}-${state.nextCustomer}`,
-      createdAt: keep?.createdAt ?? now, legacyIds: command.type === 'recover'
+      createdAt: keep?.createdAt ?? now, convertedMember: keep?.convertedMember, legacyIds: command.type === 'recover'
         ? [...new Set([...(keep?.legacyIds ?? []), command.id])] : keep?.legacyIds ?? [],
     };
     return { state: { ...state, customers: replace(state.customers, record), nextCustomer: state.nextCustomer + (keep ? 0 : 1) }, customerId: record.id };

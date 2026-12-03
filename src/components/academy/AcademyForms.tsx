@@ -11,6 +11,8 @@ import {
 import { useRagnosStore } from '../../stores/useRagnosStore';
 import type { KnetCardBrand } from '../../types/ragnos';
 import { KnetCardBrandSelector, PaymentMethodSelector, usePermittedPaymentMethods } from '../shared/PaymentMethodSelector';
+import { BilingualNameFields } from '../shared/BilingualNameFields';
+import { CivilIdInput, KuwaitPhoneInput } from '../shared/KuwaitInputs';
 import { ModalDialog } from '../shared/UiPrimitives';
 
 export type AcademyEditor =
@@ -53,6 +55,8 @@ export function AcademyEditorDialog({ editor, data, label, busy, submit, close }
   const [category, setCategory] = useState<AcademyCategory>(
     editor.kind === 'plan' ? editor.record?.category ?? 'fitness_sessions' : 'fitness_sessions'
   );
+  const [phone, setPhone] = useState(editor.kind === 'kid' ? editor.record?.guardianPhone ?? '' : editor.kind === 'coach' ? editor.record?.phone ?? '' : '');
+  const [civilId, setCivilId] = useState(editor.kind === 'kid' ? editor.record?.civilId ?? '' : '');
   const [coachId, setCoachId] = useState(editor.kind === 'slot' ? editor.record?.coachId ?? data.coaches[0]?.id ?? '' : '');
   const timetableCoach = data.coaches.find((coach) => coach.id === coachId);
   const titles = {
@@ -71,8 +75,8 @@ export function AcademyEditorDialog({ editor, data, label, busy, submit, close }
     switch (editor.kind) {
       case 'kid':
         command = { type: 'kid', id, kid: {
-          name: value('name'), dob: value('dob'), address: value('address'), guardianName: value('guardianName'),
-          guardianPhone: value('guardianPhone'), gender: value('gender') as AcademyKid['gender'],
+          name: value('name'), nameAr: value('nameAr'), civilId: value('civilId'), dob: value('dob'), address: value('address'), guardianName: value('guardianName'),
+          guardianPhone: value('guardianPhone'), gender: editor.record?.gender ?? 'men',
         } };
         break;
       case 'plan':
@@ -109,20 +113,25 @@ export function AcademyEditorDialog({ editor, data, label, busy, submit, close }
     <form className="space-y-4" onSubmit={handleSubmit}>
       <fieldset disabled={busy} className="grid min-w-0 gap-3 sm:grid-cols-2">
         {editor.kind === 'kid' && <>
-          <Field title={label('Child name', 'اسم الطفل')}><input name="name" required maxLength={160} className="desk-field w-full" defaultValue={kid?.name} /></Field>
+          <BilingualNameFields englishLabel={label('Child name', 'اسم الطفل بالإنجليزية')}
+            arabicLabel={label('Child name in Arabic', 'اسم الطفل بالعربية')} englishName="name" arabicName="nameAr"
+            defaultEnglish={kid?.name} defaultArabic={kid?.nameAr} arabicRequired />
           <Field title={label('Date of birth', 'تاريخ الميلاد')}><input name="dob" type="date" required max={today} className="desk-field w-full" defaultValue={kid?.dob} /></Field>
-          <Field title={label('Gender', 'الجنس')}>
-            <select name="gender" className="desk-field w-full" defaultValue={kid?.gender ?? 'men'}>
-              <option value="men">{label('Boy', 'ولد')}</option><option value="women">{label('Girl', 'بنت')}</option>
-            </select>
-          </Field>
+          <div className="space-y-1">
+            <label htmlFor="academy-child-civil" className="block text-xs font-medium">{label('Civil ID', 'الرقم المدني')} <span className="text-red-500">*</span></label>
+            <CivilIdInput id="academy-child-civil" name="civilId" value={civilId} onChange={setCivilId} required />
+          </div>
           <Field title={label('Guardian name', 'اسم ولي الأمر')}><input name="guardianName" required maxLength={160} className="desk-field w-full" defaultValue={kid?.guardianName} /></Field>
-          <Field title={label('Guardian phone', 'هاتف ولي الأمر')}><input name="guardianPhone" type="tel" dir="ltr" required maxLength={32} className="desk-field w-full" defaultValue={kid?.guardianPhone} /></Field>
+          <div className="space-y-1">
+            <label htmlFor="academy-guardian-phone" className="block text-xs font-medium">{label('Guardian phone', 'هاتف ولي الأمر')} <span className="text-red-500">*</span></label>
+            <KuwaitPhoneInput id="academy-guardian-phone" name="guardianPhone" value={phone} onChange={setPhone} required />
+          </div>
           <Field title={label('Address', 'العنوان')} wide><textarea name="address" required maxLength={240} className="desk-field w-full" defaultValue={kid?.address} /></Field>
         </>}
         {(editor.kind === 'plan' || editor.kind === 'coach') && <>
-          <Field title={label('Name in English', 'الاسم بالإنجليزية')}><input name="nameEn" required maxLength={160} className="desk-field w-full" defaultValue={plan?.nameEn ?? coach?.nameEn} /></Field>
-          <Field title={label('Name in Arabic', 'الاسم بالعربية')}><input name="nameAr" dir="rtl" required maxLength={160} className="desk-field w-full" defaultValue={plan?.nameAr ?? coach?.nameAr} /></Field>
+          <BilingualNameFields englishLabel={label('Name in English', 'الاسم بالإنجليزية')}
+            arabicLabel={label('Name in Arabic', 'الاسم بالعربية')} defaultEnglish={plan?.nameEn ?? coach?.nameEn}
+            defaultArabic={plan?.nameAr ?? coach?.nameAr} arabicRequired />
         </>}
         {editor.kind === 'plan' && <>
           <Field title={label('Plan category', 'نوع الخطة')}>
@@ -138,7 +147,10 @@ export function AcademyEditorDialog({ editor, data, label, busy, submit, close }
           <Field title={label('Maximum age', 'الحد الأقصى للعمر')}><input name="maxAge" type="number" required min="0" max="17" className="desk-field w-full" defaultValue={plan?.maxAge ?? 17} /></Field>
         </>}
         {editor.kind === 'coach' && <>
-          <Field title={label('Phone', 'الهاتف')}><input name="phone" type="tel" dir="ltr" maxLength={32} className="desk-field w-full" defaultValue={coach?.phone} /></Field>
+          <div className="space-y-1">
+            <label htmlFor="academy-coach-phone" className="block text-xs font-medium">{label('Phone', 'الهاتف')}</label>
+            <KuwaitPhoneInput id="academy-coach-phone" name="phone" value={phone} onChange={setPhone} />
+          </div>
           <Field title={label('Role', 'الدور')}>
             <select name="role" className="desk-field w-full" defaultValue={coach?.role ?? 'coach'}>
               <option value="coach">{label('Coach', 'كابتن')}</option><option value="trainer">{label('Trainer', 'مدرب')}</option>

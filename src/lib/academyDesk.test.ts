@@ -8,7 +8,7 @@ import {
 import { summarizeKnetCards } from './gymCalculations';
 import { getDefaultPaymentMethodConfigs } from './modules4to10';
 
-const firstname = { name: 'Test Learner', dob: '2015-01-01', address: 'Salmiya test address',
+const firstname = { name: 'Test Learner', nameAr: 'متدرب اختبار', civilId: '295010100001', dob: '2015-01-01', address: 'Salmiya test address',
   guardianName: 'Test Guardian', guardianPhone: '55550104', gender: 'men' as const };
 const today = '2026-12-03';
 const context: AcademyDeskContext = {
@@ -36,7 +36,9 @@ test('flyer rates stay distinct across fitness, monthly, group swimming and priv
   assert.deepEqual(rates('fitness_monthly'), [[12, 50]]);
   assert.deepEqual(rates('swim_group'), [[8, 40], [12, 50]]);
   assert.deepEqual(rates('swim_private'), [[1, 10], [10, 80], [14, 100], [18, 120]]);
-  assert.equal(state.slots.filter((slot) => slot.coachId === 'AC-103').length, 3);
+  assert.equal(state.slots.filter((slot) => slot.coachId === 'AC-103' && slot.category === 'fitness_monthly').length, 3);
+  assert.deepEqual(state.slots.filter((slot) => slot.coachId === 'AC-103' && slot.category === 'fitness_sessions')
+    .map(({ weekday, start, end }) => [weekday, start, end]), [1, 3, 6].map((weekday) => [weekday, '17:00', '17:45']));
   assert.equal(state.slots.filter((slot) => slot.coachId === 'AC-101').length, 12);
 });
 
@@ -44,8 +46,9 @@ test('Academy admissions reject adults and duplicate kids without using the gym 
   const state = admit();
   assert.equal(state.kids[0].id, 'A-101');
   assert.equal(state.kids[0].guardianPhone, '+965 55550104');
-  assert.throws(() => applyAcademyCommand(state, { type: 'kid', kid: { ...firstname, guardianPhone: '55550105' } }, context), /already has an Academy ID/);
-  assert.throws(() => applyAcademyCommand(state, { type: 'kid', kid: { ...firstname, dob: '2008-12-03' } }, context), /under 18/);
+  assert.throws(() => applyAcademyCommand(state, { type: 'kid', kid: { ...firstname, civilId: '295010100008', guardianPhone: '55550105' } }, context), /already has an Academy ID/);
+  assert.throws(() => applyAcademyCommand(state, { type: 'kid', kid: { ...firstname, name: 'Different Child' } }, context), /Civil ID/);
+  assert.throws(() => applyAcademyCommand(state, { type: 'kid', kid: { ...firstname, civilId: '295010100009', dob: '2008-12-03' } }, context), /under 18/);
   assert.equal(academyStateForRole(state, 'trainer').kids.length, 0);
 });
 
@@ -89,7 +92,7 @@ test('monthly access has no booked attendance and requires KNET brand for the KN
 
 test('private sessions respect coach collisions without fabricating availability', () => {
   let state = admit();
-  state = applyAcademyCommand(state, { type: 'kid', kid: { ...firstname, name: 'Second Learner' } }, context).state;
+  state = applyAcademyCommand(state, { type: 'kid', kid: { ...firstname, name: 'Second Learner', civilId: '295010100002' } }, context).state;
   const input = { kidId: 'A-101', planId: 'AP-107', startDate: today, coachId: 'AC-101', slotIds: [] as string[] };
   assert.throws(() => quoteAcademyPurchase(state, input, context.now), /timetable slot/);
   state = applyAcademyCommand(state, { type: 'slot', slot: {

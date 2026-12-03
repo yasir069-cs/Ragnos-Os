@@ -1614,6 +1614,9 @@ export function registerOracleCoreRoutes(router: Router): void {
             return { errorStatus: 400 as const, errorCode: 'PAYMENT_MISMATCH' };
           }
 
+          if (bd.knetKwd > 0 && !body.knetCardBrand) {
+            return { errorStatus: 400 as const, errorCode: 'KNET_CARD_BRAND_REQUIRED' };
+          }
           const nextRecNum = String(
             Math.max(10000, Number(maxNumRes.rows?.[0]?.MAX_NUM ?? 10000)) + 1
           );
@@ -1677,14 +1680,14 @@ export function registerOracleCoreRoutes(router: Router): void {
                member_gender, membership_start_date, membership_end_date, subtotal_kwd, discount_kwd,
                discount_reason, approved_by, remarks, tax_rate_percent, tax_amount_kwd, locker_deposit_kwd,
                grand_total_kwd, paid_amount_kwd, payment_method, cash_kwd, knet_kwd, card_kwd,
-               bank_transfer_kwd, status, format, created_by_role, created_by_name, gym_snapshot_json
+               bank_transfer_kwd, status, format, created_by_role, created_by_name, gym_snapshot_json, knet_card_brand
              ) VALUES (
                :id, :receiptNumber, :createdAt, :memberId, NULL, 'upgrade', :linkedEntityId,
                :idempotencyKey, :memberNameEn, :memberNameAr, :memberCode, :memberPhone,
                :memberGender, :membershipStartDate, :membershipEndDate, :subtotalKwd, :discountKwd,
                :discountReason, :approvedBy, :remarks, :taxRatePercent, :taxAmountKwd, 0,
                :grandTotalKwd, :paidAmountKwd, :paymentMethod, :cashKwd, :knetKwd, :cardKwd,
-               :bankTransferKwd, 'PAID', :format, :createdByRole, :createdByName, :gymSnapshotJson
+               :bankTransferKwd, 'PAID', :format, :createdByRole, :createdByName, :gymSnapshotJson, :knetCardBrand
              )`,
             {
               id: receiptId,
@@ -1718,6 +1721,7 @@ export function registerOracleCoreRoutes(router: Router): void {
               createdByRole: actor.role,
               createdByName: actor.fullNameEn,
               gymSnapshotJson: JSON.stringify(snapshotObj),
+              knetCardBrand: bd.knetKwd > 0 ? body.knetCardBrand ?? null : null,
             },
             { autoCommit: false }
           );
@@ -1864,6 +1868,7 @@ export function registerOracleCoreRoutes(router: Router): void {
             paidAmountKwd: preview.finalPayableKwd,
             paymentMethod: body.paymentMethod,
             paymentBreakdown: bd,
+            knetCardBrand: bd.knetKwd > 0 ? body.knetCardBrand : undefined,
             status: 'PAID' as const,
             format: body.format,
             createdByRole: actor.role,
@@ -2317,6 +2322,9 @@ export function registerOracleCoreRoutes(router: Router): void {
             };
           }
 
+          if (r.purpose === 'locker_rental') {
+            return { errorStatus: 409 as const, errorCode: 'USE_LOCKERS_MODULE' };
+          }
           if (r.visitorId || r.purpose === 'visitor_pass' || r.purpose === 'academy_program' ||
               (r.purpose === 'pt_package' && !r.memberId)) {
             return { errorStatus: 409 as const, errorCode: 'USE_OPERATIONS_DESK' };

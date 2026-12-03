@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { Connection } from 'oracledb';
-import { getKuwaitDateTime, getDefaultPaymentBreakdown, roundKwd, validatePaymentBreakdown } from '../../src/lib/gymCalculations.ts';
-import { canUserUsePaymentMethod, validateLockerAssignmentEligibility } from '../../src/lib/modules4to10.ts';
+import { getKuwaitDateTime, getKuwaitTodayIso, formatKnetCardLabel, getDefaultPaymentBreakdown, roundKwd, validatePaymentBreakdown } from '../../src/lib/gymCalculations.ts';
+import { canUserUsePaymentMethod, lockerRentalEndDate, memberCanRentLocker, validateLockerAssignmentEligibility } from '../../src/lib/modules4to10.ts';
 import type { LockerAssignmentRecord, LockerPlan, LockerUnit, PaymentMethodConfig, Receipt } from '../../src/types/ragnos.ts';
 import { ApiRouteError } from '../security/asyncHandler.ts';
 import type { SafeAuthUser } from '../security/auth.ts';
@@ -21,7 +21,7 @@ function optionalText(value: unknown): string | undefined {
 
 export function mapLocker(row: Row): LockerUnit {
   return {
-    id: String(row.ID), lockerNumber: String(row.LOCKER_NUMBER), gender: row.GENDER as LockerUnit['gender'],
+    id: String(row.ID), lockerNumber: String(row.LOCKER_NUMBER), size: row.SIZE_CODE === 'big' ? 'big' : 'small', gender: row.GENDER as LockerUnit['gender'],
     status: row.STATUS as LockerUnit['status'], monthlyFeeKwd: Number(row.MONTHLY_FEE_KWD),
     depositKwd: Number(row.DEPOSIT_KWD), assignedMemberId: optionalText(row.ASSIGNED_MEMBER_ID),
     zone: optionalText(row.ZONE_NAME), planId: optionalText(row.PLAN_ID),
@@ -51,6 +51,7 @@ export function mapLockerHistory(row: Row): LockerAssignmentRecord {
 export function mapLockerPlan(row: Row): LockerPlan {
   return {
     id: String(row.ID), nameEn: String(row.NAME_EN), nameAr: String(row.NAME_AR),
+    size: row.SIZE_CODE === 'big' ? 'big' : 'small', durationMonths: row.DURATION_MONTHS == null ? undefined : Number(row.DURATION_MONTHS),
     durationDays: Number(row.DURATION_DAYS), feeKwd: Number(row.FEE_KWD),
     depositKwd: Number(row.DEPOSIT_KWD ?? 0), isActive: Number(row.IS_ACTIVE) === 1,
   };
@@ -61,7 +62,7 @@ export function validateLockerChange(locker: LockerUnit, input: AssignmentInput)
     if (locker.status !== 'occupied' || locker.assignedMemberId !== input.memberId) {
       throw new ApiRouteError(409, 'LOCKER_RENEWAL_OWNER_MISMATCH', 'Only the current holder can renew this locker.');
     }
-    if (locker.endDate && (input.endDate <= locker.endDate || input.startDate < locker.endDate)) {
+    if (locker.endDate && (input.endDate <= locker.endDate || input.startDate <= locker.endDate)) {
       throw new ApiRouteError(409, 'LOCKER_RENEWAL_OVERLAP', 'Renewal must extend the current booking without overlapping it.');
     }
     return;
@@ -69,6 +70,15 @@ export function validateLockerChange(locker: LockerUnit, input: AssignmentInput)
   const check = validateLockerAssignmentEligibility(locker);
   if (!check.ok) {
     throw new ApiRouteError(409, check.errorCode!, 'This locker is occupied or under maintenance.');
+  }
+}
+
+export function validateLockerPlanForBooking(locker: LockerUnit, plan: LockerPlan, input: AssignmentInput): void {
+  if ((locker.size ?? 'small') !== (plan.size ?? 'small')) {
+    throw new ApiRouteError(400, 'LOCKER_SIZE_MISMATCH', 'Choose a plan for this locker size.');
+  }
+  if (plan.durationMonths && lockerRentalEndDate(input.startDate, plan) !== input.endDate) {
+    throw new ApiRouteError(400, 'INVALID_LOCKER_PERIOD', 'The dates must match the selected locker plan.');
   }
 }
 
@@ -89,7 +99,8 @@ export function buildLockerAssignment({
   }
   const feeKwd = roundKwd(plan.feeKwd);
   const discountKwd = roundKwd(Math.min(feeKwd, input.discountKwd));
-  const total = roundKwd(feeKwd - discountKwd);
+  const deposit = input.isRenewal ? 0 : roundKwd(plan.depositKwd ?? 0);
+  const total = roundKwd(feeKwd - discountKwd + deposit);
   const breakdown = isSplit ? input.paymentBreakdown : getDefaultPaymentBreakdown(input.paymentMethod, total);
   if (!breakdown || !validatePaymentBreakdown(total, breakdown).valid) {
     throw new ApiRouteError(400, 'PAYMENT_MISMATCH', 'The split payment must match the locker fee.');
@@ -101,8 +112,13 @@ export function buildLockerAssignment({
   if (buckets.some(([bucket, amount]) => amount > 0 && !permitted.some((method) => method.channelBucket === bucket))) {
     throw new ApiRouteError(403, 'PAYMENT_METHOD_NOT_PERMITTED', 'One of the split payment methods is forbidden.');
   }
-  const labelEn = isSplit ? 'Split Payment' : selected!.nameEn;
-  const labelAr = isSplit ? 'دفع مقسّم' : selected!.nameAr;
+  if (breakdown.knetKwd > 0 && !input.knetCardBrand) {
+    throw new ApiRouteError(400, 'KNET_CARD_BRAND_REQUIRED', 'Select Mastercard or Visa for KNET.');
+  }
+  const labelEn = isSplit ? 'Split Payment' : input.knetCardBrand && breakdown.knetKwd > 0
+    ? formatKnetCardLabel(input.knetCardBrand, 'en') : selected!.nameEn;
+  const labelAr = isSplit ? 'دفع مقسّم' : input.knetCardBrand && breakdown.knetKwd > 0
+    ? formatKnetCardLabel(input.knetCardBrand, 'ar') : selected!.nameAr;
   const timestamp = getKuwaitDateTime().isoTimestamp;
   const receipt: Receipt = {
     id: randomUUID(), receiptNumber, createdAt: timestamp, memberId: input.memberId,
@@ -118,10 +134,11 @@ export function buildLockerAssignment({
     }],
     subtotalKwd: feeKwd, discountKwd, discountReason: discountKwd > 0 ? 'Locker rental discount' : undefined,
     approvedBy: discountKwd > 0 ? actor.fullNameEn : undefined,
-    remarks: input.remarks ?? undefined, taxRatePercent: 0, taxAmountKwd: 0, lockerDepositKwd: 0,
+    remarks: input.remarks ?? undefined, taxRatePercent: 0, taxAmountKwd: 0, lockerDepositKwd: deposit,
     grandTotalKwd: total, paidAmountKwd: total, paymentMethod: input.paymentMethod,
     paymentMethodId: isSplit ? undefined : selected?.id, paymentMethodLabelEn: labelEn,
-    paymentMethodLabelAr: labelAr, paymentBreakdown: breakdown, status: 'PAID',
+    paymentMethodLabelAr: labelAr, paymentBreakdown: breakdown,
+    knetCardBrand: breakdown.knetKwd > 0 ? input.knetCardBrand : undefined, status: 'PAID',
     format: input.format, createdByRole: actor.role, createdByName: actor.fullNameEn, gymSnapshot,
   };
   const assignment: LockerAssignmentRecord = {
@@ -147,6 +164,7 @@ export function assertSameBooking(
       previous.planId !== input.lockerPlanId || previous.startDate !== input.startDate ||
       previous.endDate !== input.endDate || previous.action !== (input.isRenewal ? 'renewed' : 'assigned') ||
       previousReceipt.paymentMethod !== input.paymentMethod ||
+      previousReceipt.knetCardBrand !== input.knetCardBrand ||
       previous.discountKwd !== roundKwd(Math.min(previous.feeKwd, input.discountKwd)) ||
       (input.paymentMethod !== 'split' && input.paymentMethodConfigId &&
         previousReceipt.paymentMethodId !== input.paymentMethodConfigId)) {
@@ -196,7 +214,7 @@ export async function assignOracleLocker(
 ): Promise<{ payload: LockerAssignmentPayload; replay: boolean }> {
   // Lock the member before checking for other lockers. All locker bookings for that member serialize here.
   const member = (await conn.execute<Row>(
-    `SELECT id, member_code, full_name_en, full_name_ar, phone, gender FROM members WHERE id = :id FOR UPDATE`,
+    `SELECT id, member_code, full_name_en, full_name_ar, phone, gender, plan_id, status, start_date, end_date FROM members WHERE id = :id FOR UPDATE`,
     { id: input.memberId }
   )).rows?.[0];
   if (!member) throw new ApiRouteError(404, 'MEMBER_NOT_FOUND', 'Member not found.');
@@ -232,6 +250,12 @@ export async function assignOracleLocker(
     return { payload: { assignment, receipt, locker }, replay: true };
   }
 
+  if (!memberCanRentLocker({
+    planId: String(member.PLAN_ID ?? ''), status: member.STATUS as 'active',
+    startDate: String(member.START_DATE), endDate: String(member.END_DATE),
+  }, getKuwaitTodayIso())) {
+    throw new ApiRouteError(409, 'ACTIVE_MEMBERSHIP_REQUIRED', 'Locker rental requires an active gym membership.');
+  }
   const otherLocker = (await conn.execute<Row>(
     `SELECT locker_number FROM lockers WHERE status = 'occupied' AND assigned_member_id = :memberId
      AND id <> :lockerId FETCH FIRST 1 ROW ONLY`, { memberId: input.memberId, lockerId }
@@ -248,6 +272,8 @@ export async function assignOracleLocker(
     'SELECT * FROM locker_plans WHERE id = :id AND is_active = 1', { id: input.lockerPlanId }
   )).rows?.[0];
   if (!planRow) throw new ApiRouteError(400, 'INVALID_LOCKER_PLAN', 'Select an active locker plan.');
+  const plan = mapLockerPlan(planRow);
+  validateLockerPlanForBooking(locker, plan, input);
   const settings = (await conn.execute<Row>("SELECT * FROM gym_settings WHERE id = 'default'")).rows?.[0];
   const methods = await readPaymentMethods(conn, true);
   const receiptCounter = (await conn.execute<{ MAX_NUM: number }>(
@@ -258,7 +284,7 @@ export async function assignOracleLocker(
       ...input, memberCode: String(member.MEMBER_CODE), memberNameEn: String(member.FULL_NAME_EN),
       memberNameAr: String(member.FULL_NAME_AR), memberPhone: String(member.PHONE), memberGender: locker.gender,
     },
-    locker, plan: mapLockerPlan(planRow), actor, methods,
+    locker, plan, actor, methods,
     receiptNumber: String(Math.max(10000, Number(receiptCounter?.MAX_NUM ?? 0)) + 1),
     gymSnapshot: mapGymSnapshot(settings),
   });

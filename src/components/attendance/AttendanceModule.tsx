@@ -7,18 +7,16 @@ import {
   History,
   RefreshCw,
   ScanLine,
-  Search,
   ShieldAlert,
   TrendingDown,
   TrendingUp,
   User,
   Wifi,
   WifiOff,
-  X,
   XCircle,
 } from 'lucide-react';
 import { useRagnosStore } from '../../stores/useRagnosStore';
-import { getKuwaitDateTime, getKuwaitTodayIso } from '../../lib/gymCalculations';
+import { getKuwaitDateTime, getKuwaitTodayIso, shiftIsoDate } from '../../lib/gymCalculations';
 import {
   buildEnrichedAttendanceEvents,
   computeAttendanceOverviewStats,
@@ -26,6 +24,7 @@ import {
   selectLatestDistinctAccess,
   type EnrichedAttendanceEvent,
 } from '../../lib/modules4to10';
+import { MemberSearchSelect } from '../shared/MemberSearchSelect';
 import { subscribeGateStream } from '../../lib/services/ragnosService';
 
 function formatDisplayDate(iso: string, isAr: boolean): string {
@@ -110,7 +109,10 @@ export const AttendanceModule: React.FC = () => {
   const attendanceLastSyncAt = useRagnosStore((s) => s.attendanceLastSyncAt);
   const refreshAttendanceOverview = useRagnosStore((s) => s.refreshAttendanceOverview);
 
-  const [searchQuery, setSearchQuery] = useState('');
+  const [selectedMemberId, setSelectedMemberId] = useState('');
+  const [range, setRange] = useState<'all' | 'week' | 'month' | 'custom'>('all');
+  const [fromDate, setFromDate] = useState('');
+  const [toDate, setToDate] = useState('');
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [clockNow, setClockNow] = useState<Date>(() => new Date());
 
@@ -149,10 +151,15 @@ export const AttendanceModule: React.FC = () => {
     [enrichedEvents]
   );
 
-  const historyRows = useMemo(
-    () => filterAttendanceHistory(enrichedEvents, searchQuery, 50),
-    [enrichedEvents, searchQuery]
-  );
+  const selectedMember = members.find((member) => member.id === selectedMemberId);
+  const historyRows = useMemo(() => {
+    if (!selectedMemberId) return filterAttendanceHistory(enrichedEvents, '', 50);
+    const from = range === 'week' ? shiftIsoDate(todayIso, -6)
+      : range === 'month' ? shiftIsoDate(todayIso, -29) : range === 'custom' ? fromDate : '';
+    const until = range === 'custom' ? toDate : range === 'all' ? '' : todayIso;
+    return enrichedEvents.filter((entry) => entry.memberId === selectedMemberId &&
+      (!from || entry.date >= from) && (!until || entry.date <= until));
+  }, [enrichedEvents, selectedMemberId, range, todayIso, fromDate, toDate]);
 
   const handleRefresh = async () => {
     setIsRefreshing(true);
@@ -634,58 +641,30 @@ export const AttendanceModule: React.FC = () => {
         )}
       </section>
 
-      {/* Section 3: Find Member Search */}
-      <section className="rounded-xl bg-desk-panel border border-desk-line p-4 sm:p-5">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-3">
-          <div>
-            <h2 className="text-sm font-bold text-desk-ink">
-              {isAr ? 'البحث عن عضو' : 'Find Member'}
-            </h2>
-            <p className="text-xs text-desk-muted">
-              {isAr
-                ? 'ابحث بالاسم أو رقم العضو أو رقم الهاتف'
-                : 'Search by name, member ID or phone number'}
-            </p>
-          </div>
-          {searchQuery.trim() && (
-            <span className="text-xs font-mono text-[#00AEEF] tabular-nums">
-              {isAr
-                ? `${historyRows.length} نتيجة مطابقة`
-                : `${historyRows.length} match${historyRows.length === 1 ? '' : 'es'}`}
-            </span>
-          )}
-        </div>
-
-        <div className="relative">
-          <Search
-            className="w-4 h-4 text-slate-400 absolute start-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
-            aria-hidden="true"
-          />
-          <input
-            type="search"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            aria-label={
-              isAr ? 'البحث عن عضو بالاسم أو الرقم أو الهاتف' : 'Find Member by name, ID or phone'
-            }
-            placeholder={
-              isAr
-                ? 'أدخل الاسم أو رقم العضو أو رقم الهاتف...'
-                : 'Enter name, member ID or phone...'
-            }
-            className="desk-field w-full ps-10 pe-10 text-desk-ink placeholder:text-slate-400 focus:border-[#00AEEF]"
-          />
-          {searchQuery && (
-            <button
-              type="button"
-              onClick={() => setSearchQuery('')}
-              aria-label={isAr ? 'مسح البحث' : 'Clear search'}
-              className="absolute end-3 top-1/2 -translate-y-1/2 p-1 rounded-md text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
-            >
-              <X className="w-4 h-4" />
-            </button>
-          )}
-        </div>
+      <section className="space-y-3 rounded-xl border border-desk-line bg-desk-panel p-4 sm:p-5">
+        <h2 className="text-sm font-semibold">{isAr ? 'البحث عن عضو' : 'Find Member'}</h2>
+        <MemberSearchSelect members={members} selectedId={selectedMemberId} language={language}
+          onSelect={(id) => { setSelectedMemberId(id); setRange('all'); }}
+          label={isAr ? 'البحث عن عضو بالاسم أو الرقم أو الهاتف' : 'Find Member by name, ID or phone'} />
+        {selectedMember && <div className="flex flex-wrap items-end gap-2">
+          {([
+            ['all', isAr ? 'كل السجل' : 'All history'], ['week', isAr ? 'أسبوع' : '1 Week'],
+            ['month', isAr ? 'شهر' : '1 Month'], ['custom', isAr ? 'فترة محددة' : 'Custom'],
+          ] as const).map(([key, title]) => (
+            <button key={key} type="button" aria-pressed={range === key}
+              className={range === key ? 'desk-primary' : 'desk-control'}
+              onClick={() => {
+                if (key === 'custom') { setFromDate((value) => value || shiftIsoDate(todayIso, -6)); setToDate((value) => value || todayIso); }
+                setRange(key);
+              }}>{title}</button>
+          ))}
+          {range === 'custom' && <>
+            <label className="space-y-1 text-xs"><span className="block">{isAr ? 'من' : 'From'}</span>
+              <input type="date" className="desk-field" value={fromDate} max={toDate || todayIso} onChange={(event) => setFromDate(event.target.value)} /></label>
+            <label className="space-y-1 text-xs"><span className="block">{isAr ? 'إلى' : 'To'}</span>
+              <input type="date" className="desk-field" value={toDate} min={fromDate} max={todayIso} onChange={(event) => setToDate(event.target.value)} /></label>
+          </>}
+        </div>}
       </section>
 
       {/* Section 4: Attendance History — Latest 50 Transactions (Strictly Read-Only) */}
@@ -696,7 +675,7 @@ export const AttendanceModule: React.FC = () => {
               {isAr ? 'سجل الحضور' : 'Attendance History'}
             </h2>
             <p className="text-xs text-desk-muted">
-              {isAr ? 'أحدث ٥٠ حركة دخول' : 'Latest 50 transactions'}
+              {selectedMember ? (isAr ? selectedMember.fullNameAr : selectedMember.fullNameEn) : isAr ? 'أحدث ٥٠ حركة دخول' : 'Latest 50 transactions'}
             </p>
           </div>
           <span className="text-xs font-mono font-medium text-desk-muted tabular-nums">
@@ -727,7 +706,7 @@ export const AttendanceModule: React.FC = () => {
                     colSpan={7}
                     className="py-10 px-5 text-center text-sm text-desk-muted"
                   >
-                    {searchQuery.trim()
+                    {selectedMemberId
                       ? isAr
                         ? 'لا توجد سجلات مطابقة للبحث.'
                         : 'No attendance transactions match your search.'
@@ -782,6 +761,7 @@ export const AttendanceModule: React.FC = () => {
                       </td>
                       <td className="py-3 px-4 font-mono text-xs font-semibold text-slate-800 dark:text-slate-200 tabular-nums whitespace-nowrap">
                         {ev.accessTime}
+                        {ev.checkOutTime && <div className="text-[11px] text-desk-muted">{isAr ? 'الخروج' : 'Out'} {ev.checkOutTime}</div>}
                       </td>
                       <td className="py-3 px-4 text-xs text-desk-secondary tabular-nums whitespace-nowrap">
                         {formatDisplayDate(ev.expiryDate, isAr)}
@@ -801,7 +781,7 @@ export const AttendanceModule: React.FC = () => {
         <div className="md:hidden divide-y divide-slate-100 dark:divide-slate-800/80">
           {historyRows.length === 0 ? (
             <div className="py-8 px-4 text-center text-xs text-desk-muted">
-              {searchQuery.trim()
+              {selectedMemberId
                 ? isAr
                   ? 'لا توجد سجلات مطابقة للبحث.'
                   : 'No attendance transactions match your search.'

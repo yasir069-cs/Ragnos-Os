@@ -1,6 +1,7 @@
 import { isProductionRequest } from '../security/runtimeConfig.ts';
 import { ApiRouteError, asyncHandler } from '../security/asyncHandler.ts';
 import type { Response, Router } from 'express';
+import { initialLockerPlans, initialMembers } from '../../src/data/mockData.ts';
 import { getKuwaitDateTime, getKuwaitTodayIso } from '../../src/lib/gymCalculations.ts';
 import {
   canGrantComplimentaryDays,
@@ -8,6 +9,7 @@ import {
   findOccupiedLockerForMember,
   generateDefault100Lockers,
   getDefaultPaymentMethodConfigs,
+  memberCanRentLocker,
   previewComplimentaryDays,
 } from '../../src/lib/modules4to10.ts';
 import type {
@@ -32,18 +34,14 @@ import {
 } from '../security/schemas.ts';
 import {
   assertSameBooking, assignOracleLocker, buildLockerAssignment,
-  mapLockerPlan, releaseOracleLocker, validateLockerChange, type LockerAssignmentPayload,
+  mapLockerPlan, releaseOracleLocker, validateLockerChange, validateLockerPlanForBooking, type LockerAssignmentPayload,
 } from '../services/lockerAssignments.ts';
 import { readPaymentMethods, writePaymentMethod } from '../services/paymentMethods.ts';
 import { queryStaffActivityLogs, recordStaffActivity } from '../services/activityLogService.ts';
 import { executeMemberGateAccessSync } from '../services/zkbioSyncService.ts';
 
-const fallbackLockerPlans: LockerPlan[] = [
-  { id: 'lplan-1m', nameEn: '1 Month Locker Plan', nameAr: 'خطة خزانة شهر واحد', durationDays: 30, feeKwd: 10.0, depositKwd: 5.0, isActive: true },
-  { id: 'lplan-3m', nameEn: '3 Months Locker Plan', nameAr: 'خطة خزانة ٣ أشهر', durationDays: 90, feeKwd: 25.0, depositKwd: 5.0, isActive: true },
-  { id: 'lplan-6m', nameEn: '6 Months Locker Plan', nameAr: 'خطة خزانة ٦ أشهر', durationDays: 180, feeKwd: 45.0, depositKwd: 5.0, isActive: true },
-  { id: 'lplan-12m', nameEn: '12 Months Locker Plan', nameAr: 'خطة خزانة ١٢ شهراً', durationDays: 365, feeKwd: 80.0, depositKwd: 5.0, isActive: true },
-];
+const fallbackLockerPlans: LockerPlan[] = [...initialLockerPlans];
+let fallbackMembers = initialMembers;
 
 const fallbackLockers: LockerUnit[] = generateDefault100Lockers();
 const fallbackLockerAssignments: LockerAssignmentRecord[] = [];
@@ -73,7 +71,9 @@ async function getServerPaymentMethods(): Promise<PaymentMethodConfig[]> {
   return isOracleConnected() ? withConnection((conn) => readPaymentMethods(conn)) : fallbackPaymentMethods;
 }
 
-export function resetModules4to10FallbackForTest(): void {
+export function resetModules4to10FallbackForTest(members: Member[] = initialMembers): void {
+  fallbackMembers = members;
+  fallbackLockerPlans.splice(0, fallbackLockerPlans.length, ...initialLockerPlans);
   fallbackPaymentMethods = getDefaultPaymentMethodConfigs();
   const fresh = generateDefault100Lockers();
   fallbackLockers.splice(0, fallbackLockers.length, ...fresh);
@@ -145,18 +145,18 @@ export function registerModules4to10Routes(router: Router): void {
               `MERGE INTO locker_plans dst
                USING (SELECT :id AS id FROM DUAL) src ON (dst.id = src.id)
                WHEN MATCHED THEN UPDATE SET
-                 name_en = :nameEn, name_ar = :nameAr, duration_days = :durationDays,
+                 name_en = :nameEn, name_ar = :nameAr, duration_days = :durationDays, size_code = :sizeCode, duration_months = :durationMonths,
                  fee_kwd = :feeKwd, deposit_kwd = :depositKwd, is_active = :isActive
                WHEN NOT MATCHED THEN INSERT (
-                 id, name_en, name_ar, duration_days, fee_kwd, deposit_kwd, is_active
+                 id, name_en, name_ar, duration_days, size_code, duration_months, fee_kwd, deposit_kwd, is_active
                ) VALUES (
-                 :id, :nameEn, :nameAr, :durationDays, :feeKwd, :depositKwd, :isActive
+                 :id, :nameEn, :nameAr, :durationDays, :sizeCode, :durationMonths, :feeKwd, :depositKwd, :isActive
                )`,
               {
                 id: p.id,
                 nameEn: p.nameEn,
                 nameAr: p.nameAr,
-                durationDays: p.durationDays,
+                durationDays: p.durationDays, sizeCode: p.size, durationMonths: p.durationMonths ?? null,
                 feeKwd: p.feeKwd,
                 depositKwd: p.depositKwd,
                 isActive: p.isActive ? 1 : 0,
@@ -252,6 +252,10 @@ export function registerModules4to10Routes(router: Router): void {
             return;
           }
 
+          const member = fallbackMembers.find((candidate) => candidate.id === input.memberId);
+          if (!member || !memberCanRentLocker(member, getKuwaitTodayIso())) {
+            throw new ApiRouteError(409, 'ACTIVE_MEMBERSHIP_REQUIRED', 'Locker rental requires an active gym membership.');
+          }
           const existing = findOccupiedLockerForMember(fallbackLockers, input.memberId, lockerId);
           if (existing) {
             throw new ApiRouteError(409, 'MEMBER_ALREADY_HAS_LOCKER',
@@ -260,8 +264,13 @@ export function registerModules4to10Routes(router: Router): void {
           validateLockerChange(locker, input);
           const plan = fallbackLockerPlans.find((entry) => entry.id === input.lockerPlanId && entry.isActive);
           if (!plan) throw new ApiRouteError(400, 'INVALID_LOCKER_PLAN', 'Select an active locker plan.');
+          validateLockerPlanForBooking(locker, plan, input);
           const payload = buildLockerAssignment({
-            input, locker, plan, actor, methods: fallbackPaymentMethods,
+            input: {
+              ...input, memberCode: member.memberCode, memberNameEn: member.fullNameEn,
+              memberNameAr: member.fullNameAr, memberPhone: member.phone, memberGender: locker.gender,
+            },
+            locker, plan, actor, methods: fallbackPaymentMethods,
             receiptNumber: String(10051 + fallbackLockerAssignments.length),
           });
           Object.assign(locker, payload.locker);

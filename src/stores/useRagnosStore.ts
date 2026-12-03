@@ -60,11 +60,13 @@ import {
   roundKwd,
   shiftIsoDate,
   validateManualDiscount,
+  validatePaymentBreakdown,
   type BulkLockerInput,
 } from '../lib/gymCalculations';
 import {
   applyMonotonicGateSyncResult,
-  calculateLockerPlanEndDate,
+  lockerRentalEndDate,
+  memberCanRentLocker,
   canAccessActivityLogs,
   canGrantComplimentaryDays,
   canUserUsePaymentMethod,
@@ -884,7 +886,14 @@ function loadInitialState(): PersistedSlice {
         lockers: normalizedLockers,
         lockerPlans:
           Array.isArray(parsed.lockerPlans) && parsed.lockerPlans.length > 0
-            ? parsed.lockerPlans
+            ? parsed.lockerPlans.some((plan: LockerPlan) => !plan.size)
+              ? [
+                  ...parsed.lockerPlans.map((plan: LockerPlan) => ({
+                    ...plan, ...(defaults.lockerPlans.find((item) => item.id === plan.id) ?? { size: 'small' as const }), isActive: plan.isActive,
+                  })),
+                  ...defaults.lockerPlans.filter((plan) => plan.size === 'big' && !parsed.lockerPlans?.some((item: LockerPlan) => item.id === plan.id)),
+                ]
+              : parsed.lockerPlans
             : defaults.lockerPlans,
         lockerAssignments: Array.isArray(parsed.lockerAssignments)
           ? parsed.lockerAssignments.map((la) => ({
@@ -1070,6 +1079,7 @@ interface RagnosStore extends PersistedSlice {
     paymentMethodLabelEn?: string;
     paymentMethodLabelAr?: string;
     paymentBreakdown?: PaymentBreakdown;
+    knetCardBrand?: Receipt['knetCardBrand'];
     format?: ReceiptFormat;
     idempotencyKey?: string;
     isRenewal?: boolean;
@@ -1141,6 +1151,7 @@ interface RagnosStore extends PersistedSlice {
     paymentMethodLabelEn?: string;
     paymentMethodLabelAr?: string;
     paymentBreakdown?: PaymentBreakdown;
+    knetCardBrand?: Receipt['knetCardBrand'];
     format: ReceiptFormat;
     idempotencyKey: string;
     note?: string;
@@ -1272,8 +1283,10 @@ interface RagnosStore extends PersistedSlice {
   deletePtSessionLog: (logId: string) => void;
 
   // Lockers
+  setLockerSize: (id: string, size: NonNullable<LockerUnit['size']>) => Promise<{ ok: boolean; error?: string }>;
   addLocker: (data: {
     lockerNumber: string;
+    size?: LockerUnit['size'];
     gender: GenderSection;
     zone?: string;
     monthlyFeeKwd: number;
@@ -2405,6 +2418,7 @@ export const useRagnosStore = create<RagnosStore>((set, get) => ({
         discountReason: params.discountReason?.trim() || undefined,
         paymentMethod: params.paymentMethod,
         paymentBreakdown: params.paymentBreakdown,
+        knetCardBrand: params.knetCardBrand,
         format: params.format,
         idempotencyKey: params.idempotencyKey,
         note: params.note,
@@ -2501,6 +2515,7 @@ export const useRagnosStore = create<RagnosStore>((set, get) => ({
       paymentMethodId: params.paymentMethodId,
       paymentMethodLabelEn: params.paymentMethodLabelEn,
       paymentMethodLabelAr: params.paymentMethodLabelAr,
+      knetCardBrand: paymentBreakdown.knetKwd > 0 ? params.knetCardBrand : undefined,
       paymentBreakdown,
       status: 'PAID',
       format: params.format,
@@ -3541,6 +3556,23 @@ export const useRagnosStore = create<RagnosStore>((set, get) => ({
       }
     }
     saveFromState(get());
+  },
+
+  setLockerSize: async (id, size) => {
+    const state = get();
+    const locker = state.lockers.find((entry) => entry.id === id);
+    if (!locker || locker.status === 'occupied') return { ok: false, error: 'Only an unbooked locker can change size.' };
+    if (!['master_key', 'admin', 'manager'].includes(state.auth.role)) return { ok: false, error: 'A manager must set the locker size.' };
+    if (state.oracleMode === 'oracle-live') {
+      const generation = authGeneration;
+      const result = await oracleSync.updateLockerSize(id, size);
+      if (!result.ok || generation !== authGeneration) return { ok: false, error: result.message || 'Locker size could not be saved.' };
+    } else if (!allowStandaloneDemo) {
+      return { ok: false, error: 'Locker service unavailable.' };
+    }
+    set((current) => ({ lockers: current.lockers.map((entry) => entry.id === id ? { ...entry, size } : entry) }));
+    saveFromState(get());
+    return { ok: true };
   },
 
   addLocker: async (data) => {
@@ -5716,6 +5748,7 @@ export const useRagnosStore = create<RagnosStore>((set, get) => ({
   saveLockerPlan: (planInput) => {
     const plan: LockerPlan = {
       id: planInput.id || `lplan-${crypto.randomUUID()}`,
+      size: planInput.size ?? 'small', durationMonths: planInput.durationMonths,
       nameEn: planInput.nameEn.trim(),
       nameAr: planInput.nameAr.trim() || planInput.nameEn.trim(),
       durationDays: Math.max(1, Math.round(planInput.durationDays)),
@@ -5777,7 +5810,7 @@ export const useRagnosStore = create<RagnosStore>((set, get) => ({
     if (!member || !locker) return { ok: false, error: 'Member or locker not found.' };
     const startDate = params.startDate || getKuwaitTodayIso();
     if (!plan) return { ok: false, error: 'Locker plan not found.' };
-    const endDate = params.endDate || calculateLockerPlanEndDate(startDate, plan.durationDays);
+    const endDate = params.endDate || lockerRentalEndDate(startDate, plan);
     const idempotencyKey = params.idempotencyKey ?? crypto.randomUUID();
     const existing = state.receipts.find((receipt) => receipt.idempotencyKey === idempotencyKey);
     if (existing && state.oracleMode !== 'oracle-live') {
@@ -5789,6 +5822,13 @@ export const useRagnosStore = create<RagnosStore>((set, get) => ({
         return { ok: true, receipt: existing, assignment };
       }
       return { ok: false, error: 'This request key belongs to a different booking.' };
+    }
+    if (!memberCanRentLocker(member, getKuwaitTodayIso())) return { ok: false, error: 'Locker rental requires an active gym membership.' };
+    if (!plan.isActive || (locker.size ?? 'small') !== (plan.size ?? 'small')) {
+      return { ok: false, error: 'Choose an active plan for this locker size.' };
+    }
+    if (plan.durationMonths && endDate !== lockerRentalEndDate(startDate, plan)) {
+      return { ok: false, error: 'The dates must match the selected locker plan.' };
     }
     const otherLocker = findOccupiedLockerForMember(state.lockers, member.id, locker.id);
     if (state.oracleMode !== 'oracle-live' && otherLocker) {
@@ -5802,7 +5842,7 @@ export const useRagnosStore = create<RagnosStore>((set, get) => ({
         if (locker.status !== 'occupied' || locker.assignedMemberId !== member.id) {
           return { ok: false, error: 'Only the current holder can renew this locker.' };
         }
-        if (locker.endDate && (endDate <= locker.endDate || startDate < locker.endDate)) {
+        if (locker.endDate && (endDate <= locker.endDate || startDate <= locker.endDate)) {
           return { ok: false, error: 'Renewal must extend the current booking without overlapping it.' };
         }
       } else if (!validateLockerAssignmentEligibility(locker).ok) {
@@ -5835,7 +5875,8 @@ export const useRagnosStore = create<RagnosStore>((set, get) => ({
     }
 
     const discountKwd = roundKwd(Math.max(0, Math.min(plan.feeKwd, params.discountKwd ?? 0)));
-    const netKwd = roundKwd(Math.max(0, plan.feeKwd - discountKwd));
+    const depositKwd = params.isRenewal ? 0 : (plan.depositKwd ?? 0);
+    const netKwd = roundKwd(Math.max(0, plan.feeKwd - discountKwd) + depositKwd);
     const channel: PaymentMethod = params.paymentMethod ?? chosenConfig?.channelBucket ?? 'knet';
     const labelEn = params.paymentMethodLabelEn ?? chosenConfig?.nameEn ?? channel.toUpperCase();
     const labelAr = params.paymentMethodLabelAr ?? chosenConfig?.nameAr ?? labelEn;
@@ -5844,7 +5885,7 @@ export const useRagnosStore = create<RagnosStore>((set, get) => ({
       const apiRes = await oracleSync.assignLockerAtomic(locker.id, {
         memberId: member.id, lockerPlanId: plan.id, startDate, endDate, discountKwd,
         paymentMethodConfigId: chosenConfig?.id, paymentMethod: channel,
-        paymentBreakdown: params.paymentBreakdown, idempotencyKey, isRenewal: params.isRenewal,
+        paymentBreakdown: params.paymentBreakdown, knetCardBrand: params.knetCardBrand, idempotencyKey, isRenewal: params.isRenewal,
         format: params.format ?? state.settings.defaultReceiptFormat,
         remarks: params.remarks?.trim() || undefined,
       });
@@ -5870,6 +5911,11 @@ export const useRagnosStore = create<RagnosStore>((set, get) => ({
     const paymentBreakdown = params.paymentBreakdown
       ? normalizePaymentBreakdown(params.paymentBreakdown)
       : getDefaultPaymentBreakdown(channel, netKwd);
+
+    if (!validatePaymentBreakdown(netKwd, paymentBreakdown).valid) return { ok: false, error: 'Payment amounts must match the locker total.' };
+    if (plan.size && paymentBreakdown.knetKwd > 0 && !params.knetCardBrand) {
+      return { ok: false, error: 'Select Mastercard or Visa for KNET.' };
+    }
 
     const lockerReceipt: Receipt = {
       id: receiptId,
@@ -5900,7 +5946,7 @@ export const useRagnosStore = create<RagnosStore>((set, get) => ({
       remarks: params.remarks?.trim() || undefined,
       taxRatePercent: 0,
       taxAmountKwd: 0,
-      lockerDepositKwd: 0,
+      lockerDepositKwd: depositKwd,
       grandTotalKwd: netKwd,
       paidAmountKwd: netKwd,
       paymentMethod: channel,
@@ -5908,6 +5954,7 @@ export const useRagnosStore = create<RagnosStore>((set, get) => ({
       paymentMethodLabelEn: labelEn,
       paymentMethodLabelAr: labelAr,
       paymentBreakdown,
+      knetCardBrand: paymentBreakdown.knetKwd > 0 ? params.knetCardBrand : undefined,
       status: 'PAID',
       format: params.format ?? state.settings.defaultReceiptFormat ?? '80mm',
       purpose: 'locker_rental',

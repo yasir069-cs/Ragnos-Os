@@ -450,7 +450,7 @@ export interface SystemUser {
   lastLogin: string;
 }
 
-export type PtCategory = 'gym_adult' | 'gym_youth' | 'swimming_private';
+export type PtCategory = 'gym_adult' | 'gym_youth' | 'swimming_private' | 'swimming_group';
 
 export interface PersonalTrainingAssignment {
   id: string;
@@ -487,10 +487,13 @@ export interface PtSessionLog {
   notes: string;
 }
 
+export type LockerSize = 'small' | 'big';
 export type LockerStatus = 'available' | 'occupied' | 'maintenance';
 
 export interface LockerPlan {
   id: string;
+  size?: LockerSize;
+  durationMonths?: number;
   nameEn: string;
   nameAr: string;
   durationDays: number;
@@ -529,6 +532,7 @@ export interface LockerAssignmentRecord {
 
 export interface LockerUnit {
   id: string;
+  size?: LockerSize;
   lockerNumber: string;
   gender: GenderSection;
   zone?: string;

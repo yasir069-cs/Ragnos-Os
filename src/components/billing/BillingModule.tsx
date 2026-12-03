@@ -1120,7 +1120,7 @@ export function BillingModule() {
                   className="desk-field w-full desk-panel"
                 >
                   <option value="membership_renewal">{ar ? 'عضوية' : 'Membership'}</option>
-                  <option value="locker_rental">{t.billing.purposeLocker}</option>
+                  {editingReceipt && <option value="locker_rental">{t.billing.purposeLocker}</option>}
                   {editingReceipt && <option value="visitor_pass">{t.billing.purposeVisitor}</option>}
                   <option value="pt_package">{t.billing.purposePt}</option>
                   {editingReceipt && <option value="academy_program">{t.billing.purposeAcademy}</option>}

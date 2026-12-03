@@ -242,6 +242,7 @@ export const memberUpgradeSchema = z.object({
   discountReason: z.string().trim().max(200).optional().nullable(),
   paymentMethod: paymentMethodSchema.optional().default('knet'),
   paymentBreakdown: paymentBreakdownSchema.optional(),
+  knetCardBrand: z.enum(['mastercard', 'visa']).optional(),
   format: z.enum(['A4', '80mm']).optional().default('A4'),
   idempotencyKey: z.string().trim().min(4).max(120),
   note: z.string().trim().max(400).optional().nullable(),
@@ -425,7 +426,7 @@ export const ptAssignmentSchema = z.object({
   walkInNameAr: z.string().trim().max(160).optional().nullable(),
   walkInPhone: z.string().trim().max(40).optional().nullable(),
   walkInDob: z.string().trim().regex(/^\d{4}-\d{2}-\d{2}$/).optional().nullable(),
-  category: z.enum(['gym_adult', 'gym_youth', 'swimming_private']).optional().nullable(),
+  category: z.enum(['gym_adult', 'gym_youth', 'swimming_private', 'swimming_group']).optional().nullable(),
   sessionDurationMins: z.number().int().min(15).max(180).optional().default(45),
   trainerId: z.string().trim().min(1).max(64),
   packageNameEn: z.string().trim().min(1).max(160),
@@ -459,6 +460,7 @@ export const ptLogSchema = z.object({
 });
 
 export const lockerSchema = z.object({
+  size: z.enum(['small', 'big']).optional().default('small'),
   id: safeId,
   lockerNumber: z.string().trim().min(1).max(32),
   gender: genderSchema,
@@ -705,6 +707,8 @@ export const zktecoPushSchema = z.object({
 
 // Module 5: Locker Plans & Atomic Assignment
 export const lockerPlanSchema = z.object({
+  size: z.enum(['small', 'big']).optional().default('small'),
+  durationMonths: z.number().int().min(1).max(120).optional(),
   id: safeId,
   nameEn: z.string().trim().min(1).max(160),
   nameAr: z.string().trim().min(1).max(160),
@@ -715,6 +719,7 @@ export const lockerPlanSchema = z.object({
 });
 
 export const lockerAssignSchema = z.object({
+  knetCardBrand: z.enum(['mastercard', 'visa']).optional(),
   memberId: safeId,
   memberCode: z.string().trim().min(1).max(40).optional(),
   memberNameEn: z.string().trim().min(1).max(160).optional(),

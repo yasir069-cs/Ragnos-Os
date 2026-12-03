@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import {
-  academyStateForRole, applyAcademyCommand, createAcademyDesk, type AcademyCommand, type AcademyDeskState,
+  academyStateForRole, applyAcademyCommand, createAcademyDesk, migrateAcademyDesk, type AcademyCommand, type AcademyDeskState,
 } from '../../lib/academyDesk';
 import { resolveLiveReceiptSnapshot } from '../../lib/branding';
 import { academyDeskService, standaloneDemoBuild } from '../../lib/services/ragnosService';
@@ -11,7 +11,7 @@ const demoStorage = 'ragnos_academy_desk_v1';
 
 function readDemoAcademy(): AcademyDeskState {
   const saved = localStorage.getItem(demoStorage);
-  return saved ? JSON.parse(saved) as AcademyDeskState : createAcademyDesk();
+  return saved ? migrateAcademyDesk(JSON.parse(saved) as AcademyDeskState) : createAcademyDesk();
 }
 
 export function useAcademyDesk() {

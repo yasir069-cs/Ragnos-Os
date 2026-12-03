@@ -1,7 +1,7 @@
 import type { Router } from 'express';
 import oracledb from 'oracledb';
 import {
-  createOperationsDesk, operationsCommandSchema, OperationsDeskError, operationsStateForRole, updateOperationsDesk,
+  createOperationsDesk, migrateOperationsDesk, operationsCommandSchema, OperationsDeskError, operationsStateForRole, updateOperationsDesk,
   type DeskCustomerFields, type OperationsDesk, type OperationsDeskId,
 } from '../../src/lib/operationsDesk.ts';
 import { withConnection } from '../db/oracle.ts';
@@ -29,7 +29,7 @@ export async function recoverDeskCustomer(key: OperationsDeskId, id: string): Pr
 
 function stateFromRow(row: { PAYLOAD: string | null } | undefined, key: OperationsDeskId) {
   if (!row) throw new ApiRouteError(503, 'OPERATIONS_SCHEMA_UNAVAILABLE', 'Operations storage is not ready.');
-  return row.PAYLOAD ? JSON.parse(row.PAYLOAD) as OperationsDesk : createOperationsDesk(key);
+  return row.PAYLOAD ? migrateOperationsDesk(key, JSON.parse(row.PAYLOAD) as OperationsDesk) : createOperationsDesk(key);
 }
 
 export function registerOperationsDeskRoutes(router: Router) {
@@ -49,9 +49,17 @@ export function registerOperationsDeskRoutes(router: Router) {
         return;
       }
       const actor = req.authUser!;
-      const command = parsed.data;
+      let command = parsed.data;
       if (actor.role === 'trainer' && (key !== 'pt' || command.type !== 'entry')) {
         throw new ApiRouteError(403, 'FORBIDDEN', 'Front-desk access is required.');
+      }
+      if (command.type === 'convert') {
+        const id = command.memberId;
+        const member = await withConnection(async (conn) => (await conn.execute<{ MEMBER_CODE: string }>(
+          'SELECT member_code FROM members WHERE id = :id', { id }
+        )).rows?.[0]);
+        if (key !== 'visitors' || !member) throw new ApiRouteError(404, 'MEMBER_NOT_FOUND', 'Gym member was not found.');
+        command = { ...command, memberCode: String(member.MEMBER_CODE) };
       }
       const legacy = command.type === 'recover' ? await recoverDeskCustomer(key, command.id) : undefined;
       const payment = command.type === 'charge' ? await readDeskPaymentContext(actor) : {

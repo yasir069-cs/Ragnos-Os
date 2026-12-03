@@ -728,16 +728,16 @@ export function registerOracleOperationsRoutes(router: Router): void {
             `MERGE INTO lockers dst
              USING (SELECT :id AS id FROM DUAL) src ON (dst.id = src.id)
              WHEN MATCHED THEN UPDATE SET
-               locker_number = :lockerNumber, gender = :gender, status = :status,
+               locker_number = :lockerNumber, gender = :gender, status = :status, size_code = :sizeCode,
                monthly_fee_kwd = :monthlyFeeKwd, deposit_kwd = :depositKwd, zone_name = :zone
                WHERE dst.status <> 'occupied'
              WHEN NOT MATCHED THEN INSERT (
-               id, locker_number, gender, status, monthly_fee_kwd, deposit_kwd, zone_name
+               id, locker_number, gender, status, size_code, monthly_fee_kwd, deposit_kwd, zone_name
              ) VALUES (
-               :id, :lockerNumber, :gender, :status, :monthlyFeeKwd, :depositKwd, :zone
+               :id, :lockerNumber, :gender, :status, :sizeCode, :monthlyFeeKwd, :depositKwd, :zone
              )`,
             {
-              id: l.id, lockerNumber: l.lockerNumber.toUpperCase(), gender: l.gender, status: l.status,
+              id: l.id, lockerNumber: l.lockerNumber.toUpperCase(), gender: l.gender, status: l.status, sizeCode: l.size,
               monthlyFeeKwd: l.monthlyFeeKwd, depositKwd: l.depositKwd, zone: l.zone ?? null,
             },
             { autoCommit: true }
@@ -783,16 +783,16 @@ export function registerOracleOperationsRoutes(router: Router): void {
                 `MERGE INTO lockers dst
                  USING (SELECT :lockerNumber AS locker_number FROM DUAL) src
                     ON (UPPER(dst.locker_number) = src.locker_number)
-                 WHEN NOT MATCHED THEN INSERT (id, locker_number, gender, status, zone_name, monthly_fee_kwd, deposit_kwd)
-                 VALUES (:id, :lockerNumber, :gender, :status, :zone, :monthlyFeeKwd, :depositKwd)`,
+                 WHEN NOT MATCHED THEN INSERT (id, locker_number, gender, status, size_code, zone_name, monthly_fee_kwd, deposit_kwd)
+                 VALUES (:id, :lockerNumber, :gender, :status, :sizeCode, :zone, :monthlyFeeKwd, :depositKwd)`,
                 {
-                  id: locker.id, lockerNumber, gender: locker.gender, status, zone: locker.zone ?? null,
+                  id: locker.id, lockerNumber, gender: locker.gender, status, sizeCode: locker.size, zone: locker.zone ?? null,
                   monthlyFeeKwd: locker.monthlyFeeKwd, depositKwd: locker.depositKwd,
                 }
               );
               if (result.rowsAffected === 1) {
                 inserted.push({
-                  id: locker.id, lockerNumber, gender: locker.gender, status, zone: locker.zone,
+                  id: locker.id, lockerNumber, gender: locker.gender, status, size: locker.size, zone: locker.zone,
                   monthlyFeeKwd: locker.monthlyFeeKwd, depositKwd: locker.depositKwd,
                 });
               }
@@ -842,6 +842,27 @@ export function registerOracleOperationsRoutes(router: Router): void {
       } catch {
         res.status(500).json({ ok: false, error: 'LOCKER_DELETE_FAILED' });
       }
+    })
+  );
+
+  router.patch('/lockers/:id/size', requireAuth, requireCsrf, requireSection('lockers'),
+    requireRoles('master_key', 'admin', 'manager'), asyncHandler(async (req, res) => {
+      const { size } = req.body ?? {};
+      const { id } = req.params;
+      if (!isValidIdParam(id) || (size !== 'small' && size !== 'big')) {
+        res.status(400).json({ ok: false, error: 'INVALID_LOCKER_SIZE' });
+        return;
+      }
+      if (!ensureOracleAvailable(res)) return;
+      const updated = await withConnection((conn) => conn.execute(
+        "UPDATE lockers SET size_code = :size WHERE id = :id AND status <> 'occupied'",
+        { id, size }, { autoCommit: true }
+      ));
+      if (!updated.rowsAffected) {
+        res.status(409).json({ ok: false, message: 'Only an unbooked locker can change size.' });
+        return;
+      }
+      res.json({ ok: true });
     })
   );
 

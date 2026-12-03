@@ -1060,6 +1060,7 @@ export function formatCsvCell(value: string | number | undefined): string {
 }
 
 export interface BulkLockerInput {
+  size?: LockerUnit['size'];
   prefix: string;
   startIndex: number;
   endIndex: number;
@@ -1110,6 +1111,7 @@ export function generateBulkLockers(input: BulkLockerInput): BulkLockerResult {
       id: `loc-${stamp}-${i}`,
       lockerNumber,
       gender: input.gender,
+      size: input.size ?? 'small',
       status: 'available',
       monthlyFeeKwd,
       depositKwd,

@@ -29,6 +29,7 @@ Use the Oracle 26ai Free pluggable database for local testing. Use a designated 
    @database/13_training_age.sql
    @database/14_member_workflows.sql
    @database/15_receipt_knet_card_brand.sql
+   @database/18_locker_sizes_and_pt_swimming.sql
    ```
 
    Migration 07 targets older installations. The current base schema already includes its objects. Migration 08 is a one-time upgrade. Compare the schema objects and constraints with the migration history before applying any missing script to an existing service.

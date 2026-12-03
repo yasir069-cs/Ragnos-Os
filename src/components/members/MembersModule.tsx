@@ -66,9 +66,13 @@ import type {
   ReceiptFormat,
   ReferralSource,
 } from '../../types/ragnos';
+import { suggestArabicText } from '../../lib/arabicTransliterate';
+import { useVisitorConversion, type VisitorConversion } from '../../stores/visitorConversion';
+import { nextArabicSuggestion } from '../shared/BilingualNameFields';
 import { ArabicSuggestHelper } from '../shared/ArabicSuggestHelper';
 import { CivilIdInput, KuwaitPhoneInput } from '../shared/KuwaitInputs';
 import {
+  KnetCardBrandSelector,
   PaymentMethodSelector,
   usePermittedPaymentMethods,
 } from '../shared/PaymentMethodSelector';
@@ -212,6 +216,7 @@ export function MembersModule() {
   const [upgradeDiscountKwd, setUpgradeDiscountKwd] = useState('0');
   const [upgradeDiscountReason, setUpgradeDiscountReason] = useState('');
   const [upgradeRemarks, setUpgradeRemarks] = useState('');
+  const [upgradeCardBrand, setUpgradeCardBrand] = useState<Receipt['knetCardBrand']>();
   const [upgradeSelectedPm, setUpgradeSelectedPm] = useState<PaymentMethodConfig | null>(defaultMethod);
   const [upgradeIsSplit, setUpgradeIsSplit] = useState(false);
   const [upgradeSplitBreakdown, setUpgradeSplitBreakdown] = useState<PaymentBreakdown>({
@@ -277,7 +282,11 @@ export function MembersModule() {
   const isTrainer = auth.role === 'trainer';
   const canModifyMembers = auth.role !== 'trainer';
 
+  const [conversion, setConversion] = useState<VisitorConversion>();
+  const pendingConversion = useVisitorConversion((state) => state.pending);
+
   const openAddModal = () => {
+    setConversion(undefined);
     const todayNow = getKuwaitTodayIso();
     setEditingMember(null);
     setFullNameEn('');
@@ -301,7 +310,20 @@ export function MembersModule() {
     setFormModalOpen(true);
   };
 
+  useEffect(() => {
+    if (!pendingConversion || !canModifyMembers) return;
+    openAddModal();
+    setConversion(pendingConversion);
+    setFullNameEn(pendingConversion.nameEn);
+    setFullNameAr(pendingConversion.nameAr || suggestArabicText(pendingConversion.nameEn));
+    setPhone(pendingConversion.phone);
+    setDob(pendingConversion.dob ?? '');
+    setAddress(pendingConversion.address ?? '');
+    useVisitorConversion.getState().setPending();
+  }, [pendingConversion, canModifyMembers]);
+
   const openEditModal = (m: Member) => {
+    setConversion(undefined);
     const todayNow = getKuwaitTodayIso();
     setEditingMember(m);
     setFullNameEn(m.fullNameEn);
@@ -352,6 +374,7 @@ export function MembersModule() {
     setUpgradeDiscountReason('');
     setUpgradeRemarks('');
     setUpgradeSelectedPm(defaultMethod);
+    setUpgradeCardBrand(undefined);
     setUpgradeIsSplit(false);
     setUpgradeSplitBreakdown(
       getDefaultPaymentBreakdown(defaultMethod?.channelBucket ?? 'knet', chosen?.priceKwd ?? 0)
@@ -514,6 +537,10 @@ export function MembersModule() {
       );
       return;
     }
+    if (effectiveUpgradeBreakdown.knetKwd > 0 && !upgradeCardBrand) {
+      setUpgradeError(ar ? 'اختر نوع بطاقة كي نت.' : 'Select Mastercard or Visa for KNET.');
+      return;
+    }
     if (!upgradePaymentValidation.valid) {
       setUpgradeError(t.billing.paymentMismatchError);
       return;
@@ -539,6 +566,7 @@ export function MembersModule() {
         paymentMethodLabelEn: upgradeIsSplit ? undefined : chosenPm?.nameEn,
         paymentMethodLabelAr: upgradeIsSplit ? undefined : chosenPm?.nameAr,
         paymentBreakdown: effectiveUpgradeBreakdown,
+        knetCardBrand: effectiveUpgradeBreakdown.knetKwd > 0 ? upgradeCardBrand : undefined,
         format: upgradeFormat,
         idempotencyKey: upgradeIdemKeyRef.current || freshUpgradeKey(liveUpgradeTarget.id),
       });
@@ -572,6 +600,21 @@ export function MembersModule() {
   const memberSaveInFlight = useRef(false);
   const handleSaveMember = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (memberSaveInFlight.current) return;
+    if (conversion?.savedMember) {
+      memberSaveInFlight.current = true;
+      try {
+        await conversion.link(conversion.savedMember);
+        setConversion(undefined);
+        setFormModalOpen(false);
+        toast.success(ar ? 'تم ربط سجل الزائر بالعضوية' : 'Visitor linked to the gym member.');
+      } catch (error) {
+        toast.error(error instanceof Error ? error.message : 'Visitor record could not be linked.');
+      } finally {
+        memberSaveInFlight.current = false;
+      }
+      return;
+    }
     const effectiveStartDate = startDate || getKuwaitTodayIso();
     const editCivilId = !editingMember || canViewUnmaskedCivilId;
     if (nationalityRegion === 'other' && !nationality.trim()) {
@@ -647,6 +690,16 @@ export function MembersModule() {
         if (!saved) {
           setFormErrors({ civilId: language === 'ar' ? 'هذا الرقم المدني مسجل لعضو آخر.' : 'This Civil ID is already registered.' });
           return;
+        }
+        if (conversion) {
+          setConversion({ ...conversion, savedMember: saved });
+          try {
+            await conversion.link(saved);
+          } catch {
+            toast.error(ar ? 'حُفظ العضو. اضغط حفظ مرة أخرى لربط سجل الزائر.' : 'Member saved. Select Save again to link the visitor record.');
+            return;
+          }
+          setConversion(undefined);
         }
         toast.success(
           language === 'ar' ? 'تم تسجيل العضو الجديد' : `Added member ${parsed.data.fullNameEn}`
@@ -949,7 +1002,6 @@ export function MembersModule() {
                               <bdi>{language === 'ar' ? m.fullNameAr : m.fullNameEn}</bdi>
                             </div>
                             <div className="text-[11px] text-desk-muted">
-                              {t.common[m.gender]} ·{' '}
                               {language === 'ar'
                                 ? ({ Kuwaiti: 'كويتي', Egyptian: 'مصري', Saudi: 'سعودي', Lebanese: 'لبناني', Jordanian: 'أردني', Indian: 'هندي' }[
                                     m.nationality
@@ -1100,7 +1152,6 @@ export function MembersModule() {
             { label: t.members.fullNameAr, value: member.fullNameAr },
             { label: t.members.phone, value: member.phone },
             { label: t.members.civilId, value: maskCivilIdWithPermission(member.civilId, auth.role, canViewUnmaskedCivilId) },
-            { label: t.members.gender, value: t.common[member.gender] },
             { label: t.members.nationality, value: member.nationality },
             { label: t.members.dob, value: member.dob && age !== null ? `${member.dob} (${age})` : member.dob },
             { label: t.members.occupation, value: member.occupation },
@@ -1357,7 +1408,10 @@ export function MembersModule() {
                 required
                 type="text"
                 value={fullNameEn}
-                onChange={(e) => setFullNameEn(e.target.value)}
+                onChange={(e) => {
+                  setFullNameAr(nextArabicSuggestion(fullNameEn, e.target.value, fullNameAr));
+                  setFullNameEn(e.target.value);
+                }}
                 className="desk-field w-full"
               />
               {formErrors.fullNameEn && (
@@ -1410,21 +1464,6 @@ export function MembersModule() {
               {formErrors.civilId && (
                 <p className="text-[11px] text-red-500 mt-1">{formErrors.civilId}</p>
               )}
-            </div>
-
-            <div>
-              <label htmlFor="m-gender" className="block text-xs font-medium mb-1">
-                {t.members.gender}
-              </label>
-              <select
-                id="m-gender"
-                value={gender}
-                onChange={(e) => setGender(e.target.value as GenderSection)}
-                className="desk-field w-full"
-              >
-                <option value="men">{t.common.men}</option>
-                <option value="women">{t.common.women}</option>
-              </select>
             </div>
 
             <div>
@@ -2272,13 +2311,16 @@ export function MembersModule() {
                   <PaymentMethodSelector
                     amountKwd={upgradePreview.finalPayableKwd}
                     selectedMethodId={upgradeSelectedPm?.id ?? ''}
-                    onSelectMethod={(m) => setUpgradeSelectedPm(m)}
+                    onSelectMethod={(m) => { setUpgradeSelectedPm(m); if (m.channelBucket !== 'knet') setUpgradeCardBrand(undefined); }}
                     allowSplit={true}
                     isSplit={upgradeIsSplit}
                     onToggleSplit={(split) => setUpgradeIsSplit(split)}
                     splitBreakdown={effectiveUpgradeBreakdown}
                     onChangeSplitBreakdown={(next) => setUpgradeSplitBreakdown(next)}
                   />
+                  {effectiveUpgradeBreakdown.knetKwd > 0 && (
+                    <KnetCardBrandSelector name="upgrade-knet" value={upgradeCardBrand} onChange={setUpgradeCardBrand} />
+                  )}
                 </div>
                 <div>
                   <label htmlFor="upg-remarks" className="block text-xs font-medium mb-1">

@@ -16,6 +16,7 @@ import type {
   UserRole,
 } from '../types/ragnos';
 import {
+  addCalendarMonthsInclusive,
   calculatePlanPeriod,
   formatPaymentBreakdownText,
   roundKwd,
@@ -61,6 +62,7 @@ export interface EnrichedAttendanceEvent {
   phone: string;
   date: string;
   accessTime: string; // HH:mm:ss
+  checkOutTime?: string;
   sortKey: string; // YYYY-MM-DDTHH:mm:ss
   expiryDate: string;
   daysLeft: number | null;
@@ -167,6 +169,7 @@ export function buildEnrichedAttendanceEvents(
         phone: linked?.phone || r.memberPhone || '—',
         date: r.date,
         accessTime,
+        checkOutTime: r.checkOutTime ? normalizeTimeWithSeconds(r.checkOutTime) : undefined,
         sortKey: `${r.date}T${accessTime}`,
         expiryDate,
         daysLeft,
@@ -313,6 +316,15 @@ export function filterAttendanceHistory(
 /* ============================================================================
  * MODULE 5 — LOCKER PLANS, VISUAL MAP, CONCURRENCY GUARD & LOCKER REPORT
  * ============================================================================ */
+
+export function lockerRentalEndDate(startDate: string, plan: Pick<LockerPlan, 'durationDays' | 'durationMonths'>): string {
+  return plan.durationMonths ? addCalendarMonthsInclusive(startDate, plan.durationMonths)
+    : calculateLockerPlanEndDate(startDate, plan.durationDays);
+}
+
+export function memberCanRentLocker(member: Pick<Member, 'planId' | 'status' | 'startDate' | 'endDate'>, today: string) {
+  return Boolean(member.planId) && member.status === 'active' && member.startDate <= today && member.endDate >= today;
+}
 
 export function calculateLockerPlanEndDate(startDate: string, durationDays: number): string {
   const safeDays = Math.max(1, Math.round(durationDays));

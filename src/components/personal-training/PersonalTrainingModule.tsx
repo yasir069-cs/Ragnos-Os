@@ -37,12 +37,13 @@ import type {
 import { ReceiptPreviewModal } from '../billing/ReceiptPreviewModal';
 import { ArabicSuggestHelper } from '../shared/ArabicSuggestHelper';
 import { KnetCardBrandSelector, PaymentMethodSelector, usePermittedPaymentMethods } from '../shared/PaymentMethodSelector';
+import { MemberSearchSelect } from '../shared/MemberSearchSelect';
 import { ConfirmModal, EmptyState, ModalDialog, StatusText } from '../shared/UiPrimitives';
 
 import { OperationsDeskPanel } from '../operations/OperationsDeskPanel';
 import { useOperationsDesk } from '../operations/useOperationsDesk';
 
-type MemberRate = PtRateTier & { duration: number };
+type MemberRate = Omit<PtRateTier, 'category'> & { category: PtCategory; duration: number };
 
 export function PersonalTrainingModule() {
   const controller = useOperationsDesk('pt');
@@ -109,8 +110,6 @@ function MemberPersonalTraining({ catalogue }: { catalogue: DeskPlan[] }) {
   const [packageNameAr, setPackageNameAr] = useState('١٢ جلسة (تدريب شخصي · ٤٥ دقيقة)');
   const [totalSessions, setTotalSessions] = useState('12');
   const [priceKwd, setPriceKwd] = useState('100.000');
-  const [goalEn, setGoalEn] = useState('Strength & Body Conditioning');
-  const [goalAr, setGoalAr] = useState('القوة واللياقة البدنية');
   const [ptRemarks, setPtRemarks] = useState('');
   const { permitted: permittedPaymentMethods, defaultMethod, hasPermittedMethod } =
     usePermittedPaymentMethods();
@@ -134,7 +133,7 @@ function MemberPersonalTraining({ catalogue }: { catalogue: DeskPlan[] }) {
   const [confirmDeleteLog, setConfirmDeleteLog] = useState<PtSessionLog | null>(null);
 
   const rates: MemberRate[] = catalogue.filter((entry) => entry.scope === 'member' && entry.active).map((entry) => ({
-    id: entry.id, category: entry.category === 'swimming_private' ? 'swimming_private' : 'gym_adult',
+    id: entry.id, category: entry.category === 'time_based' || entry.category === 'visit_count' ? 'gym_adult' : entry.category,
     labelEn: entry.nameEn, labelAr: entry.nameAr, sessions: entry.units, memberPriceKwd: entry.feeKwd,
     duration: entry.duration,
   }));
@@ -144,6 +143,7 @@ function MemberPersonalTraining({ catalogue }: { catalogue: DeskPlan[] }) {
     ? 'التدريب الشخصي للبالغين من عمر ١٨ سنة. يرجى إدخال تاريخ الميلاد أو استخدام الأكاديمية للناشئين.'
     : 'Personal Training requires a date of birth showing age 18+. Younger clients can enroll in Academy.';
   const swimRates = rates.filter((r) => r.category === 'swimming_private');
+  const groupRates = rates.filter((r) => r.category === 'swimming_group');
 
   const numericPrice = roundKwd(Math.max(0, Number(priceKwd) || 0));
   const activeChannel = isSplit
@@ -169,8 +169,6 @@ function MemberPersonalTraining({ catalogue }: { catalogue: DeskPlan[] }) {
     setPriceKwd(tier.memberPriceKwd.toFixed(3));
     setPackageNameEn(tier.labelEn);
     setPackageNameAr(tier.labelAr);
-    setGoalEn(tier.category === 'swimming_private' ? 'Private Swimming Technique' : 'Strength & Conditioning');
-    setGoalAr(tier.category === 'swimming_private' ? 'تدريب سباحة خاص' : 'القوة واللياقة البدنية');
     setIsSplit(false);
     setKnetCardBrand(undefined);
     setPaymentBreakdown(getDefaultPaymentBreakdown(selectedPm?.channelBucket ?? defaultMethod?.channelBucket ?? 'knet', tier.memberPriceKwd));
@@ -179,8 +177,8 @@ function MemberPersonalTraining({ catalogue }: { catalogue: DeskPlan[] }) {
   const openAssignFromRate = (tier: MemberRate) => {
     setEditingPt(null);
     setPtRemarks('');
-    setMemberId(members.find((entry) => isAdultPtEligible(entry.dob))?.id ?? '');
-    setTrainerId((tier.category === 'swimming_private'
+    setMemberId('');
+    setTrainerId((tier.category !== 'gym_adult'
       ? trainers.find((entry) => entry.id === 'staff-mekky')?.id : undefined) ?? trainers[0]?.id ?? '');
     setSelectedPm(defaultMethod);
     applyTierPreset(tier);
@@ -198,8 +196,6 @@ function MemberPersonalTraining({ catalogue }: { catalogue: DeskPlan[] }) {
     setPackageNameAr(pt.packageNameAr);
     setTotalSessions(String(pt.totalSessions));
     setPriceKwd(pt.priceKwd.toFixed(3));
-    setGoalEn(pt.goalEn);
-    setGoalAr(pt.goalAr);
     const bd = pt.paymentBreakdown
       ? normalizePaymentBreakdown(pt.paymentBreakdown)
       : getDefaultPaymentBreakdown(pt.paymentMethod ?? 'knet', pt.priceKwd);
@@ -257,8 +253,8 @@ function MemberPersonalTraining({ catalogue }: { catalogue: DeskPlan[] }) {
       totalSessions: sessions,
       priceKwd: price,
       startDate: editingPt?.startDate ?? getKuwaitTodayIso(),
-      goalEn: goalEn.trim() || 'General Fitness',
-      goalAr: goalAr.trim() || 'لياقة عامة',
+      goalEn: editingPt?.goalEn ?? '',
+      goalAr: editingPt?.goalAr ?? '',
       paymentMethod: effectiveMethod,
       paymentBreakdown: effectiveBreakdown,
     };
@@ -390,7 +386,6 @@ function MemberPersonalTraining({ catalogue }: { catalogue: DeskPlan[] }) {
                     </div>
                     <div className="flex items-center gap-1.5">
                       <Dumbbell className="h-3.5 w-3.5 text-slate-400" />
-                      <span>{language === 'ar' ? pt.goalAr : pt.goalEn}</span>
                     </div>
                   </div>
 
@@ -606,6 +601,11 @@ function MemberPersonalTraining({ catalogue }: { catalogue: DeskPlan[] }) {
                   </option>
                 ))}
               </optgroup>
+              <optgroup label={language === 'ar' ? 'حصص سباحة جماعية' : 'Swimming group classes'}>
+                {groupRates.map((rate) => <option key={rate.id} value={rate.id}>
+                  {language === 'ar' ? rate.labelAr : rate.labelEn} · {formatKwd(rate.memberPriceKwd, language)}
+                </option>)}
+              </optgroup>
             </select>
           </div>
 
@@ -614,19 +614,9 @@ function MemberPersonalTraining({ catalogue }: { catalogue: DeskPlan[] }) {
                 <label htmlFor="pt-member" className="block text-xs font-medium mb-1">
                   {t.billing.member}
                 </label>
-                <select
-                  id="pt-member"
-                  value={memberId}
-                  onChange={(e) => setMemberId(e.target.value)}
-                  className="desk-field w-full"
-                >
-                  <option value="">{t.billing.member}</option>
-                  {members.filter((member) => adultMembers.includes(member) || editingPt?.memberId === member.id).map((m) => (
-                    <option key={m.id} value={m.id}>
-                      {m.memberCode} — {language === 'ar' ? m.fullNameAr : m.fullNameEn}
-                    </option>
-                  ))}
-                </select>
+                <MemberSearchSelect id="pt-member" label={t.billing.member} language={language} selectedId={memberId}
+                  onSelect={setMemberId} members={members.filter((member) =>
+                    adultMembers.includes(member) || editingPt?.memberId === member.id)} />
               </div>
 
 
@@ -719,39 +709,8 @@ function MemberPersonalTraining({ catalogue }: { catalogue: DeskPlan[] }) {
                 className="desk-field w-full font-mono"
               />
             </div>
-            <div>
-              <label htmlFor="pt-goal-en" className="block text-xs font-medium mb-1">
-                {t.personalTraining.goal} (EN)
-              </label>
-              <input
-                id="pt-goal-en"
-                type="text"
-                value={goalEn}
-                onChange={(e) => setGoalEn(e.target.value)}
-                className="desk-field w-full"
-              />
-            </div>
-            <div>
-              <label htmlFor="pt-goal-ar" className="block text-xs font-medium mb-1">
-                {t.personalTraining.goal} (AR)
-              </label>
-              <input
-                id="pt-goal-ar"
-                type="text"
-                dir="rtl"
-                value={goalAr}
-                onChange={(e) => setGoalAr(e.target.value)}
-                className="desk-field w-full"
-              />
-              <ArabicSuggestHelper
-                englishValue={goalEn}
-                arabicValue={goalAr}
-                onApply={setGoalAr}
-              />
-            </div>
           </div>
 
-          {/* Payment Method & Split Channel Breakdown (Module 7 Permitted Methods) */}
           <div className="rounded-xl border border-desk-line bg-desk-nav p-3.5 space-y-2">
             <PaymentMethodSelector
               amountKwd={numericPrice}

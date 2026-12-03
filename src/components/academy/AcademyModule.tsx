@@ -112,7 +112,7 @@ export function AcademyModule() {
   const matchesKid = (kid: AcademyKid) => {
     if (!query) return true;
     const digits = query.replace(/\D/g, '');
-    return [kid.name, kid.id, kid.guardianName, kid.guardianPhone].some((value) => value.toLowerCase().includes(query)) ||
+    return [kid.name, kid.nameAr ?? '', kid.id, kid.guardianName, kid.guardianPhone].some((value) => value.toLowerCase().includes(query)) ||
       (digits.length >= 4 && kid.guardianPhone.replace(/\D/g, '').includes(digits));
   };
   const statusLabels = {
@@ -168,6 +168,8 @@ export function AcademyModule() {
     return [
       [label('Academy ID', 'رقم الأكاديمية'), <bdi>{kid.id}</bdi>],
       [label('Child name', 'اسم الطفل'), <bdi>{kid.name}</bdi>],
+      [label('Arabic name', 'الاسم بالعربية'), <bdi>{kid.nameAr || '—'}</bdi>],
+      [label('Civil ID', 'الرقم المدني'), <bdi dir="ltr">{kid.civilId || '—'}</bdi>],
       [label('Date of birth', 'تاريخ الميلاد'), <><bdi dir="ltr">{kid.dob}</bdi>{age !== null ? ` · ${label(`${age} years`, `${age} سنة`)}` : ''}</>],
       [label('Address', 'العنوان'), kid.address],
       [label('Guardian name', 'اسم ولي الأمر'), <bdi>{kid.guardianName}</bdi>],

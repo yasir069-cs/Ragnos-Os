@@ -1481,44 +1481,14 @@ export const initialPtLogs: PtSessionLog[] = [
   },
 ];
 
-export const initialLockerPlans: LockerPlan[] = [
-  {
-    id: 'lplan-1m',
-    nameEn: '1 Month Locker Plan',
-    nameAr: 'خطة خزانة شهر واحد',
-    durationDays: 30,
-    feeKwd: 10.0,
-    depositKwd: 5.0,
-    isActive: true,
-  },
-  {
-    id: 'lplan-3m',
-    nameEn: '3 Months Locker Plan',
-    nameAr: 'خطة خزانة ٣ أشهر',
-    durationDays: 90,
-    feeKwd: 25.0,
-    depositKwd: 5.0,
-    isActive: true,
-  },
-  {
-    id: 'lplan-6m',
-    nameEn: '6 Months Locker Plan',
-    nameAr: 'خطة خزانة ٦ أشهر',
-    durationDays: 180,
-    feeKwd: 45.0,
-    depositKwd: 5.0,
-    isActive: true,
-  },
-  {
-    id: 'lplan-12m',
-    nameEn: '12 Months Locker Plan',
-    nameAr: 'خطة خزانة ١٢ شهراً',
-    durationDays: 365,
-    feeKwd: 80.0,
-    depositKwd: 5.0,
-    isActive: true,
-  },
-];
+export const initialLockerPlans: LockerPlan[] = (['small', 'big'] as const).flatMap((size) =>
+  [[1, 30, 5, 10], [3, 90, 10, 20], [6, 180, 20, 40], [12, 365, 30, 60]].map(([months, days, small, big]) => ({
+    id: size === 'small' ? `lplan-${months}m` : `lplan-big-${months}m`,
+    size, durationMonths: months, durationDays: days, depositKwd: 5, isActive: true,
+    nameEn: `${size === 'small' ? 'Small' : 'Big'} locker · ${months} month${months === 1 ? '' : 's'}`,
+    nameAr: `خزانة ${size === 'small' ? 'صغيرة' : 'كبيرة'} · ${months} شهر`,
+    feeKwd: size === 'small' ? small : big,
+  })));
 
 export const initialLockers: LockerUnit[] = generateDefault100Lockers([
   {

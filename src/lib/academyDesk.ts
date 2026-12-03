@@ -16,7 +16,7 @@ const category = z.enum(academyCategories);
 const day = z.iso.date();
 const time = z.string().regex(/^(?:[01][0-9]|2[0-3]):[0-5][0-9]$/);
 const kidFields = z.object({
-  name: text, dob: day, address: z.string().trim().min(1).max(240),
+  name: text, nameAr: z.string().trim().max(160).optional(), civilId: z.string().regex(/^\d{12}$/).optional(), dob: day, address: z.string().trim().min(1).max(240),
   guardianName: text, guardianPhone: z.string().trim().min(8).max(32),
   gender: z.enum(['men', 'women']),
 });
@@ -75,6 +75,7 @@ export type AcademyPurchase = {
   cancelledAt?: string; cancelledBy?: string;
 };
 export type AcademyDeskState = {
+  nahedScheduleSet?: boolean;
   kids: AcademyKid[]; plans: AcademyPlan[]; coaches: AcademyCoach[]; slots: AcademySlot[];
   purchases: AcademyPurchase[]; receipts: Receipt[];
   nextKid: number; nextCoach: number; nextPlan: number; nextReceipt: number;
@@ -122,8 +123,23 @@ export function createAcademyDesk(): AcademyDeskState {
   addSlots('AC-101', 'swim_group', [0, 1, 2, 3, 4, 6], '19:00', '19:45');
   addSlots('AC-102', 'swim_group', [1, 3, 6], '12:00', '12:45');
   addSlots('AC-103', 'fitness_monthly', [1, 3, 6], '18:00', '19:00');
-  return { kids: [], purchases: [], receipts: [], coaches, slots, plans,
+  addSlots('AC-103', 'fitness_sessions', [1, 3, 6], '17:00', '17:45');
+  return { kids: [], purchases: [], receipts: [], coaches, slots, plans, nahedScheduleSet: true,
     nextKid: 101, nextPlan: 101 + plans.length, nextCoach: 104, nextReceipt: 1001 };
+}
+
+export function migrateAcademyDesk(state: AcademyDeskState): AcademyDeskState {
+  if (state.nahedScheduleSet) return state;
+  const coach = state.coaches.find((entry) => entry.id === 'AC-103' && entry.active && entry.categories.includes('fitness_sessions'));
+  if (!coach || state.slots.some((slot) => slot.coachId === coach.id && slot.category === 'fitness_sessions')) {
+    return { ...state, nahedScheduleSet: true };
+  }
+  const additional = [1, 3, 6].filter((weekday) => !state.slots.some((slot) =>
+    slot.coachId === coach.id && slot.weekday === weekday && slot.start < '17:45' && slot.end > '17:00'))
+    .map((weekday): AcademySlot => ({
+      id: `nahed-fitness-${weekday}`, coachId: coach.id, category: 'fitness_sessions', weekday, start: '17:00', end: '17:45',
+    }));
+  return { ...state, nahedScheduleSet: true, slots: [...state.slots, ...additional] };
 }
 
 export function academyManager(role: UserRole) {
@@ -270,6 +286,10 @@ export function applyAcademyCommand(
       const { kid, id } = command;
       const known = state.kids.find((entry) => entry.id === id);
       if (id && !known) reject('The child record could not be found.');
+      if (!kid.civilId || !kid.nameAr) reject('Enter the child’s Arabic name and 12-digit Civil ID.');
+      if (state.kids.some((entry) => entry.id !== id && entry.civilId === kid.civilId)) {
+        reject('This Civil ID already has an Academy profile.');
+      }
       const today = getKuwaitDateFromTimestamp(now);
       const age = calculateAgeFromDob(kid.dob, today);
       if (age === null || (age >= 18 && (!known || kid.dob !== known.dob))) reject('Academy admissions require a child under 18.');
@@ -373,7 +393,7 @@ export function applyAcademyCommand(
       const receipt: Receipt = {
         ...totals, id: crypto.randomUUID(), receiptNumber: `AR-${state.nextReceipt}`, memberId: kid.id,
         items, taxRatePercent: context.taxRatePercent, createdAt: now,
-        memberNameEn: kid.name, memberNameAr: kid.name, memberCode: kid.id, memberPhone: kid.guardianPhone, memberGender: kid.gender,
+        memberNameEn: kid.name, memberNameAr: kid.nameAr || kid.name, memberCode: kid.id, memberPhone: kid.guardianPhone, memberGender: kid.gender,
         membershipStartDate: booking.startDate, membershipEndDate: booking.endDate, purpose: 'academy_program',
         linkedEntityId: bookingId, idempotencyKey: purchase.requestId, paymentBreakdown: bd, paymentMethod: method,
         paymentMethodId: selected?.id, paymentMethodLabelEn: selected?.nameEn, paymentMethodLabelAr: selected?.nameAr,

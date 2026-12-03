@@ -2,7 +2,7 @@ import type { Router } from 'express';
 import oracledb from 'oracledb';
 import { initialGymSettings } from '../../src/data/mockData.ts';
 import {
-  AcademyDeskError, academyCommandSchema, academyStateForRole, applyAcademyCommand, createAcademyDesk,
+  AcademyDeskError, academyCommandSchema, academyStateForRole, applyAcademyCommand, createAcademyDesk, migrateAcademyDesk,
   type AcademyDeskState,
 } from '../../src/lib/academyDesk.ts';
 import { resolveLiveReceiptSnapshot } from '../../src/lib/branding.ts';
@@ -14,13 +14,13 @@ import { requireCsrf } from '../security/auth.ts';
 import { requireAuth, requireSection } from '../security/rbac.ts';
 
 async function readDesk(payload: string | null): Promise<AcademyDeskState> {
-  if (payload) return JSON.parse(payload) as AcademyDeskState;
+  if (payload) return migrateAcademyDesk(JSON.parse(payload) as AcademyDeskState);
   // Copy the previous Academy workspace on its first Operations write. The gym copy is read-only.
   try {
     const legacy = await withConnection(async (conn) => (await conn.execute<{ PAYLOAD: string | null }>(
       "SELECT payload FROM academy_desk WHERE id = 'default'"
     )).rows?.[0]?.PAYLOAD);
-    return legacy ? JSON.parse(legacy) as AcademyDeskState : createAcademyDesk();
+    return legacy ? migrateAcademyDesk(JSON.parse(legacy) as AcademyDeskState) : createAcademyDesk();
   } catch (error) {
     if ((error as { errorNum?: number }).errorNum !== 942) throw error;
     return createAcademyDesk();

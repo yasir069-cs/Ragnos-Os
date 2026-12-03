@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import test, { after, before } from 'node:test';
+import { initialMembers } from '../../src/data/mockData.ts';
 import { createServerApp } from '../createApp.ts';
 import { resetModules4to10FallbackForTest } from '../routes/modules4to10Router.ts';
 import { clearAllSessionsForTest, CSRF_COOKIE_NAME } from './auth.ts';
@@ -110,8 +111,8 @@ test('Module 5 API: Concurrent locker assignment allows only 1 booking & 1 recei
       memberNameEn: 'Fahad',
       lockerPlanId: 'lplan-1m',
       startDate: '2026-12-01',
-      endDate: '2026-12-30',
-      paymentMethod: 'knet',
+      endDate: '2026-12-31',
+      paymentMethod: 'knet', knetCardBrand: 'mastercard',
       idempotencyKey: 'idem-maint-1',
     }),
   });
@@ -128,8 +129,8 @@ test('Module 5 API: Concurrent locker assignment allows only 1 booking & 1 recei
         memberNameEn: 'Fahad',
         lockerPlanId: 'lplan-1m',
         startDate: '2026-12-01',
-        endDate: '2026-12-30',
-        paymentMethod: 'knet',
+        endDate: '2026-12-31',
+        paymentMethod: 'knet', knetCardBrand: 'mastercard',
         idempotencyKey: 'idem-race-1',
       }),
     }),
@@ -142,8 +143,8 @@ test('Module 5 API: Concurrent locker assignment allows only 1 booking & 1 recei
         memberNameEn: 'Noura',
         lockerPlanId: 'lplan-1m',
         startDate: '2026-12-01',
-        endDate: '2026-12-30',
-        paymentMethod: 'knet',
+        endDate: '2026-12-31',
+        paymentMethod: 'knet', knetCardBrand: 'mastercard',
         idempotencyKey: 'idem-race-2',
       }),
     }),
@@ -197,8 +198,8 @@ test('Module 7 API: Payment Methods config is Admin/Owner only & Complimentary D
       memberId: 'mem-1',
       lockerPlanId: 'lplan-1m',
       startDate: '2026-12-01',
-      endDate: '2026-12-30',
-      paymentMethod: 'knet',
+      endDate: '2026-12-31',
+      paymentMethod: 'knet', knetCardBrand: 'mastercard',
       paymentMethodConfigId: 'pm-link',
       idempotencyKey: 'idem-pm-block-1',
     }),
@@ -306,11 +307,15 @@ test('Module 9 & 10 API: Activity Logs are Admin/Owner-only & immutable; Gate Ac
 });
 
 test('Different lockers compete for the same member, while retries and release preserve one receipt per booking', async () => {
-  resetModules4to10FallbackForTest();
+  resetModules4to10FallbackForTest([
+    { ...initialMembers[0], id: 'mem-exclusive', startDate: '2000-01-01', endDate: '2099-01-01' },
+    { ...initialMembers[0], id: 'other-member', startDate: '2000-01-01', endDate: '2099-01-01' },
+    { ...initialMembers[0], id: 'admission-only', planId: '', status: 'expired' },
+  ]);
   const reception = await loginAs('reception@ragnos.kw', 'RagnosDev#2026');
   const payload = {
     memberId: 'mem-exclusive', lockerPlanId: 'lplan-1m',
-    startDate: '2026-12-01', endDate: '2026-12-30', paymentMethod: 'knet',
+    startDate: '2026-12-01', endDate: '2026-12-31', paymentMethod: 'knet', knetCardBrand: 'mastercard',
     idempotencyKey: 'test-exclusive-locker-a',
   };
   const post = (id: string, action: string, body: Record<string, unknown>) =>
@@ -318,6 +323,9 @@ test('Different lockers compete for the same member, while retries and release p
       method: 'POST', headers: reception.headers, body: JSON.stringify(body),
     });
   const ids = ['loc-31', 'loc-32'];
+  const ineligible = await post(ids[0], 'assign', { ...payload, memberId: 'admission-only' });
+  assert.equal(ineligible.status, 409);
+  assert.equal((await ineligible.json()).error, 'ACTIVE_MEMBERSHIP_REQUIRED');
   const responses = await Promise.all([
     post(ids[0], 'assign', payload),
     post(ids[1], 'assign', { ...payload, idempotencyKey: 'test-exclusive-locker-b' }),
@@ -328,6 +336,9 @@ test('Different lockers compete for the same member, while retries and release p
   const loser = ids[1 - winnerIndex];
   const request = winnerIndex === 0 ? payload : { ...payload, idempotencyKey: 'test-exclusive-locker-b' };
   const first = (await responses[winnerIndex].json()).data;
+  assert.equal(first.receipt.grandTotalKwd, 10);
+  assert.equal(first.receipt.lockerDepositKwd, 5);
+  assert.equal(first.receipt.knetCardBrand, 'mastercard');
   const rejected = await responses[1 - winnerIndex].json();
   assert.equal(rejected.error, 'MEMBER_ALREADY_HAS_LOCKER');
   assert.equal(rejected.data, undefined);
@@ -343,7 +354,7 @@ test('Different lockers compete for the same member, while retries and release p
   assert.equal((await reusedKey.json()).error, 'IDEMPOTENCY_CONFLICT');
 
   const renewal = {
-    ...request, isRenewal: true, startDate: '2026-12-30', endDate: '2027-01-29', idempotencyKey: 'test-exclusive-renew',
+    ...request, isRenewal: true, startDate: '2027-01-01', endDate: '2027-01-31', idempotencyKey: 'test-exclusive-renew',
   };
   const wrongHolder = await post(winner, 'assign', { ...renewal, memberId: 'other-member' });
   assert.equal(wrongHolder.status, 409);
@@ -351,6 +362,8 @@ test('Different lockers compete for the same member, while retries and release p
   assert.equal(renewed.status, 201);
   const renewedData = (await renewed.json()).data;
   assert.equal(renewedData.assignment.action, 'renewed');
+  assert.equal(renewedData.receipt.grandTotalKwd, 5);
+  assert.equal(renewedData.receipt.lockerDepositKwd, 0);
 
   const lateRelease = await post(winner, 'release', { memberId: payload.memberId, receiptId: first.receipt.id });
   assert.equal(lateRelease.status, 409);

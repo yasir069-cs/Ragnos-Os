@@ -26,12 +26,14 @@ import {
   maskCivilIdWithPermission,
   roundKwd,
   searchMembersByQuery,
+  shiftIsoDate,
   validatePaymentBreakdown,
 } from '../../lib/gymCalculations';
-import { calculateLockerPlanEndDate, findOccupiedLockerForMember } from '../../lib/modules4to10';
+import { calculateLockerPlanEndDate, findOccupiedLockerForMember, lockerRentalEndDate, memberCanRentLocker } from '../../lib/modules4to10';
 import { useRagnosStore } from '../../stores/useRagnosStore';
 import type {
-  GenderSection,
+  KnetCardBrand,
+  LockerSize,
   LockerPlan,
   LockerStatus,
   LockerUnit,
@@ -41,6 +43,7 @@ import type {
 } from '../../types/ragnos';
 import { ReceiptPreviewModal } from '../billing/ReceiptPreviewModal';
 import {
+  KnetCardBrandSelector,
   PaymentMethodSelector,
   usePermittedPaymentMethods,
 } from '../shared/PaymentMethodSelector';
@@ -60,6 +63,7 @@ export function LockersModule() {
     members,
     receipts,
     addLocker,
+    setLockerSize,
     addLockersBulk,
     saveLockerPlan,
     deleteLockerPlan,
@@ -93,6 +97,7 @@ export function LockersModule() {
   const [selectedPaymentMethod, setSelectedPaymentMethod] = useState<PaymentMethodConfig | null>(
     defaultMethod
   );
+  const [knetCardBrand, setKnetCardBrand] = useState<KnetCardBrand>();
   const [isSplitPayment, setIsSplitPayment] = useState(false);
   const [splitBreakdown, setSplitBreakdown] = useState<PaymentBreakdown>(
     getDefaultPaymentBreakdown('knet', 0)
@@ -111,6 +116,7 @@ export function LockersModule() {
   const [editingPlan, setEditingPlan] = useState<LockerPlan | null>(null);
   const [planNameEn, setPlanNameEn] = useState('');
   const [planNameAr, setPlanNameAr] = useState('');
+  const [planSize, setPlanSize] = useState<LockerSize>('small');
   const [planDurationDays, setPlanDurationDays] = useState('30');
   const [planFeeKwd, setPlanFeeKwd] = useState('5.000');
   const [planActive, setPlanActive] = useState(true);
@@ -118,25 +124,26 @@ export function LockersModule() {
   // Add single / bulk lockers
   const [addOpen, setAddOpen] = useState(false);
   const [newNumber, setNewNumber] = useState('');
-  const [newGender, setNewGender] = useState<GenderSection>('men');
+  const [newSize, setNewSize] = useState<LockerSize>('small');
   const [newFee, setNewFee] = useState('5.000');
-  const [newDeposit, setNewDeposit] = useState('0.000');
+  const [newDeposit, setNewDeposit] = useState('5.000');
 
   const [bulkOpen, setBulkOpen] = useState(false);
   const [bulkPrefix, setBulkPrefix] = useState('M-');
   const [bulkStartIndex, setBulkStartIndex] = useState('101');
   const [bulkEndIndex, setBulkEndIndex] = useState('120');
   const [bulkPadLength, setBulkPadLength] = useState('3');
-  const [bulkGender, setBulkGender] = useState<GenderSection>('men');
+  const [bulkSize, setBulkSize] = useState<LockerSize>('small');
   const [bulkFee, setBulkFee] = useState('5.000');
-  const [bulkDeposit, setBulkDeposit] = useState('0.000');
+  const [bulkDeposit, setBulkDeposit] = useState('5.000');
 
   const [confirmReleaseTarget, setConfirmReleaseTarget] = useState<LockerUnit | null>(null);
   const [confirmDeleteTarget, setConfirmDeleteTarget] = useState<LockerUnit | null>(null);
 
-  const activePlans = useMemo(() => lockerPlans.filter((p) => p.isActive), [lockerPlans]);
+  const activePlans = useMemo(() => lockerPlans.filter((plan) => plan.isActive &&
+    (!assignTarget || (plan.size ?? 'small') === (assignTarget.size ?? 'small'))), [lockerPlans, assignTarget]);
   const selectedPlan = useMemo(
-    () => lockerPlans.find((p) => p.id === selectedPlanId) ?? activePlans[0] ?? null,
+    () => activePlans.find((p) => p.id === selectedPlanId) ?? activePlans[0] ?? null,
     [lockerPlans, selectedPlanId, activePlans]
   );
 
@@ -170,6 +177,7 @@ export function LockersModule() {
 
   const assignableMembers = useMemo(() => {
     const list = members.filter((member) => {
+      if (!memberCanRentLocker(member, getKuwaitTodayIso())) return false;
       if (isRenewalMode) return member.id === assignTarget?.assignedMemberId;
       return member.gender === assignTarget?.gender && !findOccupiedLockerForMember(lockers, member.id);
     });
@@ -183,21 +191,22 @@ export function LockersModule() {
         startIndex: Number(bulkStartIndex),
         endIndex: Number(bulkEndIndex),
         padLength: Number(bulkPadLength) || 0,
-        gender: bulkGender,
+        gender: 'men',
+        size: bulkSize,
         monthlyFeeKwd: Number(bulkFee) || 0,
         depositKwd: Number(bulkDeposit) || 0,
         existingNumbers: lockers.map((l) => l.lockerNumber),
       }),
-    [bulkPrefix, bulkStartIndex, bulkEndIndex, bulkPadLength, bulkGender, bulkFee, bulkDeposit, lockers]
+    [bulkPrefix, bulkStartIndex, bulkEndIndex, bulkPadLength, bulkSize, bulkFee, bulkDeposit, lockers]
   );
 
   const openAssignModal = (locker: LockerUnit, renewal = false) => {
-    const defaultPlan = activePlans[0] ?? lockerPlans[0];
+    const defaultPlan = lockerPlans.find((plan) => plan.isActive &&
+      (plan.size ?? 'small') === (locker.size ?? 'small'));
     const today = getKuwaitTodayIso();
-    const baseStart = renewal && locker.endDate && locker.endDate >= today ? locker.endDate : today;
-    const duration = defaultPlan?.durationDays ?? 30;
+    const baseStart = renewal && locker.endDate && locker.endDate >= today ? shiftIsoDate(locker.endDate, 1) : today;
     const compatible = members.filter((member) => member.gender === locker.gender &&
-      !findOccupiedLockerForMember(lockers, member.id));
+      memberCanRentLocker(member, today) && !findOccupiedLockerForMember(lockers, member.id));
     assignmentKey.current = crypto.randomUUID();
 
     setAssignTarget(locker);
@@ -210,13 +219,14 @@ export function LockersModule() {
     );
     setSelectedPlanId(defaultPlan?.id ?? '');
     setStartDate(baseStart);
-    setEndDate(calculateLockerPlanEndDate(baseStart, duration));
+    setEndDate(defaultPlan ? lockerRentalEndDate(baseStart, defaultPlan) : calculateLockerPlanEndDate(baseStart, 30));
     setDiscountKwd('0');
     setLockerRemarks('');
     setIsSplitPayment(false);
+    setKnetCardBrand(undefined);
     setSelectedPaymentMethod(defaultMethod);
     setSplitBreakdown(
-      getDefaultPaymentBreakdown(defaultMethod?.channelBucket ?? 'knet', defaultPlan?.feeKwd ?? 5)
+      getDefaultPaymentBreakdown(defaultMethod?.channelBucket ?? 'knet', (defaultPlan?.feeKwd ?? 0) + (renewal ? 0 : defaultPlan?.depositKwd ?? 0))
     );
   };
 
@@ -224,12 +234,12 @@ export function LockersModule() {
     setSelectedPlanId(nextPlanId);
     const p = lockerPlans.find((item) => item.id === nextPlanId);
     if (p) {
-      setEndDate(calculateLockerPlanEndDate(startDate, p.durationDays));
+      setEndDate(lockerRentalEndDate(startDate, p));
       const disc = roundKwd(Math.max(0, Math.min(p.feeKwd, Number(discountKwd) || 0)));
       setSplitBreakdown(
         getDefaultPaymentBreakdown(
           selectedPaymentMethod?.channelBucket ?? 'knet',
-          roundKwd(Math.max(0, p.feeKwd - disc))
+          roundKwd(Math.max(0, p.feeKwd - disc) + (isRenewalMode ? 0 : p.depositKwd ?? 0))
         )
       );
     }
@@ -238,19 +248,30 @@ export function LockersModule() {
   const handleStartDateChange = (nextStart: string) => {
     setStartDate(nextStart);
     if (selectedPlan) {
-      setEndDate(calculateLockerPlanEndDate(nextStart, selectedPlan.durationDays));
+      setEndDate(lockerRentalEndDate(nextStart, selectedPlan));
     }
   };
 
   const grossFee = selectedPlan?.feeKwd ?? 0;
   const numericDiscount = roundKwd(Math.max(0, Math.min(grossFee, Number(discountKwd) || 0)));
-  const netPayableKwd = roundKwd(Math.max(0, grossFee - numericDiscount));
+  const insuranceDeposit = isRenewalMode ? 0 : selectedPlan?.depositKwd ?? 0;
+  const netPayableKwd = roundKwd(Math.max(0, grossFee - numericDiscount) + insuranceDeposit);
+  const paymentBreakdown = isSplitPayment ? splitBreakdown
+    : getDefaultPaymentBreakdown(selectedPaymentMethod?.channelBucket ?? 'knet', netPayableKwd);
 
   const handleConfirmAssignment = async (e: React.FormEvent) => {
     e.preventDefault();
     if (assignmentInFlight.current) return;
     if (!assignTarget || !selectedMemberId || !selectedPlan) {
       toast.error(isAr ? 'اختر العضو وخطة الخزانة.' : 'Select a member and a locker plan.');
+      return;
+    }
+    if (!assignableMembers.some((member) => member.id === selectedMemberId)) {
+      toast.error(isAr ? 'يلزم اشتراك نادي سارٍ لاستئجار خزانة.' : 'Locker rental requires an active gym membership.');
+      return;
+    }
+    if (paymentBreakdown.knetKwd > 0 && !knetCardBrand) {
+      toast.error(isAr ? 'اختر نوع بطاقة كي نت.' : 'Select Mastercard or Visa for KNET.');
       return;
     }
     const otherLocker = findOccupiedLockerForMember(lockers, selectedMemberId, assignTarget.id);
@@ -290,9 +311,8 @@ export function LockersModule() {
         paymentMethod: isSplitPayment ? 'split' : selectedPaymentMethod.channelBucket,
         paymentMethodLabelEn: isSplitPayment ? 'Split Payment' : selectedPaymentMethod.nameEn,
         paymentMethodLabelAr: isSplitPayment ? 'دفع مقسّم' : selectedPaymentMethod.nameAr,
-        paymentBreakdown: isSplitPayment
-          ? splitBreakdown
-          : getDefaultPaymentBreakdown(selectedPaymentMethod.channelBucket, netPayableKwd),
+        paymentBreakdown,
+        knetCardBrand: paymentBreakdown.knetKwd > 0 ? knetCardBrand : undefined,
         format: settings.defaultReceiptFormat,
         isRenewal: isRenewalMode,
         idempotencyKey: assignmentKey.current,
@@ -334,6 +354,7 @@ export function LockersModule() {
     setEditingPlan(null);
     setPlanNameEn('');
     setPlanNameAr('');
+    setPlanSize('small');
     setPlanDurationDays('30');
     setPlanFeeKwd('5.000');
     setPlanActive(true);
@@ -344,6 +365,7 @@ export function LockersModule() {
     setEditingPlan(p);
     setPlanNameEn(p.nameEn);
     setPlanNameAr(p.nameAr);
+    setPlanSize(p.size ?? 'small');
     setPlanDurationDays(String(p.durationDays));
     setPlanFeeKwd(p.feeKwd.toFixed(3));
     setPlanActive(p.isActive);
@@ -362,7 +384,8 @@ export function LockersModule() {
       nameAr: planNameAr.trim() || planNameEn.trim(),
       durationDays: Math.max(1, Math.round(Number(planDurationDays) || 30)),
       feeKwd: roundKwd(Math.max(0, Number(planFeeKwd) || 0)),
-      depositKwd: 0,
+      size: planSize, durationMonths: editingPlan?.durationDays === Number(planDurationDays) ? editingPlan.durationMonths : undefined,
+      depositKwd: 5,
       isActive: planActive,
     });
     toast.success(isAr ? 'تم حفظ خطة الخزانة' : 'Locker plan saved');
@@ -376,6 +399,7 @@ export function LockersModule() {
       lockerNumber: newNumber.trim(),
       gender: 'men',
       zone: 'Men Section',
+      size: newSize,
       monthlyFeeKwd: Number(newFee) || 5,
       depositKwd: Number(newDeposit) || 0,
     });
@@ -395,7 +419,8 @@ export function LockersModule() {
       startIndex: Number(bulkStartIndex),
       endIndex: Number(bulkEndIndex),
       padLength: Number(bulkPadLength) || 0,
-      gender: bulkGender,
+      gender: 'men',
+      size: bulkSize,
       monthlyFeeKwd: Number(bulkFee) || 5,
       depositKwd: Number(bulkDeposit) || 0,
     });
@@ -604,6 +629,7 @@ export function LockersModule() {
                     type="button"
                     data-testid={`locker-box-${locker.lockerNumber}`}
                     data-locker-status={locker.status}
+                    data-locker-size={locker.size ?? 'small'}
                     onClick={() => {
                       if (locker.status === 'available') {
                         openAssignModal(locker, false);
@@ -611,27 +637,30 @@ export function LockersModule() {
                         setDetailTarget(locker);
                       }
                     }}
-                    className="desk-panel flex min-h-24 flex-col justify-between px-3 py-3 text-start transition-colors hover:bg-desk-raised"
+                    className={`flex min-h-24 flex-col justify-between rounded-xl px-3 py-3 text-start text-white transition-colors ${
+                      locker.status === 'available' ? 'bg-emerald-700 hover:bg-emerald-800'
+                      : locker.status === 'occupied' ? 'bg-red-700 hover:bg-red-800' : 'bg-orange-700 hover:bg-orange-800'
+                    }`}
                   >
                     <div className="flex items-center justify-between gap-1">
-                      <bdi dir="ltr" className="font-mono text-xs font-medium tabular-nums text-desk-ink">
+                      <bdi dir="ltr" className="font-mono text-xs font-medium tabular-nums text-white">
                         {locker.lockerNumber}
                       </bdi>
                       {locker.status === 'available' ? (
-                        <Unlock size={16} strokeWidth={1.5} className="shrink-0 text-emerald-700 dark:text-emerald-400" />
+                        <Unlock size={16} strokeWidth={1.5} className="shrink-0 text-white" />
                       ) : locker.status === 'occupied' ? (
-                        <Lock size={16} strokeWidth={1.5} className="shrink-0 text-rose-700 dark:text-rose-400" />
+                        <Lock size={16} strokeWidth={1.5} className="shrink-0 text-white" />
                       ) : (
-                        <Wrench size={16} strokeWidth={1.5} className="shrink-0 text-amber-700 dark:text-amber-400" />
+                        <Wrench size={16} strokeWidth={1.5} className="shrink-0 text-white" />
                       )}
                     </div>
 
                     <div className="mt-2 w-full">
-                      <div className="break-words text-xs text-desk-secondary">
-                        {statusText}
+                      <div className="break-words text-xs text-white">
+                        {statusText} · {locker.size === 'big' ? (isAr ? 'كبيرة' : 'Big') : (isAr ? 'صغيرة' : 'Small')}
                       </div>
                       {locker.status === 'occupied' && assignedMember && (
-                        <div className="mt-1 truncate text-xs text-desk-muted" title={isAr ? assignedMember.fullNameAr : assignedMember.fullNameEn}>
+                        <div className="mt-1 truncate text-xs text-white" title={isAr ? assignedMember.fullNameAr : assignedMember.fullNameEn}>
                           <bdi dir="ltr">#{assignedMember.memberCode}</bdi>{' '}
                           <bdi>{isAr ? assignedMember.fullNameAr : assignedMember.fullNameEn}</bdi>
                         </div>
@@ -823,6 +852,20 @@ export function LockersModule() {
         maxWidth="max-w-xl"
       >
         <form onSubmit={handleConfirmAssignment} className="space-y-4">
+          {assignTarget && !isRenewalMode && canManagePlans && <label className="flex flex-wrap items-center gap-2 text-sm">
+            {isAr ? 'حجم الخزانة' : 'Locker size'}
+            <select className="desk-field" value={assignTarget.size ?? 'small'} disabled={isAssigning}
+              onChange={async (event) => {
+                const size = event.target.value as LockerSize;
+                const result = await setLockerSize(assignTarget.id, size);
+                if (result.ok) openAssignModal({ ...assignTarget, size });
+                else toast.error(result.error || 'Locker size could not be changed.');
+              }}>
+              <option value="small">{isAr ? 'صغيرة' : 'Small'}</option>
+              <option value="big">{isAr ? 'كبيرة' : 'Big'}</option>
+            </select>
+          </label>}
+
           {/* Member Picker */}
           <div>
             <label htmlFor="loc-member-search" className="block text-xs font-semibold mb-1">
@@ -838,7 +881,7 @@ export function LockersModule() {
                 onChange={(e) => {
                   const val = e.target.value;
                   setMemberSearch(val);
-                  const eligible = members.filter((member) => member.gender === assignTarget?.gender &&
+                  const eligible = members.filter((member) => memberCanRentLocker(member, getKuwaitTodayIso()) && member.gender === assignTarget?.gender &&
                     !findOccupiedLockerForMember(lockers, member.id));
                   setSelectedMemberId(searchMembersByQuery(eligible, val)[0]?.id ?? '');
                 }}
@@ -933,6 +976,7 @@ export function LockersModule() {
                 type="date"
                 value={endDate}
                 onChange={(e) => setEndDate(e.target.value)}
+                readOnly={Boolean(selectedPlan?.durationMonths)}
                 className="desk-field w-full font-mono"
               />
             </div>
@@ -962,6 +1006,7 @@ export function LockersModule() {
               <div className="text-[11px] text-slate-500 mt-0.5">
                 {isAr ? 'الرسوم:' : 'Fee:'} {formatKwd(grossFee, language)} ·{' '}
                 {isAr ? 'الخصم:' : 'Discount:'} {formatKwd(numericDiscount, language)}
+                {insuranceDeposit > 0 && <> · {isAr ? 'التأمين' : 'Insurance deposit'} {formatKwd(insuranceDeposit, language)}</>}
               </div>
             </div>
             <div className="text-lg font-extrabold font-mono text-[#00AEEF]">
@@ -973,13 +1018,16 @@ export function LockersModule() {
           <PaymentMethodSelector
             amountKwd={netPayableKwd}
             selectedMethodId={selectedPaymentMethod?.id ?? ''}
-            onSelectMethod={(m) => setSelectedPaymentMethod(m)}
+            onSelectMethod={(m) => { setSelectedPaymentMethod(m); if (m.channelBucket !== 'knet') setKnetCardBrand(undefined); }}
             allowSplit
             isSplit={isSplitPayment}
             onToggleSplit={setIsSplitPayment}
             splitBreakdown={splitBreakdown}
             onChangeSplitBreakdown={setSplitBreakdown}
           />
+          {paymentBreakdown.knetKwd > 0 && (
+            <KnetCardBrandSelector name="locker-knet" value={knetCardBrand} onChange={setKnetCardBrand} />
+          )}
 
           <div>
             <label htmlFor="loc-remarks" className="block text-xs font-medium mb-1">
@@ -1007,7 +1055,8 @@ export function LockersModule() {
             </button>
             <button
               type="submit"
-              disabled={!selectedMemberId || !selectedPlan || !hasPermittedMethod || isAssigning}
+              disabled={!selectedMemberId || !selectedPlan || !hasPermittedMethod || isAssigning ||
+                (paymentBreakdown.knetKwd > 0 && !knetCardBrand)}
               data-testid="confirm-assign-locker-btn"
               className="desk-primary text-sm disabled:opacity-40"
             >
@@ -1199,6 +1248,13 @@ export function LockersModule() {
         maxWidth="max-w-md"
       >
         <form onSubmit={handleSavePlan} className="space-y-4">
+          <label className="block space-y-1 text-xs">
+            <span>{isAr ? 'حجم الخزانة' : 'Locker size'}</span>
+            <select className="desk-field w-full" value={planSize} onChange={(event) => setPlanSize(event.target.value as LockerSize)}>
+              <option value="small">{isAr ? 'صغيرة' : 'Small'}</option>
+              <option value="big">{isAr ? 'كبيرة' : 'Big'}</option>
+            </select>
+          </label>
           <div>
             <label htmlFor="lp-name-en" className="block text-xs font-medium mb-1">
               {isAr ? 'اسم الخطة (EN) *' : 'Plan Name (EN) *'}
@@ -1307,16 +1363,11 @@ export function LockersModule() {
             />
           </div>
           <div>
-            <label htmlFor="loc-gender" className="block text-xs font-medium mb-1">
-              {t.members.gender}
-            </label>
-            <select
-              id="loc-gender"
-              value={newGender}
-              onChange={(e) => setNewGender(e.target.value as GenderSection)}
-              className="desk-field w-full"
-            >
-              <option value="men">{t.common.men}</option>
+            <label htmlFor="loc-size" className="block text-xs font-medium mb-1">{isAr ? 'الحجم' : 'Locker size'}</label>
+            <select id="loc-size" value={newSize} className="desk-field w-full"
+              onChange={(e) => { const size = e.target.value as LockerSize; setNewSize(size); setNewFee(size === 'big' ? '10.000' : '5.000'); }}>
+              <option value="small">{isAr ? 'صغيرة' : 'Small'}</option>
+              <option value="big">{isAr ? 'كبيرة' : 'Big'}</option>
             </select>
           </div>
           <div className="grid grid-cols-2 gap-3">
@@ -1430,16 +1481,11 @@ export function LockersModule() {
           </div>
           <div className="grid grid-cols-3 gap-3">
             <div>
-              <label htmlFor="bulk-gender" className="block text-xs font-medium mb-1">
-                {t.members.gender}
-              </label>
-              <select
-                id="bulk-gender"
-                value={bulkGender}
-                onChange={(e) => setBulkGender(e.target.value as GenderSection)}
-                className="desk-field w-full"
-              >
-                <option value="men">{t.common.men}</option>
+              <label htmlFor="bulk-size" className="block text-xs font-medium mb-1">{isAr ? 'الحجم' : 'Locker size'}</label>
+              <select id="bulk-size" value={bulkSize} className="desk-field w-full"
+                onChange={(e) => { const size = e.target.value as LockerSize; setBulkSize(size); setBulkFee(size === 'big' ? '10.000' : '5.000'); }}>
+                <option value="small">{isAr ? 'صغيرة' : 'Small'}</option>
+                <option value="big">{isAr ? 'كبيرة' : 'Big'}</option>
               </select>
             </div>
             <div>

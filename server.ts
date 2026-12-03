@@ -27,6 +27,8 @@ async function startServer() {
           await conn.execute('SELECT id FROM payment_methods WHERE 1 = 0');
           await conn.execute('SELECT role FROM role_permissions WHERE 1 = 0');
           await conn.execute('SELECT id FROM locker_assignments WHERE 1 = 0');
+          await conn.execute('SELECT size_code FROM lockers WHERE 1 = 0');
+          await conn.execute('SELECT size_code, duration_months FROM locker_plans WHERE 1 = 0');
           await conn.execute('SELECT request_key FROM complimentary_grants WHERE 1 = 0');
           await conn.execute('SELECT walk_in_dob FROM pt_assignments WHERE 1 = 0');
           await conn.execute('SELECT transfer_json FROM membership_history WHERE 1 = 0');

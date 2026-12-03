@@ -54,6 +54,13 @@ test('visit packages only consume a visit on check-in and retain the checkout ti
   assert.throws(() => updateOperationsDesk('visitors', entered, { type: 'entry', id, requestId: 'checkin-two' }, context), /out before/);
   const left = updateOperationsDesk('visitors', entered, { type: 'checkout', id }, { ...context, now: '2026-12-03T12:00:00Z' }).state;
   assert.equal(left.packages[0].visits[0].endedAt, '2026-12-03T12:00:00Z');
+  const conversion = { type: 'convert', id: 'DV-101', memberId: 'gym-member-101', memberCode: '1101' } as const;
+  const converted = updateOperationsDesk('visitors', left, conversion, context).state;
+  assert.deepEqual(converted.customers[0].convertedMember, { id: 'gym-member-101', code: '1101' });
+  assert.deepEqual(converted.packages, left.packages);
+  assert.deepEqual(converted.receipts, left.receipts);
+  assert.deepEqual(updateOperationsDesk('visitors', converted, conversion, context).state, converted);
+  assert.throws(() => updateOperationsDesk('visitors', converted, { ...conversion, memberId: 'another-member' }, context), /already linked/);
 });
 
 test('non-member PT has a separate price catalog and trainer requirements, and preserves package history', () => {
@@ -62,6 +69,10 @@ test('non-member PT has a separate price catalog and trainer requirements, and p
     nameEn: 'Coach fixture', nameAr: 'مدرب اختبار', phone: '', active: true, categories: ['gym_adult'],
   } }, context).state;
   assert.equal(state.customers[0].id, 'PT-101');
+  for (const scope of ['member', 'non_member']) {
+    const groupPlans = state.plans.filter((plan) => plan.scope === scope && plan.category === 'swimming_group');
+    assert.deepEqual(groupPlans.map((plan) => [plan.units, plan.feeKwd]), [[8, 40], [12, 50]]);
+  }
   assert.equal(state.plans.find((plan) => plan.id === 'pt-rate-adult-10-member')?.feeKwd, 80);
   assert.equal(state.plans.find((plan) => plan.id === 'pt-rate-adult-10-non_member')?.feeKwd, 95);
   assert.throws(() => updateOperationsDesk('pt', state, { type: 'charge',

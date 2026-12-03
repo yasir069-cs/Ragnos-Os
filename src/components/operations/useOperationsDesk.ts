@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { resolveLiveReceiptSnapshot } from '../../lib/branding';
 import {
-  createOperationsDesk, operationsStateForRole, updateOperationsDesk,
+  createOperationsDesk, migrateOperationsDesk, operationsStateForRole, updateOperationsDesk,
   type DeskCustomerFields, type OperationsCommand, type OperationsDesk, type OperationsDeskId,
 } from '../../lib/operationsDesk';
 import { operationsDeskService, standaloneDemoBuild } from '../../lib/services/ragnosService';
@@ -24,7 +24,7 @@ export function useOperationsDesk(key: OperationsDeskId) {
 
   function readLocal() {
     const value = localStorage.getItem(storageKey);
-    return value ? JSON.parse(value) as OperationsDesk : createOperationsDesk(key, true);
+    return value ? migrateOperationsDesk(key, JSON.parse(value) as OperationsDesk) : createOperationsDesk(key, true);
   }
 
   useEffect(() => {

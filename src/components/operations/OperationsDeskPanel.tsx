@@ -17,6 +17,9 @@ import { ReceiptPreviewModal } from '../billing/ReceiptPreviewModal';
 import { KnetCardBrandSelector, PaymentMethodSelector, usePermittedPaymentMethods } from '../shared/PaymentMethodSelector';
 import { PrintPreviewShell, useDynamicPageStyle } from '../shared/PrintSheetPrimitives';
 import { ConfirmModal, ModalDialog, StatusText } from '../shared/UiPrimitives';
+import { BilingualNameFields } from '../shared/BilingualNameFields';
+import { KuwaitPhoneInput } from '../shared/KuwaitInputs';
+import { useVisitorConversion } from '../../stores/visitorConversion';
 import type { OperationsController } from './useOperationsDesk';
 
 type Label = (en: string, ar: string) => string;
@@ -55,6 +58,7 @@ function EditorDialog({ editor, scope, label, busy, close, save }: {
   const trainer = editor.kind === 'trainer' ? editor.record : undefined;
   const visitor = scope === 'visitor';
   const [category, setCategory] = useState<DeskCategory>(plan?.category ?? (visitor ? 'time_based' : 'gym_adult'));
+  const [phone, setPhone] = useState(customer?.phone ?? trainer?.phone ?? '');
   const title = editor.kind === 'customer'
     ? editor.record ? label('Edit profile', 'تعديل الملف') : visitor ? label('Register visitor', 'تسجيل زائر') : label('Register PT non-member', 'تسجيل متدرب غير مشترك')
     : editor.kind === 'plan' ? plan ? label('Edit plan', 'تعديل الخطة') : label('Add plan', 'إضافة خطة')
@@ -69,8 +73,8 @@ function EditorDialog({ editor, scope, label, busy, close, save }: {
     let command: OperationsCommand;
     if (editor.kind === 'customer') command = {
       type: 'customer', id, fields: {
-        ...common, phone: get('phone'), address: get('address'),
-        gender: get('gender') === 'women' ? 'women' : 'men', dob: get('dob') || undefined,
+        ...common, phone: get('phone'), address: visitor ? get('address') : customer?.address ?? '',
+        gender: customer?.gender ?? 'men', dob: get('dob') || undefined,
       },
     };
     else if (editor.kind === 'plan') command = {
@@ -88,26 +92,22 @@ function EditorDialog({ editor, scope, label, busy, close, save }: {
   return <ModalDialog open onClose={close} title={title}>
     <form onSubmit={handleSubmit} className="space-y-4">
       <fieldset disabled={busy} className="grid min-w-0 gap-3 sm:grid-cols-2">
-        <Field title={label('Name in English', 'الاسم بالإنجليزية')}>
-          <input name="nameEn" required maxLength={160} defaultValue={customer?.nameEn ?? plan?.nameEn ?? trainer?.nameEn} className="desk-field w-full" />
-        </Field>
-        <Field title={label('Name in Arabic', 'الاسم بالعربية')}>
-          <input name="nameAr" required={editor.kind !== 'customer'} dir="rtl" maxLength={160} defaultValue={customer?.nameAr ?? plan?.nameAr ?? trainer?.nameAr} className="desk-field w-full" />
-        </Field>
-        {editor.kind !== 'plan' && <Field title={label('Phone', 'الهاتف')}>
-          <input name="phone" type="tel" dir="ltr" required={editor.kind === 'customer'} maxLength={32} defaultValue={customer?.phone ?? trainer?.phone} className="desk-field w-full" />
-        </Field>}
+        <BilingualNameFields englishLabel={label('Name in English', 'الاسم بالإنجليزية')}
+          arabicLabel={label('Name in Arabic', 'الاسم بالعربية')}
+          defaultEnglish={customer?.nameEn ?? plan?.nameEn ?? trainer?.nameEn}
+          defaultArabic={customer?.nameAr ?? plan?.nameAr ?? trainer?.nameAr} arabicRequired={editor.kind !== 'customer'} />
+        {editor.kind !== 'plan' && <div className="space-y-1">
+          <label htmlFor="operations-phone" className="block text-xs font-medium">{label('Phone', 'الهاتف')} {editor.kind === 'customer' && <span className="text-red-500">*</span>}</label>
+          <KuwaitPhoneInput id="operations-phone" name="phone" required={editor.kind === 'customer'} value={phone} onChange={setPhone} />
+        </div>}
         {editor.kind === 'customer' && <>
-          <Field title={label('Gender', 'الجنس')}><select name="gender" defaultValue={customer?.gender ?? 'men'} className="desk-field w-full">
-            <option value="men">{label('Men', 'رجال')}</option><option value="women">{label('Women', 'نساء')}</option>
-          </select></Field>
-          <Field title={label('Date of birth', 'تاريخ الميلاد')}><input type="date" name="dob" required={!visitor} max={getKuwaitTodayIso()} defaultValue={customer?.dob} className="desk-field w-full" /></Field>
-          <Field title={label('Address', 'العنوان')}><input name="address" maxLength={240} defaultValue={customer?.address} className="desk-field w-full" /></Field>
+          <Field title={label('Date of birth', 'تاريخ الميلاد')}><input type="date" name="dob" max={getKuwaitTodayIso()} defaultValue={customer?.dob} className="desk-field w-full" /></Field>
+          {visitor && <Field title={label('Address', 'العنوان')}><input name="address" maxLength={240} defaultValue={customer?.address} className="desk-field w-full" /></Field>}
         </>}
         {editor.kind === 'plan' && <>
           <Field title={label('Plan type', 'نوع الخطة')}><select name="category" value={category} disabled={Boolean(plan)}
             onChange={(event) => setCategory(event.target.value as DeskCategory)} className="desk-field w-full">
-            {(visitor ? ['time_based', 'visit_count'] as const : ['gym_adult', 'swimming_private'] as const)
+            {(visitor ? ['time_based', 'visit_count'] as const : ['gym_adult', 'swimming_private', 'swimming_group'] as const)
               .map((type) => <option key={type} value={type}>{label(...deskCategoryLabels[type])}</option>)}
           </select></Field>
           <Field title={label('Price (KWD)', 'السعر (د.ك)')}><input type="number" name="price" required min="0.001" step="0.001" max="10000" defaultValue={plan?.feeKwd} className="desk-field w-full" /></Field>
@@ -120,7 +120,7 @@ function EditorDialog({ editor, scope, label, busy, close, save }: {
         </>}
         {editor.kind === 'trainer' && <fieldset className="space-y-2 sm:col-span-2">
           <legend className="text-xs font-medium">{label('Activities', 'الأنشطة')}</legend>
-          {(['gym_adult', 'swimming_private'] as const).map((entry) => <label key={entry} className="me-4 inline-flex gap-2 text-sm">
+          {(['gym_adult', 'swimming_private', 'swimming_group'] as const).map((entry) => <label key={entry} className="me-4 inline-flex gap-2 text-sm">
             <input type="checkbox" name="activity" value={entry} defaultChecked={trainer?.categories.includes(entry)} />
             {label(...deskCategoryLabels[entry])}
           </label>)}
@@ -161,7 +161,7 @@ function Checkout({ customer, deskKey, state, label, busy, close, save, initialP
   const coaches = state.trainers.filter((entry) => entry.active && entry.categories.some((activity) => activity === category));
   const breakdown = split ? amounts : getDefaultPaymentBreakdown(method?.channelBucket ?? 'knet', plan?.feeKwd ?? 0);
   const valid = plan && validatePaymentBreakdown(plan.feeKwd, breakdown).valid;
-  const ready = valid && hasPermittedMethod && (visitor || Boolean(trainerId)) && (!breakdown.knetKwd || Boolean(brand));
+  const ready = valid && hasPermittedMethod && (visitor || Boolean(trainerId && customer.dob)) && (!breakdown.knetKwd || Boolean(brand));
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -181,7 +181,7 @@ function Checkout({ customer, deskKey, state, label, busy, close, save, initialP
         <Field title={label('Plan type', 'نوع الخطة')}>
           <select value={category} className="desk-field w-full" onChange={(event) => {
             setCategory(event.target.value as DeskCategory); setPlanId(''); setTrainerId(''); setSplit(false); setBrand(undefined);
-          }}>{(visitor ? ['time_based', 'visit_count'] as const : ['gym_adult', 'swimming_private'] as const).map((entry) =>
+          }}>{(visitor ? ['time_based', 'visit_count'] as const : ['gym_adult', 'swimming_private', 'swimming_group'] as const).map((entry) =>
             <option key={entry} value={entry}>{label(...deskCategoryLabels[entry])}</option>)}</select>
         </Field>
         <Field title={label('Plan', 'الخطة')}><select required value={planId} className="desk-field w-full" onChange={(event) => {
@@ -197,6 +197,9 @@ function Checkout({ customer, deskKey, state, label, busy, close, save, initialP
         <Field title={label('Start date', 'تاريخ البدء')}><input type="date" required min={minimum} value={startDate} className="desk-field w-full" onChange={(event) => setStartDate(event.target.value)} /></Field>
       </fieldset>
       {!choices.length && <p className="text-xs text-desk-muted">{label('No active plans in this category.', 'لا توجد خطط نشطة في هذه الفئة.')}</p>}
+      {!visitor && !customer.dob && <p className="text-xs text-desk-muted">
+        {label('Add the client’s date of birth in their profile before selling a PT package.', 'أضف تاريخ الميلاد في الملف قبل بيع الباقة.')}
+      </p>}
       {!visitor && !coaches.length && <p className="text-xs text-desk-muted">{label('Add an active trainer in this activity.', 'أضف مدرباً نشطاً لهذا النشاط.')}</p>}
       {plan && <fieldset disabled={busy} className="min-w-0 space-y-3 rounded-xl border border-desk-line bg-desk-nav p-3">
         <PaymentMethodSelector amountKwd={plan.feeKwd} selectedMethodId={method?.id ?? ''} onSelectMethod={(next) => {
@@ -217,7 +220,7 @@ function Checkout({ customer, deskKey, state, label, busy, close, save, initialP
 export function OperationsDeskPanel({ deskKey, controller, memberPlans = false }: {
   deskKey: OperationsDeskId; controller: OperationsController; memberPlans?: boolean;
 }) {
-  const { language, auth, dailyVisitors, personalTraining, receipts: oldReceipts } = useRagnosStore();
+  const { language, auth, dailyVisitors, personalTraining, receipts: oldReceipts, setActiveSection } = useRagnosStore();
   const { state, loading, error, busy, refresh } = controller;
   const label: Label = (en, ar) => language === 'ar' ? ar : en;
   const visitor = deskKey === 'visitors';
@@ -241,6 +244,15 @@ export function OperationsDeskPanel({ deskKey, controller, memberPlans = false }
   const money = (value: number) => formatKwd(value, language);
   const profile = state?.customers.find((entry) => entry.id === profileId);
   const customer = state?.customers.find((entry) => entry.id === checkout?.customerId);
+  const beginConversion = (entry: DeskCustomer) => {
+    useVisitorConversion.getState().setPending({
+      id: entry.id, nameEn: entry.nameEn, nameAr: entry.nameAr, phone: entry.phone, dob: entry.dob, address: entry.address,
+      link: async (member) => {
+        await controller.save({ type: 'convert', id: entry.id, memberId: member.id, memberCode: member.memberCode });
+      },
+    });
+    setActiveSection('members');
+  };
   const openProfile = (id: string) => { setProfileId(id); setProfileTab('profile'); };
   const profileTitle = visitor ? label('Visitor profile', 'ملف الزائر') : label('Non-member PT profile', 'ملف متدرب غير مشترك');
   const noResults = label('No matching records.', 'لا توجد سجلات مطابقة.');
@@ -280,7 +292,8 @@ export function OperationsDeskPanel({ deskKey, controller, memberPlans = false }
     return <dl className="divide-y divide-desk-line rounded-xl border border-desk-line">
       {([
         [label('ID', 'الرقم'), entry.id], [label('Name', 'الاسم'), label(entry.nameEn, entry.nameAr || entry.nameEn)],
-        [label('Phone', 'الهاتف'), entry.phone], [label('Address', 'العنوان'), entry.address || '—'],
+        [label('Phone', 'الهاتف'), entry.phone],
+        ...(visitor ? [[label('Address', 'العنوان'), entry.address || '—'] as const] : []),
         [label('Date of birth', 'تاريخ الميلاد'), entry.dob || '—'],
         [label('Registered', 'تاريخ التسجيل'), getKuwaitDateFromTimestamp(entry.createdAt)],
       ] as const).map(([name, value]) => <div key={name} className="grid gap-1 px-4 py-3 sm:grid-cols-[1fr_2fr]">
@@ -340,6 +353,8 @@ export function OperationsDeskPanel({ deskKey, controller, memberPlans = false }
             <button type="button" className="desk-control" aria-label={`${label('Profile', 'الملف')} ${label(entry.nameEn, entry.nameAr || entry.nameEn)}`}
               onClick={() => openProfile(entry.id)}>{label('Profile', 'الملف')}</button>
             {staff && <button type="button" className="desk-control" onClick={() => setCheckout({ customerId: entry.id })}>{visitor ? label('Buy / renew pass', 'شراء / تجديد') : label('Choose plan', 'اختيار خطة')}</button>}
+            {visitor && !entry.convertedMember && <button type="button" className="desk-control"
+              onClick={() => beginConversion(entry)}>{label('Convert to member', 'تحويل إلى عضو')}</button>}
           </div>,
         ],
       }))} />}
@@ -419,6 +434,11 @@ export function OperationsDeskPanel({ deskKey, controller, memberPlans = false }
         </nav>
         {profileTab === 'profile' && <>
           {profileDetails(profile)}
+          {visitor && (profile.convertedMember ? <p className="text-sm text-desk-muted">
+            {label('Gym membership ID', 'رقم العضوية')} <bdi>{profile.convertedMember.code}</bdi>
+          </p> : staff && <button type="button" className="desk-control" onClick={() => beginConversion(profile)}>
+            {label('Convert to member', 'تحويل إلى عضو')}
+          </button>)}
           <div className="flex flex-wrap gap-2">
             {staff && <button type="button" className="desk-control" onClick={() => setEditor({ kind: 'customer', record: profile })}>{label('Edit profile', 'تعديل الملف')}</button>}
             <button type="button" className="desk-control" onClick={() => setPrintProfile(profile)}><Printer size={15} />{label('Print profile', 'طباعة الملف')}</button>

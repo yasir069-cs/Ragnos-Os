@@ -7,6 +7,7 @@ import { normalizeDisplayDigits } from '../../lib/branding';
 
 export function KuwaitPhoneInput({
   id,
+  name,
   value,
   onChange,
   placeholder = '99123456',
@@ -15,6 +16,7 @@ export function KuwaitPhoneInput({
   'aria-label': ariaLabel,
 }: {
   id?: string;
+  name?: string;
   value: string;
   onChange: (normalizedValue: string) => void;
   placeholder?: string;
@@ -39,9 +41,11 @@ export function KuwaitPhoneInput({
       </span>
       <input
         id={id}
+        name={name}
         type="tel"
         inputMode="numeric"
         maxLength={8}
+        pattern="[0-9]{8}"
         required={required}
         aria-label={ariaLabel}
         placeholder={placeholder}
@@ -64,6 +68,7 @@ export function KuwaitPhoneInput({
 
 export function CivilIdInput({
   id,
+  name,
   value,
   onChange,
   placeholder = '294051200812',
@@ -73,6 +78,7 @@ export function CivilIdInput({
   'aria-label': ariaLabel,
 }: {
   id?: string;
+  name?: string;
   value: string;
   onChange: (digits: string) => void;
   placeholder?: string;
@@ -94,9 +100,11 @@ export function CivilIdInput({
     >
       <input
         id={id}
+        name={name}
         type="text"
         inputMode="numeric"
         maxLength={12}
+        pattern="[0-9]{12}"
         aria-invalid={isInvalid || undefined}
         required={required}
         aria-label={ariaLabel}
