@@ -527,15 +527,20 @@ export function ensureMemberPlanHistory(
       | 'createdByName'
       | 'createdByRole'
       | 'status'
+      | 'purpose'
+      | 'items'
     >
   >
 ): MembershipHistoryEntry[] {
   if (member.planHistory && member.planHistory.length > 0) {
     return member.planHistory;
   }
+  if (!member.planId) return [];
   const currentPlan = plans.find((p) => p.id === member.planId);
   const matchingReceipt = receipts
-    .filter((r) => r.memberId === member.id && r.status !== 'CANCELLED')
+    .filter((r) => r.memberId === member.id && r.status !== 'CANCELLED' &&
+      (r.purpose === 'membership' || r.purpose === 'renewal' || r.purpose === 'upgrade' ||
+        (!r.purpose && r.items.some((item) => item.category === 'membership'))))
     .sort((a, b) => a.createdAt.localeCompare(b.createdAt))[0];
   const labels = currentPlan
     ? formatPlanDurationLabels(currentPlan)
@@ -830,7 +835,7 @@ export function evaluateAttendanceCheckIn(
     };
   }
 
-  if (member.status === 'expired' || member.endDate < todayDate) {
+  if (!member.planId || member.status === 'expired' || member.endDate < todayDate) {
     return {
       allowed: false,
       reasonCode: 'EXPIRED',

@@ -1,3 +1,4 @@
+import { changeMembershipFreeze, prepareMembershipTransfer, type TransferChange } from '../lib/membershipLifecycle';
 import { academyAgeGroup, canEnrollInAcademy, isAdultPtEligible, samePtClientAndStart } from '../lib/trainingEligibility';
 import { create } from 'zustand';
 import {
@@ -114,6 +115,7 @@ import type {
   LockerPlan,
   LockerUnit,
   Member,
+  MemberProfileDetails,
   MembershipHistoryEntry,
   MembershipPlan,
   NavSection,
@@ -631,8 +633,8 @@ function loadInitialState(): PersistedSlice {
       const rawMembers: Member[] = Array.isArray(parsed.members)
         ? parsed.members.map((m) => ({
             ...m,
-            gender: 'men' as const,
-            planId: LEGACY_PLAN_MAP[m.planId] ?? m.planId,
+            gender: m.gender === 'women' ? 'women' : 'men',
+            planId: LEGACY_PLAN_MAP[m.planId] ?? m.planId ?? '',
           }))
         : defaults.members;
 
@@ -1122,11 +1124,10 @@ interface RagnosStore extends PersistedSlice {
   addMember: (
     data: Omit<Member, 'id' | 'memberCode' | 'createdAt' | 'freezeDaysUsed' | 'status'>
   ) => Promise<Member | null>;
-  updateMember: (id: string, patch: Partial<Member>) => Promise<boolean>;
+  updateMember: (id: string, profile: MemberProfileDetails) => Promise<boolean>;
   cancelMember: (id: string) => void;
   deleteMember: (id: string) => void;
-  freezeMember: (id: string) => { ok: boolean; message: string };
-  unfreezeMember: (id: string) => void;
+  changeMembershipState: (id: string, action: 'freeze' | 'unfreeze') => Promise<{ ok: boolean; message: string }>;
   renewMember: (id: string, planId?: string) => void;
   upgradeMemberPlan: (id: string, newPlanId: string) => void;
   upgradeMemberWithReceipt: (params: {
@@ -1152,7 +1153,7 @@ interface RagnosStore extends PersistedSlice {
     receipt?: Receipt;
     historyEntry?: MembershipHistoryEntry;
   }>;
-  transferMember: (id: string, newNameEn: string, newNameAr: string, newPhone: string) => void;
+  transferMember: (id: string, recipientId: string, correctsId?: string) => Promise<{ ok: boolean; message: string }>;
   importMembers: (
     imported: Member[],
     mode: 'skip_duplicates' | 'upsert'
@@ -1926,7 +1927,7 @@ export const useRagnosStore = create<RagnosStore>((set, get) => ({
       startDate: effectiveStartDate,
       civilId: cleanCivil,
       phone: normalizeKuwaitPhone(data.phone),
-      emergencyContact: normalizeKuwaitPhone(data.emergencyContact),
+      emergencyContact: data.emergencyContact ? normalizeKuwaitPhone(data.emergencyContact) : '',
       id: memberId,
       memberCode: nextCode,
       zktecoPin: nextCode,
@@ -1934,11 +1935,11 @@ export const useRagnosStore = create<RagnosStore>((set, get) => ({
       faceEnrolledAt: todayIso,
       referralSource: data.referralSource || 'walk_in',
       referralDetails: data.referralDetails?.trim() || undefined,
-      status: data.endDate < todayIso ? 'expired' : 'active',
+      status: !plan || data.endDate < todayIso ? 'expired' : 'active',
       freezeDaysUsed: 0,
       createdAt: todayIso,
       gateSyncPending: true,
-      planHistory: [initialHistoryEntry],
+      planHistory: plan ? [initialHistoryEntry] : [],
     };
     const notif = makeNotification({
       category: 'membership',
@@ -2086,28 +2087,28 @@ export const useRagnosStore = create<RagnosStore>((set, get) => ({
     return { added, updated, skipped };
   },
 
-  updateMember: async (id, patch) => {
+  updateMember: async (id, profile) => {
     const state = get();
-    const previous = state.members.find((member) => member.id === id);
-    if (!previous) return false;
-    const civilId = patch.civilId === undefined ? previous.civilId : normalizeCivilIdInput(patch.civilId);
+    if (!state.members.some((member) => member.id === id)) return false;
+    const civilId = profile.civilId === undefined ? undefined : normalizeCivilIdInput(profile.civilId);
     if (civilId && state.members.some((member) =>
       member.id !== id && normalizeCivilIdInput(member.civilId ?? '') === civilId)) return false;
-    const updated: Member = {
-      ...previous, ...patch, id, civilId,
-      phone: patch.phone ? normalizeKuwaitPhone(patch.phone) : previous.phone,
-      emergencyContact: patch.emergencyContact
-        ? normalizeKuwaitPhone(patch.emergencyContact) : previous.emergencyContact,
+    const details: MemberProfileDetails = {
+      ...profile, civilId, phone: normalizeKuwaitPhone(profile.phone),
+      emergencyContact: profile.emergencyContact ? normalizeKuwaitPhone(profile.emergencyContact) : '',
     };
     if (state.oracleMode === 'oracle-live') {
       const generation = authGeneration;
-      const result = await oracleSync.saveMember(updated);
-      if (generation !== authGeneration) return false;
+      const result = await oracleSync.saveMemberProfile(id, details);
+      if (generation !== authGeneration || result.error === 'DUPLICATE_MEMBER_CIVIL_ID') return false;
       if (!result.ok) throw new Error(result.message ?? 'Member could not be saved.');
     } else if (!allowStandaloneDemo) {
       return false;
     }
-    set((current) => ({ members: current.members.map((member) => member.id === id ? updated : member) }));
+    set((current) => ({
+      members: current.members.map((member) =>
+        member.id === id ? { ...member, ...details, civilId: civilId ?? member.civilId } : member),
+    }));
     saveFromState(get());
     return true;
   },
@@ -2180,86 +2181,38 @@ export const useRagnosStore = create<RagnosStore>((set, get) => ({
     saveFromState(get());
   },
 
-  freezeMember: (id) => {
-    const member = get().members.find((m) => m.id === id);
-    if (!member) return { ok: false, message: 'Member not found' };
-    const plan = get().plans.find((p) => p.id === member.planId);
-    const maxFreeze = plan?.freezeDaysAllowed ?? 0;
-    if (member.freezeDaysUsed >= maxFreeze) {
-      return {
-        ok: false,
-        message: `Freeze allowance exhausted (${member.freezeDaysUsed}/${maxFreeze} days).`,
-      };
+  changeMembershipState: async (id, action) => {
+    const state = get();
+    const member = state.members.find((entry) => entry.id === id);
+    if (!member) return { ok: false, message: 'Member not found.' };
+    let coverage;
+    if (state.oracleMode === 'oracle-live') {
+      const generation = authGeneration;
+      const result = await oracleSync.changeMembershipState(id, action);
+      if (generation !== authGeneration || !result.ok || !result.data) {
+        return { ok: false, message: result.message ?? 'Membership could not be updated.' };
+      }
+      coverage = result.data;
+    } else {
+      if (!allowStandaloneDemo) return { ok: false, message: 'Membership service unavailable.' };
+      const allowance = state.plans.find((plan) => plan.id === member.planId)?.freezeDaysAllowed ?? 0;
+      const result = changeMembershipFreeze(member, action, getKuwaitTodayIso(), allowance);
+      if (!result.ok) return result;
+      coverage = result.coverage;
     }
-    const todayIso = getKuwaitTodayIso();
-    set((s) => ({
-      members: s.members.map((m) =>
-        m.id === id
-          ? {
-              ...m,
-              status: 'frozen',
-              frozenAt: todayIso,
-              gateSyncPending: true,
-              gateSyncStatus: 'pending',
-              gateSyncVersion: (m.gateSyncVersion ?? 0) + 1,
-            }
-          : m
-      ),
+    set((current) => ({
+      members: current.members.map((entry) => entry.id === id ? {
+        ...entry, ...coverage, frozenAt: coverage.frozenAt ?? undefined,
+        gateSyncPending: true, gateSyncStatus: 'pending', gateSyncVersion: (entry.gateSyncVersion ?? 0) + 1,
+      } : entry),
     }));
     get().recordStaffActivity({
-      module: 'members',
-      action: 'MEMBERSHIP_FROZEN',
-      targetType: 'member',
-      targetId: member.id,
-      targetLabel: `${member.fullNameEn} (#${member.memberCode})`,
-      result: 'success',
-      beforeSummary: `Status: ${member.status}`,
-      afterSummary: `Status: frozen (${todayIso})`,
-      details: `Froze membership for ${member.fullNameEn} (#${member.memberCode})`,
+      module: 'members', action: action === 'freeze' ? 'MEMBERSHIP_FROZEN' : 'MEMBERSHIP_UNFROZEN',
+      targetType: 'member', targetId: id, targetLabel: member.fullNameEn,
+      details: action === 'freeze' ? 'Membership paused' : `Membership resumed through ${coverage.endDate}`,
     });
-    if (get().oracleMode === 'oracle-live') {
-      const updated = get().members.find((m) => m.id === id);
-      if (updated) oracleSync.saveMember(updated);
-    }
     saveFromState(get());
-    return { ok: true, message: 'Membership frozen.' };
-  },
-
-  unfreezeMember: (id) => {
-    const member = get().members.find((m) => m.id === id);
-    const todayIso = getKuwaitTodayIso();
-    set((s) => ({
-      members: s.members.map((m) =>
-        m.id === id
-          ? {
-              ...m,
-              status: m.endDate < todayIso ? 'expired' : 'active',
-              frozenAt: undefined,
-              gateSyncPending: true,
-              gateSyncStatus: 'pending',
-              gateSyncVersion: (m.gateSyncVersion ?? 0) + 1,
-            }
-          : m
-      ),
-    }));
-    if (member) {
-      get().recordStaffActivity({
-        module: 'members',
-        action: 'MEMBERSHIP_UNFROZEN',
-        targetType: 'member',
-        targetId: member.id,
-        targetLabel: `${member.fullNameEn} (#${member.memberCode})`,
-        result: 'success',
-        beforeSummary: 'Status: frozen',
-        afterSummary: `Status: ${member.endDate < todayIso ? 'expired' : 'active'}`,
-        details: `Unfroze membership for ${member.fullNameEn} (#${member.memberCode})`,
-      });
-    }
-    if (get().oracleMode === 'oracle-live') {
-      const updated = get().members.find((m) => m.id === id);
-      if (updated) oracleSync.saveMember(updated);
-    }
-    saveFromState(get());
+    return { ok: true, message: action === 'freeze' ? 'Membership frozen.' : `Membership resumed through ${coverage.endDate}.` };
   },
 
   renewMember: (id, planId) => {
@@ -2632,24 +2585,53 @@ export const useRagnosStore = create<RagnosStore>((set, get) => ({
     };
   },
 
-  transferMember: (id, newNameEn, newNameAr, newPhone) => {
-    set((s) => ({
-      members: s.members.map((m) =>
-        m.id === id
-          ? {
-              ...m,
-              fullNameEn: newNameEn.trim(),
-              fullNameAr: newNameAr.trim() || newNameEn.trim(),
-              phone: normalizeKuwaitPhone(newPhone),
-            }
-          : m
-      ),
-    }));
-    if (get().oracleMode === 'oracle-live') {
-      const updated = get().members.find((m) => m.id === id);
-      if (updated) oracleSync.saveMember(updated);
+  transferMember: async (id, recipientId, correctsId) => {
+    const state = get();
+    let changes: TransferChange[];
+    if (state.oracleMode === 'oracle-live') {
+      const generation = authGeneration;
+      const result = await oracleSync.transferMembership(id, recipientId, correctsId);
+      if (generation !== authGeneration || !result.ok || !result.data) {
+        return { ok: false, message: result.message ?? 'Membership transfer could not be saved.' };
+      }
+      changes = result.data;
+    } else {
+      if (!allowStandaloneDemo) return { ok: false, message: 'Membership service unavailable.' };
+      const source = state.members.find((member) => member.id === id);
+      const recipient = state.members.find((member) => member.id === recipientId);
+      if (!source || !recipient) return { ok: false, message: 'Choose an existing member.' };
+      const latest = source.planHistory?.filter((entry) => entry.transfer?.direction === 'sent').at(-1)?.transfer;
+      if (correctsId && latest?.id !== correctsId) {
+        return { ok: false, message: 'Only the most recent transfer can be corrected.' };
+      }
+      const correction = correctsId ? latest : undefined;
+      const previousRecipient = correction
+        ? state.members.find((member) => member.id === correction.recipientId) : undefined;
+      const plan = state.plans.find((entry) => entry.id === (previousRecipient?.planId || source.planId));
+      if (!plan) return { ok: false, message: 'An active membership plan is required.' };
+      const result = prepareMembershipTransfer({
+        source, recipient, previousRecipient, correction, plan,
+        today: getKuwaitTodayIso(), timestamp: new Date().toISOString(), id: crypto.randomUUID(),
+        staffName: state.auth.displayNameEn, role: state.auth.role,
+      });
+      if (!result.ok) return result;
+      changes = result.changes;
     }
+
+    const byId = new Map(changes.map((change) => [change.id, change]));
+    set((current) => ({
+      members: current.members.map((member) => {
+        const change = byId.get(member.id);
+        if (!change) return member;
+        return {
+          ...member, ...change.coverage, frozenAt: change.coverage.frozenAt ?? undefined,
+          gateSyncPending: true, gateSyncStatus: 'pending', gateSyncVersion: (member.gateSyncVersion ?? 0) + 1,
+          planHistory: [...ensureMemberPlanHistory(member, current.plans, current.receipts), change.history],
+        };
+      }),
+    }));
     saveFromState(get());
+    return { ok: true, message: correctsId ? 'Transfer corrected.' : 'Membership transferred.' };
   },
 
   addPlan: (data) => {
@@ -2711,6 +2693,7 @@ export const useRagnosStore = create<RagnosStore>((set, get) => ({
     const member = params.memberId
       ? state.members.find((m) => m.id === params.memberId)
       : undefined;
+    if (params.membershipPlanId && member?.status === 'frozen') return null;
     const visitor = params.visitorId
       ? state.dailyVisitors.find((v) => v.id === params.visitorId)
       : undefined;
@@ -2850,7 +2833,7 @@ export const useRagnosStore = create<RagnosStore>((set, get) => ({
             const histEntry: MembershipHistoryEntry = {
               id: `hist-rec-${crypto.randomUUID()}`,
               memberId: m.id,
-              action: resolvedPurpose === 'upgrade' ? 'upgrade' : 'renewal',
+              action: !m.planId ? 'initial_purchase' : resolvedPurpose === 'upgrade' ? 'upgrade' : 'renewal',
               oldPlanId: m.planId,
               oldPlanNameEn: oldPlan?.nameEn ?? m.planId,
               oldPlanNameAr: oldPlan?.nameAr ?? m.planId,
@@ -2931,6 +2914,7 @@ export const useRagnosStore = create<RagnosStore>((set, get) => ({
     const member = params.memberId
       ? state.members.find((m) => m.id === params.memberId)
       : undefined;
+    if (params.membershipPlanId && member?.status === 'frozen') return { ok: false, error: 'MEMBERSHIP_FROZEN', message: 'Resume the membership before renewing it.' };
     const visitor = params.visitorId
       ? state.dailyVisitors.find((v) => v.id === params.visitorId)
       : undefined;
@@ -3091,7 +3075,7 @@ export const useRagnosStore = create<RagnosStore>((set, get) => ({
             const histEntry: MembershipHistoryEntry = {
               id: `hist-rec-${crypto.randomUUID()}`,
               memberId: m.id,
-              action: resolvedPurpose === 'upgrade' ? 'upgrade' : 'renewal',
+              action: !m.planId ? 'initial_purchase' : resolvedPurpose === 'upgrade' ? 'upgrade' : 'renewal',
               oldPlanId: m.planId,
               oldPlanNameEn: oldPlan?.nameEn ?? m.planId,
               oldPlanNameAr: oldPlan?.nameAr ?? m.planId,
@@ -6285,7 +6269,7 @@ export const useRagnosStore = create<RagnosStore>((set, get) => ({
     }
 
     const member = state.members.find((m) => m.id === memberId);
-    if (!member) {
+    if (!member?.planId) {
       return { ok: false, error: 'MEMBER_NOT_FOUND', message: 'Member not found.' };
     }
 

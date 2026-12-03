@@ -41,6 +41,29 @@ export type MembershipHistoryAction =
   | 'visitor_conversion'
   | 'complimentary_days';
 
+export interface MembershipTransfer {
+  id: string;
+  sourceId: string;
+  recipientId: string;
+  sourceNameEn: string;
+  sourceNameAr: string;
+  recipientNameEn: string;
+  recipientNameAr: string;
+  planId: string;
+  startDate: string;
+  endDate: string;
+  freezeDaysUsed: number;
+  previousCoverage: {
+    planId: string;
+    startDate: string;
+    endDate: string;
+    status: MemberStatus;
+    freezeDaysUsed: number;
+    frozenAt?: string;
+  };
+  correctsId?: string;
+}
+
 export interface MembershipHistoryEntry {
   id: string;
   memberId: string;
@@ -69,6 +92,7 @@ export interface MembershipHistoryEntry {
   performedByName: string;
   performedByRole: UserRole;
   timestamp: string;
+  transfer?: MembershipTransfer & { direction: 'sent' | 'received' | 'reversed' };
   note?: string;
 }
 
@@ -133,6 +157,11 @@ export interface Member {
   gateSyncHistory?: GateSyncHistoryEntry[];
   createdAt: string;
 }
+
+export type MemberProfileDetails = Pick<Member,
+  'fullNameEn' | 'fullNameAr' | 'phone' | 'civilId' | 'dob' | 'occupation' | 'address' |
+  'nationality' | 'gender' | 'emergencyContact' | 'photoUrl' | 'referralSource' | 'referralDetails'
+>;
 
 export type PlanOfferCategory = 'standard' | 'special_offer' | 'male_offer';
 export type PlanDurationUnit = 'days' | 'months';

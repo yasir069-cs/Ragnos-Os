@@ -1,5 +1,10 @@
+import type { Connection } from 'oracledb';
+import type { MembershipCoverage } from '../../src/lib/membershipLifecycle.ts';
+import { changeMembershipFreeze, prepareMembershipTransfer } from '../../src/lib/membershipLifecycle.ts';
+import type { MembershipHistoryEntry, MembershipTransfer, Member } from '../../src/types/ragnos.ts';
+import { z } from 'zod';
 import { academyAgeGroup } from '../../src/lib/trainingEligibility.ts';
-import { asyncHandler } from '../security/asyncHandler.ts';
+import { ApiRouteError, asyncHandler } from '../security/asyncHandler.ts';
 import crypto from 'crypto';
 import type { Response, Router } from 'express';
 import type { Receipt } from '../../src/types/ragnos.ts';
@@ -30,6 +35,7 @@ import {
   bulkMembersSchema,
   isSafeAssetOrImageUrl,
   isValidIdParam,
+  memberProfileSchema,
   memberSchema,
   memberUpgradePreviewSchema,
   memberUpgradeSchema,
@@ -184,7 +190,7 @@ const membershipHistoryRows = `
          new_plan_id, new_plan_name_en, new_plan_name_ar, old_start_date, old_end_date,
          new_start_date, new_end_date, duration_label_en, duration_label_ar, bonus_days_included,
          gross_kwd, discount_kwd, net_kwd, receipt_id, receipt_number, performed_by_name,
-         performed_by_role, event_timestamp, note
+         performed_by_role, event_timestamp, note, transfer_json
     FROM membership_history
   UNION ALL
   SELECT request_key, member_id, 'complimentary_days', plan_id, plan_name_en, plan_name_ar,
@@ -192,7 +198,7 @@ const membershipHistoryRows = `
          start_date, new_end_date, '+' || TO_CHAR(extra_days) || ' Complimentary Days',
          '+' || TO_CHAR(extra_days) || ' أيام مجانية', extra_days,
          0, 0, 0, CAST(NULL AS VARCHAR2(64)), CAST(NULL AS VARCHAR2(64)), granted_by, 'admin',
-         event_timestamp, reason
+         event_timestamp, reason, CAST(NULL AS VARCHAR2(2000))
     FROM complimentary_grants`;
 
 export function mapMembershipHistoryRow(r: Record<string, unknown>) {
@@ -222,6 +228,7 @@ export function mapMembershipHistoryRow(r: Record<string, unknown>) {
     performedByRole: String(r.PERFORMED_BY_ROLE),
     timestamp: String(r.EVENT_TIMESTAMP),
     note: r.NOTE ? String(r.NOTE) : undefined,
+    transfer: safeJsonParse<MembershipHistoryEntry['transfer']>(r.TRANSFER_JSON, undefined),
   };
 }
 
@@ -248,12 +255,12 @@ export function mapMemberRow(r: Record<string, unknown>, planHistory?: unknown[]
     civilIdPhotoUrl: r.CIVIL_ID_PHOTO_URL || undefined,
     dob: r.DOB || undefined,
     occupation: r.OCCUPATION || undefined,
-    address: r.ADDRESS,
-    nationality: r.NATIONALITY,
+    address: r.ADDRESS || '',
+    nationality: r.NATIONALITY || '',
     gender: r.GENDER,
-    emergencyContact: r.EMERGENCY_CONTACT,
+    emergencyContact: r.EMERGENCY_CONTACT || '',
     photoUrl: r.PHOTO_URL || undefined,
-    planId: r.PLAN_ID,
+    planId: String(r.PLAN_ID ?? ''),
     startDate: r.START_DATE,
     endDate: r.END_DATE,
     status: r.STATUS,
@@ -266,6 +273,8 @@ export function mapMemberRow(r: Record<string, unknown>, planHistory?: unknown[]
     referralSource: r.REFERRAL_SOURCE || undefined,
     referralDetails: r.REFERRAL_DETAILS || undefined,
     gateSyncPending: Number(r.GATE_SYNC_PENDING || 0) === 1,
+    gateSyncVersion: Number(r.GATE_SYNC_VERSION || 0),
+    gateSyncStatus: r.GATE_SYNC_STATUS || undefined,
     planHistory: planHistory && planHistory.length > 0 ? planHistory : undefined,
     createdAt: r.CREATED_AT,
   };
@@ -303,6 +312,24 @@ function hasValidZktecoPushToken(headerToken?: string): boolean {
   const b = Buffer.from(headerToken.trim(), 'utf8');
   return a.length === b.length && crypto.timingSafeEqual(a, b);
 }
+
+async function updateCoverage(conn: Connection, id: string, coverage: MembershipCoverage) {
+  await conn.execute(
+    `UPDATE members SET plan_id = :planId, start_date = :startDate, end_date = :endDate, status = :status,
+       freeze_days_used = :freezeDaysUsed, frozen_at = :frozenAt, gate_sync_pending = 1,
+       gate_sync_status = 'pending', gate_sync_version = NVL(gate_sync_version, 0) + 1 WHERE id = :id`,
+    {
+      id, planId: coverage.planId || null, startDate: coverage.startDate, endDate: coverage.endDate,
+      status: coverage.status, freezeDaysUsed: coverage.freezeDaysUsed, frozenAt: coverage.frozenAt ?? null,
+    }
+  );
+}
+
+const membershipStateRequest = z.object({ action: z.enum(['freeze', 'unfreeze']) });
+const transferRequest = z.object({
+  recipientId: z.string().refine((value) => isValidIdParam(value)),
+  correctsId: z.string().uuid().optional(),
+});
 
 export function registerOracleCoreRoutes(router: Router): void {
   // Public Health Check (no host/user/error leakage to unauthenticated callers)
@@ -1078,7 +1105,7 @@ export function registerOracleCoreRoutes(router: Router): void {
            USING (SELECT :id AS id FROM DUAL) src ON (dst.id = src.id)
            WHEN MATCHED THEN UPDATE SET
              member_code = :memberCode, full_name_en = :fullNameEn, full_name_ar = :fullNameAr,
-             phone = :phone, civil_id = :civilId, civil_id_photo_url = :civilIdPhotoUrl,
+             phone = :phone, civil_id = COALESCE(:civilId, dst.civil_id),
              dob = :dob, occupation = :occupation, address = :address, nationality = :nationality,
              gender = :gender, emergency_contact = :emergencyContact, photo_url = :photoUrl,
              plan_id = :planId, start_date = :startDate, end_date = :endDate, status = :status,
@@ -1110,15 +1137,15 @@ export function registerOracleCoreRoutes(router: Router): void {
             civilIdPhotoUrl: m.civilIdPhotoUrl || null,
             dob: m.dob || null,
             occupation: m.occupation || null,
-            address: m.address || '',
-            nationality: m.nationality || 'Kuwaiti',
+            address: m.address || null,
+            nationality: m.nationality || null,
             gender: m.gender,
-            emergencyContact: m.emergencyContact || m.phone,
+            emergencyContact: m.emergencyContact || null,
             photoUrl: m.photoUrl || null,
-            planId: m.planId,
+            planId: m.planId || null,
             startDate: m.startDate,
             endDate: m.endDate,
-            status: m.status,
+            status: !m.planId && m.status !== 'cancelled' ? 'expired' : m.status,
             freezeDaysUsed: m.freezeDaysUsed,
             frozenAt: m.frozenAt || null,
             assignedTrainerId: m.assignedTrainerId || null,
@@ -1134,7 +1161,7 @@ export function registerOracleCoreRoutes(router: Router): void {
         );
         if (Array.isArray(m.planHistory) && m.planHistory.length > 0) {
           for (const h of m.planHistory) {
-            if (h.action === 'complimentary_days') continue;
+            if (h.action === 'complimentary_days' || !h.newPlanId) continue;
             await conn.execute(
               `MERGE INTO membership_history dst
                USING (SELECT :id AS id FROM DUAL) src ON (dst.id = src.id)
@@ -1197,6 +1224,173 @@ export function registerOracleCoreRoutes(router: Router): void {
       res.status(500).json({ ok: false, error: 'MEMBER_SAVE_FAILED' });
     }
   }));
+
+  router.patch(
+    '/members/:id/profile', requireAuth, requireCsrf, requireSection('members'),
+    requireRoles('master_key', 'admin', 'manager', 'reception'),
+    asyncHandler(async (req, res) => {
+      const profile = memberProfileSchema.safeParse(req.body);
+      const { id } = req.params;
+      if (!profile.success || !isValidIdParam(id)) {
+        res.status(400).json({ ok: false, error: 'VALIDATION_ERROR' });
+        return;
+      }
+      if (!ensureOracleAvailable(res)) return;
+      const m = profile.data;
+      try {
+        const updated = await withConnection((conn) => conn.execute(
+          `UPDATE members SET full_name_en = :fullNameEn, full_name_ar = :fullNameAr,
+             phone = :phone, civil_id = COALESCE(:civilId, civil_id), dob = :dob, occupation = :occupation,
+             address = :address, nationality = :nationality, gender = :gender,
+             emergency_contact = :emergencyContact, photo_url = :photoUrl,
+             referral_source = :referralSource, referral_details = :referralDetails
+           WHERE id = :id`,
+          {
+            id, fullNameEn: m.fullNameEn, fullNameAr: m.fullNameAr, phone: m.phone,
+            civilId: m.civilId || null, dob: m.dob || null, occupation: m.occupation || null,
+            address: m.address || null, nationality: m.nationality || null, gender: m.gender,
+            emergencyContact: m.emergencyContact || null, photoUrl: m.photoUrl || null,
+            referralSource: m.referralSource || 'walk_in', referralDetails: m.referralDetails || null,
+          },
+          { autoCommit: true }
+        ));
+        if (!updated.rowsAffected) throw new ApiRouteError(404, 'MEMBER_NOT_FOUND', 'Member not found.');
+        res.json({ ok: true });
+      } catch (error) {
+        if ((error as { errorNum?: number })?.errorNum === 1) {
+          throw new ApiRouteError(409, 'DUPLICATE_MEMBER_CIVIL_ID', 'This Civil ID is already registered.');
+        }
+        throw error;
+      }
+    })
+  );
+
+  router.post(
+    '/members/:id/membership-state', requireAuth, requireCsrf, requireSection('members'),
+    requireRoles('master_key', 'admin', 'manager', 'reception'),
+    asyncHandler(async (req, res) => {
+      const body = membershipStateRequest.safeParse(req.body);
+      const { id } = req.params;
+      if (!body.success || !isValidIdParam(id)) {
+        res.status(400).json({ ok: false, error: 'INVALID_MEMBERSHIP_ACTION' });
+        return;
+      }
+      if (!ensureOracleAvailable(res)) return;
+      try {
+        const coverage = await withConnection(async (conn) => {
+          const row = (await conn.execute<Record<string, unknown>>(
+            'SELECT * FROM members WHERE id = :id FOR UPDATE', { id }
+          )).rows?.[0];
+          if (!row) throw new ApiRouteError(404, 'MEMBER_NOT_FOUND', 'Member not found.');
+          const member = mapMemberRow(row) as Member;
+          const plan = (await conn.execute<{ FREEZE_DAYS_ALLOWED: number }>(
+            'SELECT freeze_days_allowed FROM membership_plans WHERE id = :id', { id: member.planId || null }
+          )).rows?.[0];
+          const result = changeMembershipFreeze(member, body.data.action, getKuwaitTodayIso(), plan?.FREEZE_DAYS_ALLOWED ?? 0);
+          if (!result.ok) throw new ApiRouteError(409, 'INVALID_MEMBERSHIP_STATE', result.message);
+          await updateCoverage(conn, id, result.coverage);
+          await conn.commit();
+          return result.coverage;
+        });
+        res.json({ ok: true, data: coverage });
+      } catch (error) {
+        if (!(error instanceof ApiRouteError)) throw error;
+        res.status(error.status).json({ ok: false, error: error.code, message: error.message });
+      }
+    })
+  );
+
+  router.post(
+    '/members/:id/transfers', requireAuth, requireCsrf, requireSection('members'),
+    requireRoles('master_key', 'admin', 'manager', 'reception'),
+    asyncHandler(async (req, res) => {
+      const body = transferRequest.safeParse(req.body);
+      const sourceId = req.params.id;
+      if (!body.success || !isValidIdParam(sourceId)) {
+        res.status(400).json({ ok: false, error: 'INVALID_TRANSFER' });
+        return;
+      }
+      if (!ensureOracleAvailable(res)) return;
+      const { recipientId, correctsId } = body.data;
+      const actor = req.authUser!;
+      try {
+        const changes = await withConnection(async (conn) => {
+          let correction: MembershipTransfer | undefined;
+          if (correctsId) {
+            const row = (await conn.execute<{ TRANSFER_JSON: string }>(
+              'SELECT transfer_json FROM membership_history WHERE member_id = :memberId AND id = :id',
+              { memberId: sourceId, id: `${correctsId}-sent` }
+            )).rows?.[0];
+            correction = safeJsonParse<MembershipTransfer | undefined>(row?.TRANSFER_JSON, undefined);
+            if (!correction) throw new ApiRouteError(404, 'TRANSFER_NOT_FOUND', 'Transfer record not found.');
+          }
+
+          const members = new Map<string, Member>();
+          const ids = [...new Set([sourceId, recipientId, ...(correction ? [correction.recipientId] : [])])].sort();
+          for (const id of ids) {
+            const row = (await conn.execute<Record<string, unknown>>(
+              'SELECT * FROM members WHERE id = :id FOR UPDATE', { id }
+            )).rows?.[0];
+            if (!row) throw new ApiRouteError(404, 'MEMBER_NOT_FOUND', 'Member not found.');
+            members.set(id, mapMemberRow(row) as Member);
+          }
+          if (correctsId) {
+            const latest = (await conn.execute<{ ID: string }>(
+              `SELECT id FROM membership_history
+                 WHERE member_id = :id AND transfer_json IS NOT NULL AND id LIKE '%-sent'
+                 ORDER BY event_timestamp DESC, id DESC FETCH FIRST 1 ROW ONLY`, { id: sourceId }
+            )).rows?.[0];
+            if (latest?.ID !== `${correctsId}-sent`) {
+              throw new ApiRouteError(409, 'TRANSFER_CHANGED', 'Only the most recent transfer can be corrected.');
+            }
+          }
+          const source = members.get(sourceId)!;
+          const previousRecipient = correction ? members.get(correction.recipientId) : undefined;
+          const planId = previousRecipient?.planId || source.planId;
+          const plan = (await conn.execute<{ NAME_EN: string; NAME_AR: string }>(
+            'SELECT name_en, name_ar FROM membership_plans WHERE id = :id', { id: planId || null }
+          )).rows?.[0];
+          if (!plan) throw new ApiRouteError(409, 'NO_TRANSFERABLE_PLAN', 'An active membership plan is required.');
+          const result = prepareMembershipTransfer({
+            source, recipient: members.get(recipientId)!, previousRecipient, correction,
+            plan: { nameEn: plan.NAME_EN, nameAr: plan.NAME_AR }, today: getKuwaitTodayIso(), id: crypto.randomUUID(),
+            timestamp: new Date().toISOString(), staffName: actor.fullNameEn, role: actor.role,
+          });
+          if (!result.ok) throw new ApiRouteError(409, 'TRANSFER_NOT_ALLOWED', result.message);
+
+          for (const change of result.changes) {
+            await updateCoverage(conn, change.id, change.coverage);
+            const h = change.history;
+            await conn.execute(
+              `INSERT INTO membership_history (
+                id, member_id, action, old_plan_id, old_start_date, old_end_date,
+                new_plan_id, new_plan_name_en, new_plan_name_ar, new_start_date, new_end_date,
+                duration_label_en, duration_label_ar, performed_by_name, performed_by_role, event_timestamp, transfer_json
+              ) VALUES (
+                :id, :memberId, 'plan_change', :oldPlanId, :oldStartDate, :oldEndDate,
+                :newPlanId, :newPlanNameEn, :newPlanNameAr, :newStartDate, :newEndDate,
+                :labelEn, :labelAr, :staffName, :role, :eventTimestamp, :transferJson
+              )`,
+              {
+                id: h.id, memberId: h.memberId, oldPlanId: h.oldPlanId ?? null,
+                oldStartDate: h.oldStartDate ?? null, oldEndDate: h.oldEndDate ?? null,
+                newPlanId: h.newPlanId, newPlanNameEn: h.newPlanNameEn, newPlanNameAr: h.newPlanNameAr,
+                newStartDate: h.newStartDate, newEndDate: h.newEndDate,
+                labelEn: 'Membership transfer', labelAr: 'نقل العضوية', staffName: h.performedByName,
+                role: h.performedByRole, eventTimestamp: h.timestamp, transferJson: JSON.stringify(h.transfer),
+              }
+            );
+          }
+          await conn.commit();
+          return result.changes;
+        });
+        res.json({ ok: true, data: changes });
+      } catch (error) {
+        if (!(error instanceof ApiRouteError)) throw error;
+        res.status(error.status).json({ ok: false, error: error.code, message: error.message });
+      }
+    })
+  );
 
   // Module 2: Server-authoritative Membership Upgrade Preview
   router.post(
@@ -1762,14 +1956,14 @@ export function registerOracleCoreRoutes(router: Router): void {
                 civilId: m.civilId || null,
                 dob: m.dob || null,
                 occupation: m.occupation || null,
-                address: m.address || 'Kuwait',
-                nationality: m.nationality || 'Kuwaiti',
+                address: m.address || null,
+                nationality: m.nationality || null,
                 gender: m.gender,
-                emergencyContact: m.emergencyContact || m.phone,
-                planId: m.planId,
+                emergencyContact: m.emergencyContact || null,
+                planId: m.planId || null,
                 startDate: m.startDate,
                 endDate: m.endDate,
-                status: m.status,
+                status: !m.planId && m.status !== 'cancelled' ? 'expired' : m.status,
                 freezeDaysUsed: m.freezeDaysUsed,
                 zktecoPin: m.zktecoPin || m.memberCode,
                 faceEnrolled: m.faceEnrolled === false ? 0 : 1,

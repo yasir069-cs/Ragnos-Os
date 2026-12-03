@@ -10,6 +10,7 @@ import type {
   LockerPlan,
   LockerUnit,
   Member,
+  MemberProfileDetails,
   MembershipHistoryEntry,
   MembershipPlan,
   PaymentBreakdown,
@@ -33,6 +34,7 @@ import type {
   GateDeviceDeliveryStatus,
   GateSyncStatus,
 } from '../../types/ragnos';
+import type { MembershipCoverage, TransferChange } from '../membershipLifecycle';
 import type { MembershipUpgradePreview } from '../gymCalculations';
 
 export const standaloneDemoBuild = import.meta.env?.VITE_DEMO_MODE === 'true';
@@ -493,7 +495,25 @@ export async function verifyZktecoGateViaOracle(payload: {
 
 export const oracleSync = {
   saveMember: (m: Member) =>
-    apiJsonStrict<Member>(FUTURE_ORACLE_ENDPOINTS.members, { method: 'POST', body: JSON.stringify(m) }),
+    apiJsonStrict<Member>(FUTURE_ORACLE_ENDPOINTS.members, {
+      method: 'POST', body: JSON.stringify({
+        ...m, civilId: /^\d{12}$/.test(m.civilId ?? '') ? m.civilId : undefined,
+      }),
+    }),
+  saveMemberProfile: (id: string, profile: MemberProfileDetails) =>
+    apiJsonStrict(`${FUTURE_ORACLE_ENDPOINTS.members}/${encodeURIComponent(id)}/profile`, {
+      method: 'PATCH', body: JSON.stringify({
+        ...profile, civilId: /^\d{12}$/.test(profile.civilId ?? '') ? profile.civilId : undefined,
+      }),
+    }),
+  changeMembershipState: (id: string, action: 'freeze' | 'unfreeze') =>
+    apiJsonStrict<MembershipCoverage>(`${FUTURE_ORACLE_ENDPOINTS.members}/${encodeURIComponent(id)}/membership-state`, {
+      method: 'POST', body: JSON.stringify({ action }),
+    }),
+  transferMembership: (id: string, recipientId: string, correctsId?: string) =>
+    apiJsonStrict<TransferChange[]>(`${FUTURE_ORACLE_ENDPOINTS.members}/${encodeURIComponent(id)}/transfers`, {
+      method: 'POST', body: JSON.stringify({ recipientId, correctsId }),
+    }),
   saveMembersBulk: (members: Member[]) =>
     apiJsonStrict<unknown>(`${FUTURE_ORACLE_ENDPOINTS.members}/bulk`, {
       method: 'POST',

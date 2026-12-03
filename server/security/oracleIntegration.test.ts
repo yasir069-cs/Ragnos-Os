@@ -20,6 +20,13 @@ test('Oracle app account, bind variables, and receipt migration smoke check', {
       await conn.execute('SELECT role, sections_json FROM role_permissions WHERE 1 = 0');
       await conn.execute('SELECT id, receipt_id FROM locker_assignments WHERE 1 = 0');
       await conn.execute('SELECT request_key FROM complimentary_grants WHERE 1 = 0');
+      await conn.execute('SELECT transfer_json FROM membership_history WHERE 1 = 0');
+      const optionalFields = await conn.execute<{ COLUMN_NAME: string }>(
+        `SELECT column_name FROM user_tab_columns
+           WHERE table_name = 'MEMBERS' AND nullable = 'Y'
+             AND column_name IN ('PLAN_ID', 'ADDRESS', 'NATIONALITY', 'EMERGENCY_CONTACT')`
+      );
+      assert.equal(optionalFields.rows?.length, 4);
       const guard = await conn.execute<{ INDEX_NAME: string }>(
         `SELECT index_name FROM all_indexes WHERE owner = SYS_CONTEXT('USERENV', 'CURRENT_SCHEMA')
            AND uniqueness = 'UNIQUE' AND status = 'VALID' AND index_name = 'UQ_LOCKER_OCCUPIED_MEMBER'`

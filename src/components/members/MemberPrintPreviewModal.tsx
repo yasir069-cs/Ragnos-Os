@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { CalendarCheck2, Receipt as ReceiptIcon, Stamp } from 'lucide-react';
+import { Receipt as ReceiptIcon, Stamp } from 'lucide-react';
 import { QRCodeSVG } from 'qrcode.react';
 import { getTranslations } from '../../i18n/translations';
 import {
@@ -12,13 +12,11 @@ import {
 import { resolveDocDirection, type PrintDocLanguage } from '../../lib/printFormatting';
 import type {
   AcademyProgram,
-  AttendanceRecord,
   GymSettings,
   Language,
   LockerUnit,
   Member,
   MembershipPlan,
-  PersonalTrainingAssignment,
   Receipt,
   StaffMember,
   UserRole,
@@ -40,10 +38,8 @@ export function MemberPrintPreviewModal({
   memberPlan,
   memberCoach,
   memberLockers,
-  memberPtPackages,
   memberAcademy,
   memberReceipts,
-  memberAttendance,
   staff,
   onClose,
 }: {
@@ -56,16 +52,13 @@ export function MemberPrintPreviewModal({
   memberPlan?: MembershipPlan;
   memberCoach?: StaffMember;
   memberLockers: LockerUnit[];
-  memberPtPackages: PersonalTrainingAssignment[];
   memberAcademy: AcademyProgram[];
   memberReceipts: Receipt[];
-  memberAttendance: AttendanceRecord[];
   staff: StaffMember[];
   onClose: () => void;
 }) {
   const [docLang, setDocLang] = useState<PrintDocLanguage>('bilingual');
   const [includeFinancials, setIncludeFinancials] = useState(true);
-  const [includeAttendance, setIncludeAttendance] = useState(true);
   const [showStampSig, setShowStampSig] = useState(true);
 
   useDynamicPageStyle(Boolean(member), 'a4-portrait');
@@ -92,7 +85,7 @@ export function MemberPrintPreviewModal({
   const passQrPayload = JSON.stringify({
     code: member.memberCode,
     name: member.fullNameEn,
-    plan: memberPlan?.nameEn ?? 'Standard',
+    plan: memberPlan?.nameEn ?? 'Admission only',
     validUntil: member.endDate,
     status: member.status,
     club: settings.gymNameEn,
@@ -129,18 +122,6 @@ export function MemberPrintPreviewModal({
             <span>{t.printStudio.includeFinancials}</span>
           </button>
         )}
-        <button
-          type="button"
-          onClick={() => setIncludeAttendance((v) => !v)}
-          className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border text-[11px] font-medium ${
-            includeAttendance
-              ? 'border-[#00AEEF]/60 bg-[#00AEEF]/10 text-[#0077B6] dark:text-[#00D9F5]'
-              : 'border-slate-200 dark:border-slate-700 text-slate-500'
-          }`}
-        >
-          <CalendarCheck2 className="h-3 w-3" />
-          <span>{t.printStudio.includeAttendance}</span>
-        </button>
         <button
           type="button"
           onClick={() => setShowStampSig((v) => !v)}
@@ -187,10 +168,10 @@ export function MemberPrintPreviewModal({
           metaLines={[
             { label: t.reports.generatedOn, value: kuwaitToday, mono: true },
             { label: t.members.gender, value: t.common[member.gender] },
-            { label: t.members.startDate, value: `${member.startDate} → ${member.endDate}`, mono: true },
+            { label: t.members.startDate, value: `${member.planId ? member.startDate : '—'} → ${member.planId ? member.endDate : '—'}`, mono: true },
           ]}
           statusBadge={{
-            label: t.common[member.status],
+            label: member.planId ? t.common[member.status] : primaryAr ? 'تسجيل فقط' : 'Admission only',
             tone:
               member.status === 'active'
                 ? 'paid'
@@ -250,7 +231,7 @@ export function MemberPrintPreviewModal({
                       ? primaryAr
                         ? memberPlan.nameAr
                         : memberPlan.nameEn
-                      : '—'}
+                      : primaryAr ? 'تسجيل فقط' : 'Admission only'}
                   </span>
                   {memberPlan && (
                     <span className="font-mono font-bold text-slate-800 tabular-nums">
@@ -270,7 +251,7 @@ export function MemberPrintPreviewModal({
             </div>
 
             <div className="flex flex-col items-center p-1.5 rounded-lg border border-slate-200 bg-white shrink-0">
-              <QRCodeSVG value={passQrPayload} size={74} />
+              {member.planId && <QRCodeSVG value={passQrPayload} size={74} />}
               <span className="text-[8.5px] font-mono text-slate-500 mt-0.5">
                 {member.memberCode}
               </span>
@@ -420,54 +401,6 @@ export function MemberPrintPreviewModal({
           </div>
         )}
 
-        {/* Personal Training Packages */}
-        {memberPtPackages.length > 0 && (
-          <div className="print-avoid-break">
-            <div className="text-[11px] font-bold uppercase tracking-wider text-slate-700 mb-1.5">
-              {t.members.personalTrainingPackages}
-            </div>
-            <table className="w-full border-collapse text-[11px]">
-              <thead>
-                <tr className="bg-slate-100 text-slate-900 border-y border-slate-300 text-[10px] font-bold uppercase">
-                  <th className="py-2 px-3 text-start">{t.billing.description}</th>
-                  <th className="py-2 px-3 text-start">{t.personalTraining.trainer}</th>
-                  <th className="py-2 px-3 text-center">{t.personalTraining.sessions}</th>
-                  <th className="py-2 px-3 text-end">{t.billing.grandTotal}</th>
-                  <th className="py-2 px-3 text-center">{t.common.status}</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-200 border border-slate-200">
-                {memberPtPackages.map((pt) => {
-                  const ptTrainer = staff.find((s) => s.id === pt.trainerId);
-                  return (
-                    <tr key={pt.id}>
-                      <td className="py-2 px-3 font-semibold">
-                        {primaryAr ? pt.packageNameAr : pt.packageNameEn}
-                      </td>
-                      <td className="py-2 px-3">
-                        {ptTrainer
-                          ? primaryAr
-                            ? ptTrainer.fullNameAr
-                            : ptTrainer.fullNameEn
-                          : '—'}
-                      </td>
-                      <td className="py-2 px-3 text-center font-mono tabular-nums">
-                        {pt.completedSessions}/{pt.totalSessions}
-                      </td>
-                      <td className="py-2 px-3 text-end font-mono tabular-nums font-bold">
-                        {formatKwd(pt.priceKwd, displayLang)}
-                      </td>
-                      <td className="py-2 px-3 text-center uppercase font-semibold">
-                        {pt.status}
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-        )}
-
         {/* Financial Payment History (Role-Gated) */}
         {canViewBilling && includeFinancials && (
           <div>
@@ -499,47 +432,6 @@ export function MemberPrintPreviewModal({
                         {formatKwd(r.paidAmountKwd, displayLang)}
                       </td>
                       <td className="py-2 px-3 text-center font-bold">{r.status}</td>
-                    </tr>
-                  ))
-                )}
-              </tbody>
-            </table>
-          </div>
-        )}
-
-        {/* Attendance History */}
-        {includeAttendance && (
-          <div>
-            <div className="text-[11px] font-bold uppercase tracking-wider text-slate-700 mb-1.5">
-              {t.members.attendanceHistory} ({memberAttendance.length})
-            </div>
-            <table className="w-full border-collapse text-[11px]">
-              <thead>
-                <tr className="bg-slate-100 text-slate-900 border-y border-slate-300 text-[10px] font-bold uppercase">
-                  <th className="py-2 px-3 text-start">#</th>
-                  <th className="py-2 px-3 text-start">{t.members.startDate}</th>
-                  <th className="py-2 px-3 text-center">{t.attendance.checkInTime}</th>
-                  <th className="py-2 px-3 text-center">{t.common.status}</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-200 border border-slate-200">
-                {memberAttendance.length === 0 ? (
-                  <tr>
-                    <td colSpan={4} className="py-4 text-center text-slate-500">
-                      {t.common.emptyTitle}
-                    </td>
-                  </tr>
-                ) : (
-                  memberAttendance.map((a, idx) => (
-                    <tr key={a.id}>
-                      <td className="py-1.5 px-3 font-mono text-slate-500">{idx + 1}</td>
-                      <td className="py-1.5 px-3 font-mono">{a.date}</td>
-                      <td className="py-1.5 px-3 text-center font-mono">{a.checkInTime}</td>
-                      <td className="py-1.5 px-3 text-center font-mono">
-                        {a.status === 'cancelled'
-                          ? t.common.cancelled
-                          : t.attendance.checkedInStatus}
-                      </td>
                     </tr>
                   ))
                 )}

@@ -27,6 +27,7 @@ Use the Oracle 26ai Free pluggable database for local testing. Use a designated 
    @database/11_payment_method_defaults.sql
    @database/12_duplicate_guards.sql
    @database/13_training_age.sql
+   @database/14_member_workflows.sql
    ```
 
    Migration 07 targets older installations. The current base schema already includes its objects. Migration 08 is a one-time upgrade. Compare the schema objects and constraints with the migration history before applying any missing script to an existing service.
@@ -42,3 +43,5 @@ Back up the database first and verify restore on staging. Reconcile unapplied ol
 Provide site information and provision a unique owner through the one-time command documented in the security audit. Use a private Oracle connection, TLS ingress, and a runtime account with operation-level grants. Stage the receipt, payment, role, and ZKTeco workflows before rollout. [Security audit and deployment checklist](../docs/security-audit.md)
 
 Migration 13 adds the optional walk-in date of birth column for adult Personal Training. Existing assignments and enrollment history are preserved.
+
+Migration 14 allows admission without a plan and stores transfer correction history. Existing membership and receipt rows are preserved.
