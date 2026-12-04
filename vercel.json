@@ -1,3 +1,0 @@
-{
-  "buildCommand": "VITE_DEMO_MODE=true npm run build"
-}

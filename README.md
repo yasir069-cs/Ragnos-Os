@@ -26,3 +26,11 @@ npm audit
 ## Managed deployment
 
 Build the frontend and run the Express server with `NODE_ENV=production npm start`. Provide a secure session secret, exact HTTPS origins, Oracle access and a trusted TLS ingress. The managed frontend requires the API to sign in. Use the Oracle staging checks and deployment gates before promoting a build. [Security audit and deployment checklist](docs/security-audit.md)
+
+### Vercel frontend and Oracle backend
+
+Run Express on a host that can reach the private Oracle service. Apply the required migrations through 12 and configure the Express host with the production environment variables. Include `https://ragnos-os.vercel.app` in the backend's `ALLOWED_ORIGINS` when using the project's current frontend domain.
+
+Set `RAGNOS_API_ORIGIN` in the Vercel Production environment to the Express server's HTTPS origin and redeploy. Keep Oracle credentials and the session secret in the Express host's environment. Vercel forwards the browser API paths on the existing frontend domain so cookies stay same-origin. Use a separate Oracle-backed staging service and an exact allowed origin for preview deployments.
+
+Verify that `/api/oracle/v1/health` on the frontend domain returns JSON with `mode` equal to `oracle-live`. Then verify that `/api/auth/me` returns a JSON `401` before sign-in and a JSON `200` after signing in with a real account. [Oracle setup](database/README.md)
