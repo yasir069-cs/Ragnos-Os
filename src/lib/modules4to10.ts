@@ -447,7 +447,7 @@ export function buildLockerReport(params: {
       lockerNumber:
         linkedAssignment?.lockerNumber ??
         (firstLockerItem?.descriptionEn.match(/#([A-Za-z0-9-]+)/)?.[1] || 'Locker'),
-      zone: linkedAssignment?.zone ?? 'Men Section',
+      zone: 'Men Section',
       memberCode: r.memberCode,
       memberNameEn: r.memberNameEn,
       memberNameAr: r.memberNameAr,
@@ -488,7 +488,7 @@ export function generateDefault100Lockers(existingOccupied?: LockerUnit[]): Lock
     existingMap.set(l.lockerNumber.toUpperCase(), l);
   }
   const units: LockerUnit[] = [];
-  // 60 Men Lockers (M-001 to M-060) + 40 VIP & Pool Lockers (V-061 to V-100) = 100 exact configured lockers
+  // Retain existing locker numbers for bookings and receipts.
   for (let i = 1; i <= 100; i += 1) {
     const isMainFloor = i <= 60;
     const prefix = isMainFloor ? 'M' : 'V';
@@ -496,15 +496,12 @@ export function generateDefault100Lockers(existingOccupied?: LockerUnit[]): Lock
     const lockerNumber = `${prefix}-${num}`;
     const legacyWomenNumber = !isMainFloor ? `W-${num}` : undefined;
     const existing = existingMap.get(lockerNumber) || (legacyWomenNumber ? existingMap.get(legacyWomenNumber) : undefined);
-    const defaultZone = isMainFloor ? 'Men Section' : 'VIP & Pool Zone';
     if (existing) {
-      const normalizedZone =
-        !existing.zone || existing.zone === 'Women Section' ? defaultZone : existing.zone;
       units.push({
         ...existing,
         lockerNumber,
         gender: 'men',
-        zone: normalizedZone,
+        zone: 'Men Section',
       });
       continue;
     }
@@ -514,7 +511,7 @@ export function generateDefault100Lockers(existingOccupied?: LockerUnit[]): Lock
       id: `loc-${i}`,
       lockerNumber,
       gender: 'men',
-      zone: defaultZone,
+      zone: 'Men Section',
       status,
       monthlyFeeKwd: 5.0,
       depositKwd: 10.0,

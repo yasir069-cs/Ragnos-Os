@@ -34,6 +34,7 @@ import {
   formatPlanDurationLabels,
   getDefaultPaymentBreakdown,
   getKuwaitTodayIso,
+  isGymBillingReceipt,
   getMsUntilKuwaitMidnight,
   inferPaymentMethodFromBreakdown,
   isValidKuwaitPhone,
@@ -154,6 +155,7 @@ export function MembersModule() {
     changeMembershipState,
     upgradeMemberWithReceipt,
     startMemberBillingFlow,
+    startMemberService,
     transferMember,
     importMembers,
     grantComplimentaryDays,
@@ -1132,7 +1134,7 @@ export function MembersModule() {
           const member = liveProfileMember;
           const name = ar ? member.fullNameAr : member.fullNameEn;
           const plan = plans.find((entry) => entry.id === member.planId);
-          const payments = receipts.filter((receipt) => receipt.memberId === member.id)
+          const payments = receipts.filter((receipt) => receipt.memberId === member.id && isGymBillingReceipt(receipt))
             .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
           const history = [...ensureMemberPlanHistory(member, plans, payments)].reverse();
           const latestTransfer = history.find((entry) => entry.transfer?.direction === 'sent')?.transfer;
@@ -1156,6 +1158,10 @@ export function MembersModule() {
             { label: t.members.dob, value: member.dob && age !== null ? `${member.dob} (${age})` : member.dob },
             { label: t.members.occupation, value: member.occupation },
             { label: t.members.address, value: member.address },
+            ...(member.assignedTrainerId ? [{
+              label: ar ? 'المدرب' : 'Assigned trainer',
+              value: staff.find((trainer) => trainer.id === member.assignedTrainerId)?.[ar ? 'fullNameAr' : 'fullNameEn'],
+            }] : []),
             { label: t.members.emergencyContact, value: member.emergencyContact },
           ];
 
@@ -1163,7 +1169,7 @@ export function MembersModule() {
             <div className="space-y-5" data-testid="member-360-profile">
               <header className="flex flex-wrap items-center justify-between gap-4 border-b border-desk-line pb-4">
                 <div className="flex min-w-0 items-center gap-4">
-                  <Avatar src={member.photoUrl} name={name} size="xl" />
+                  <Avatar key={member.photoUrl ?? member.id} src={member.photoUrl} name={name} size="profile" />
                   <div className="min-w-0">
                     <h2 className="break-words text-2xl font-semibold"><bdi>{name}</bdi></h2>
                     <p className="mt-0.5 font-mono text-xs text-desk-muted">#{member.memberCode}</p>
@@ -1208,6 +1214,10 @@ export function MembersModule() {
                       </button>
                     </div>
                   </div>
+                  {canModifyMembers && canRoleAccessSection(auth.role, 'personal_training', rolePermissions) &&
+                    <button type="button" className="desk-control text-sm" onClick={() => startMemberService({ section: 'personal_training', memberId: member.id })}>
+                      {ar ? 'تعيين تدريب شخصي' : 'Assign personal training'}
+                    </button>}
                   <dl className="grid grid-cols-1 gap-px overflow-hidden rounded-xl border border-desk-line bg-desk-line sm:grid-cols-2 lg:grid-cols-3">
                     {personalDetails.map(({ label, value }) => (
                       <div key={label} className="bg-desk-panel p-3">
@@ -1361,7 +1371,13 @@ export function MembersModule() {
 
               {profileTab === 'lockers' && (
                 <section className="space-y-4" data-testid="member-locker-history">
-                  <h3 className="text-sm font-semibold">{ar ? 'الخزائن الحالية' : 'Current lockers'}</h3>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h3 className="text-sm font-semibold">{ar ? 'الخزائن الحالية' : 'Current lockers'}</h3>
+                    {canModifyMembers && canRoleAccessSection(auth.role, 'lockers', rolePermissions) && <button type="button"
+                      className="desk-control text-sm" onClick={() => startMemberService({ section: 'lockers', memberId: member.id })}>
+                      {assigned.length ? (ar ? 'إدارة الخزانة' : 'Manage locker') : (ar ? 'استئجار خزانة' : 'Rent locker')}
+                    </button>}
+                  </div>
                   {!assigned.length && <p className="text-sm text-desk-muted">{t.members.noLockerAssigned}</p>}
                   {assigned.map((locker) => (
                     <div key={locker.id} className="rounded-xl border border-desk-line p-3 text-sm">

@@ -30,7 +30,8 @@ async function startServer() {
           await conn.execute('SELECT size_code FROM lockers WHERE 1 = 0');
           await conn.execute('SELECT size_code, duration_months FROM locker_plans WHERE 1 = 0');
           await conn.execute('SELECT request_key FROM complimentary_grants WHERE 1 = 0');
-          await conn.execute('SELECT walk_in_dob FROM pt_assignments WHERE 1 = 0');
+          await conn.execute('SELECT walk_in_dob, plan_id FROM pt_assignments WHERE 1 = 0');
+          await conn.execute('SELECT id FROM member_pt_catalogue WHERE 1 = 0');
           await conn.execute('SELECT transfer_json FROM membership_history WHERE 1 = 0');
           const duplicateGuards = await conn.execute<{ INDEX_NAME: string }>(
             `SELECT index_name FROM all_indexes

@@ -1,5 +1,5 @@
 import { isAdultPtEligible, samePtClientAndStart } from '../../lib/trainingEligibility';
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   CheckCircle2,
   Dumbbell,
@@ -46,7 +46,7 @@ import { useOperationsDesk } from '../operations/useOperationsDesk';
 type MemberRate = Omit<PtRateTier, 'category'> & { category: PtCategory; duration: number };
 
 export function PersonalTrainingModule() {
-  const controller = useOperationsDesk('pt');
+  const memberCatalogue = useOperationsDesk('member-pt');
   const language = useRagnosStore((state) => state.language);
   const section = useRagnosStore((state) => state.setActiveSection);
   const [tab, setTab] = useState<'members' | 'non-members' | 'member-plans'>('members');
@@ -65,24 +65,35 @@ export function PersonalTrainingModule() {
       <button type="button" className="desk-control" onClick={() => section('trainers')}>{ar ? 'مدربو النادي' : 'Gym trainers'}</button>
     </nav>
     {tab === 'members' && <>
-      {controller.error && <p className="desk-panel p-3 text-sm text-desk-muted">{controller.error}</p>}
-      <MemberPersonalTraining catalogue={controller.state?.plans ?? []} />
+      {memberCatalogue.error && <div className="desk-panel flex items-center gap-2 p-3 text-sm">
+        <p>{memberCatalogue.error}</p>
+        <button type="button" className="desk-control" onClick={memberCatalogue.refresh}>{ar ? 'إعادة المحاولة' : 'Retry'}</button>
+      </div>}
+      {memberCatalogue.state && <MemberPersonalTraining catalogue={memberCatalogue.state.plans} />}
     </>}
-    {tab === 'non-members' && <OperationsDeskPanel deskKey="pt" controller={controller} />}
-    {tab === 'member-plans' && <OperationsDeskPanel deskKey="pt" controller={controller} memberPlans />}
+    {tab === 'non-members' && <NonMemberPersonalTraining />}
+    {tab === 'member-plans' && <OperationsDeskPanel deskKey="pt" controller={memberCatalogue} memberPlans />}
   </div>;
+}
+
+function NonMemberPersonalTraining() {
+  const controller = useOperationsDesk('pt');
+  return <OperationsDeskPanel deskKey="pt" controller={controller} />;
 }
 
 function MemberPersonalTraining({ catalogue }: { catalogue: DeskPlan[] }) {
   const {
     language,
+    auth,
     members,
     staff,
     personalTraining: allAssignments,
     ptLogs: allLogs,
     receipts,
     settings,
-    assignPtPackage,
+    pendingMemberService,
+    clearPendingMemberService,
+    checkoutMemberPt,
     updatePtPackage,
     cancelPtPackage,
     deletePtPackage,
@@ -99,6 +110,9 @@ function MemberPersonalTraining({ catalogue }: { catalogue: DeskPlan[] }) {
     (entry.role === 'Senior Coach' || entry.role === 'Trainer'));
 
   const [assignOpen, setAssignOpen] = useState(false);
+  const checkoutKey = useRef('');
+  const submittingRef = useRef(false);
+  const [isSubmitting, setIsSubmitting] = useState(false);
   const [editingPt, setEditingPt] = useState<PersonalTrainingAssignment | null>(null);
   const [selectedTierId, setSelectedTierId] = useState<string>('pt-rate-adult-12');
   const [sessionDuration, setSessionDuration] = useState(45);
@@ -174,16 +188,30 @@ function MemberPersonalTraining({ catalogue }: { catalogue: DeskPlan[] }) {
     setPaymentBreakdown(getDefaultPaymentBreakdown(selectedPm?.channelBucket ?? defaultMethod?.channelBucket ?? 'knet', tier.memberPriceKwd));
   };
 
-  const openAssignFromRate = (tier: MemberRate) => {
+  const openAssignFromRate = (tier: MemberRate, selectedMemberId = '') => {
+    checkoutKey.current = crypto.randomUUID();
     setEditingPt(null);
     setPtRemarks('');
-    setMemberId('');
+    setMemberId(selectedMemberId);
+    const memberTrainer = members.find((member) => member.id === selectedMemberId)?.assignedTrainerId;
     setTrainerId((tier.category !== 'gym_adult'
-      ? trainers.find((entry) => entry.id === 'staff-mekky')?.id : undefined) ?? trainers[0]?.id ?? '');
+      ? trainers.find((entry) => entry.id === 'staff-mekky')?.id : trainers.find((entry) => entry.id === memberTrainer)?.id)
+      ?? trainers[0]?.id ?? '');
     setSelectedPm(defaultMethod);
     applyTierPreset(tier);
     setAssignOpen(true);
   };
+
+  useEffect(() => {
+    if (pendingMemberService?.section !== 'personal_training' || auth.role === 'trainer') return;
+    const member = adultMembers.find((entry) => entry.id === pendingMemberService.memberId);
+    if (!member || !rates.length) {
+      toast.error(!member ? ageMessage : (language === 'ar' ? 'لا توجد خطط نشطة.' : 'No active member PT plans.'));
+    } else {
+      openAssignFromRate(rates[0], member.id);
+    }
+    clearPendingMemberService();
+  }, [pendingMemberService]);
 
   const openEditPt = (pt: PersonalTrainingAssignment) => {
     setEditingPt(pt);
@@ -209,8 +237,9 @@ function MemberPersonalTraining({ catalogue }: { catalogue: DeskPlan[] }) {
     setAssignOpen(true);
   };
 
-  const handleAssignSubmit = (e: React.FormEvent) => {
+  const handleAssignSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (submittingRef.current) return;
     const sessions = Math.max(1, Math.round(Number(totalSessions) || 0));
     const price = roundKwd(Math.max(0, Number(priceKwd) || 0));
     if (!editingPt && !hasPermittedMethod && price > 0) {
@@ -270,23 +299,28 @@ function MemberPersonalTraining({ catalogue }: { catalogue: DeskPlan[] }) {
       updatePtPackage(editingPt.id, payload);
       toast.success(t.personalTraining.editPackage);
     } else {
-      const created = assignPtPackage({
-        ...payload,
-        knetCardBrand: effectiveBreakdown.knetKwd > 0 ? knetCardBrand : undefined,
-        paymentMethodId: chosenPm?.id,
-        paymentMethodLabelEn: chosenPm?.nameEn,
-        paymentMethodLabelAr: chosenPm?.nameAr,
-        format: settings.defaultReceiptFormat,
-        remarks: ptRemarks.trim() || undefined,
-      });
-      if (!created) {
-        toast.error(language === 'ar' ? 'هذه الباقة مسجلة بالفعل لهذا العميل والمدرب.' : 'This client already has this package with the trainer for that date.');
-        return;
+      const plan = catalogue.find((entry) => entry.id === selectedTierId);
+      if (!plan) return;
+      submittingRef.current = true;
+      setIsSubmitting(true);
+      try {
+        const created = await checkoutMemberPt({
+          requestId: checkoutKey.current, memberId, trainerId, planId: plan.id,
+          expectedFee: price, expectedDuration: sessionDuration, expectedUnits: sessions,
+          knetCardBrand: effectiveBreakdown.knetKwd > 0 ? knetCardBrand : undefined,
+          paymentMethodId: chosenPm?.id, paymentBreakdown: effectiveBreakdown,
+          format: settings.defaultReceiptFormat, remarks: ptRemarks.trim() || undefined,
+        }, plan);
+        if (!created.receipt) {
+          toast.error(created.error || (language === 'ar' ? 'تعذر حفظ الحجز' : 'The booking could not be saved.'));
+          return;
+        }
+        toast.success(`${t.personalTraining.assignPt} · ${created.receipt.receiptNumber}`);
+        setPreviewReceipt(created.receipt);
+      } finally {
+        submittingRef.current = false;
+        setIsSubmitting(false);
       }
-      toast.success(
-        `${t.personalTraining.assignPt} · ${created.receipt.receiptNumber}`
-      );
-      setPreviewReceipt(created.receipt);
     }
     setAssignOpen(false);
     setEditingPt(null);
@@ -307,7 +341,7 @@ function MemberPersonalTraining({ catalogue }: { catalogue: DeskPlan[] }) {
         <p className="desk-caption">{personalTraining.filter((entry) => entry.status === 'active').length} {t.common.active} · {ptLogs.length} {t.personalTraining.completed}</p>
         <button type="button" className="desk-primary" disabled={!rates.length} onClick={() => {
           const first = adultRates[0] ?? swimRates[0];
-          if (first) openAssignFromRate(first);
+          if (first && auth.role !== 'trainer') openAssignFromRate(first);
         }}><Plus size={16} />{t.personalTraining.assignPt}</button>
       </div>
       <section className="overflow-x-auto rounded-xl border border-desk-line bg-desk-panel">
@@ -323,7 +357,7 @@ function MemberPersonalTraining({ catalogue }: { catalogue: DeskPlan[] }) {
               <td className="p-3">{language === 'ar' ? rate.labelAr : rate.labelEn}</td>
               <td className="p-3">{rate.sessions}</td>
               <td className="p-3">{formatKwd(rate.memberPriceKwd, language)}</td>
-              <td className="p-3 text-end"><button type="button" className="desk-control" onClick={() => openAssignFromRate(rate)}>{t.personalTraining.assignPt}</button></td>
+              <td className="p-3 text-end"><button type="button" className="desk-control" disabled={auth.role === 'trainer'} onClick={() => openAssignFromRate(rate)}>{t.personalTraining.assignPt}</button></td>
             </tr>)}
           </tbody>
         </table>
@@ -571,7 +605,8 @@ function MemberPersonalTraining({ catalogue }: { catalogue: DeskPlan[] }) {
         title={editingPt ? t.personalTraining.editPackage : t.personalTraining.assignPt}
         maxWidth="max-w-2xl"
       >
-        <form onSubmit={handleAssignSubmit} className="space-y-4">
+        <form onSubmit={handleAssignSubmit}>
+          <fieldset disabled={isSubmitting} className="min-w-0 space-y-4">
           <p className="text-xs text-desk-muted">{ageMessage}</p>
           <div>
             <label htmlFor="pt-tier-preset" className="block text-xs font-medium mb-1">
@@ -772,6 +807,7 @@ function MemberPersonalTraining({ catalogue }: { catalogue: DeskPlan[] }) {
               {t.common.save}
             </button>
           </div>
+          </fieldset>
         </form>
       </ModalDialog>
 

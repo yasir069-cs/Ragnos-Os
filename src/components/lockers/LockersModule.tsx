@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   CheckCircle2,
   ClipboardList,
@@ -21,6 +21,7 @@ import { getTranslations } from '../../i18n/translations';
 import {
   formatKwd,
   generateBulkLockers,
+  lockerNumbersForRange,
   getDefaultPaymentBreakdown,
   getKuwaitTodayIso,
   maskCivilIdWithPermission,
@@ -70,7 +71,9 @@ export function LockersModule() {
     assignLockerWithPlanReceipt,
     releaseLocker,
     toggleLockerMaintenance,
-    deleteLocker,
+    deleteLockers,
+    pendingMemberService,
+    clearPendingMemberService,
   } = useRagnosStore();
   const t = getTranslations(language);
   const isAr = language === 'ar';
@@ -80,8 +83,21 @@ export function LockersModule() {
 
   const { defaultMethod, hasPermittedMethod } = usePermittedPaymentMethods();
 
+  const [bookingMemberId, setBookingMemberId] = useState('');
+  useEffect(() => {
+    if (pendingMemberService?.section !== 'lockers') return;
+    const member = members.find((entry) => entry.id === pendingMemberService.memberId);
+    if (!member || !memberCanRentLocker(member, getKuwaitTodayIso())) {
+      toast.error(isAr ? 'يلزم اشتراك نادي سارٍ لاستئجار خزانة.' : 'Locker rental requires an active gym membership.');
+    } else {
+      setBookingMemberId(member.id);
+    }
+    clearPendingMemberService();
+  }, [pendingMemberService, members, isAr, clearPendingMemberService]);
+  const bookingMember = members.find((member) => member.id === bookingMemberId);
+  const currentBooking = bookingMember ? findOccupiedLockerForMember(lockers, bookingMember.id) : undefined;
   const [activeTab, setActiveTab] = useState<LockerTab>('map');
-  const [zoneFilter, setZoneFilter] = useState<'all' | 'Men Section' | 'VIP & Pool Zone'>('all');
+  const [sizeFilter, setSizeFilter] = useState<'all' | LockerSize>('all');
   const [statusFilter, setStatusFilter] = useState<'all' | LockerStatus>('all');
   const [lockerSearch, setLockerSearch] = useState('');
 
@@ -128,7 +144,7 @@ export function LockersModule() {
   const [newFee, setNewFee] = useState('5.000');
   const [newDeposit, setNewDeposit] = useState('5.000');
 
-  const [bulkOpen, setBulkOpen] = useState(false);
+  const [bulkMode, setBulkMode] = useState<'add' | 'delete' | null>(null);
   const [bulkPrefix, setBulkPrefix] = useState('M-');
   const [bulkStartIndex, setBulkStartIndex] = useState('101');
   const [bulkEndIndex, setBulkEndIndex] = useState('120');
@@ -138,7 +154,8 @@ export function LockersModule() {
   const [bulkDeposit, setBulkDeposit] = useState('5.000');
 
   const [confirmReleaseTarget, setConfirmReleaseTarget] = useState<LockerUnit | null>(null);
-  const [confirmDeleteTarget, setConfirmDeleteTarget] = useState<LockerUnit | null>(null);
+  const [deleteTargets, setDeleteTargets] = useState<LockerUnit[]>([]);
+  const [deleteBusy, setDeleteBusy] = useState(false);
 
   const activePlans = useMemo(() => lockerPlans.filter((plan) => plan.isActive &&
     (!assignTarget || (plan.size ?? 'small') === (assignTarget.size ?? 'small'))), [lockerPlans, assignTarget]);
@@ -160,7 +177,7 @@ export function LockersModule() {
       : null;
 
     return lockers.filter((l) => {
-      if (zoneFilter !== 'all' && l.zone !== zoneFilter) return false;
+      if (sizeFilter !== 'all' && (l.size ?? 'small') !== sizeFilter) return false;
       if (statusFilter !== 'all' && l.status !== statusFilter) return false;
       if (q) {
         if (l.lockerNumber.toLowerCase().includes(q)) return true;
@@ -169,7 +186,7 @@ export function LockersModule() {
       }
       return true;
     });
-  }, [lockers, members, zoneFilter, statusFilter, lockerSearch]);
+  }, [lockers, members, sizeFilter, statusFilter, lockerSearch]);
 
   const availableCount = lockers.filter((l) => l.status === 'available').length;
   const occupiedCount = lockers.filter((l) => l.status === 'occupied').length;
@@ -184,21 +201,40 @@ export function LockersModule() {
     return searchMembersByQuery(list, memberSearch);
   }, [members, lockers, assignTarget, isRenewalMode, memberSearch]);
 
-  const bulkPreview = useMemo(
-    () =>
-      generateBulkLockers({
-        prefix: bulkPrefix,
-        startIndex: Number(bulkStartIndex),
-        endIndex: Number(bulkEndIndex),
-        padLength: Number(bulkPadLength) || 0,
-        gender: 'men',
-        size: bulkSize,
-        monthlyFeeKwd: Number(bulkFee) || 0,
-        depositKwd: Number(bulkDeposit) || 0,
-        existingNumbers: lockers.map((l) => l.lockerNumber),
-      }),
-    [bulkPrefix, bulkStartIndex, bulkEndIndex, bulkPadLength, bulkSize, bulkFee, bulkDeposit, lockers]
-  );
+  const bulkRange = {
+    prefix: bulkPrefix, startIndex: Number(bulkStartIndex), endIndex: Number(bulkEndIndex), padLength: Number(bulkPadLength),
+  };
+  const generatedRange = lockerNumbersForRange(bulkRange);
+  const rangeNumbers = new Set(generatedRange.numbers);
+  const rangeLockers = bulkMode === 'delete' ? lockers.filter((locker) => rangeNumbers.has(locker.lockerNumber.toUpperCase())) : [];
+  const occupiedInRange = rangeLockers.filter((locker) => locker.status === 'occupied').length;
+  const removableLockers = rangeLockers.filter((locker) => locker.status !== 'occupied');
+  const bulkPreview = generateBulkLockers({
+    ...bulkRange, gender: 'men', size: bulkSize, monthlyFeeKwd: Number(bulkFee),
+    depositKwd: Number(bulkDeposit), existingNumbers: lockers.map((locker) => locker.lockerNumber),
+  });
+
+  async function removeLockers(targets: LockerUnit[]) {
+    setDeleteBusy(true);
+    try {
+      const result = await deleteLockers(targets.map((locker) => locker.id));
+      if (!result.ok) {
+        toast.error(result.error ?? (isAr ? 'تعذر حذف الخزائن' : 'Lockers could not be removed.'));
+        return;
+      }
+      if (result.removed.length) {
+        toast.success(isAr ? `تم حذف ${result.removed.length} خزانة` : `Removed ${result.removed.length} locker(s).`);
+        setBulkMode(null);
+        setAssignTarget(null);
+        setDetailTarget(null);
+      }
+      if (result.removed.length < targets.length) {
+        toast.info(isAr ? 'تم تجاوز الخزائن المحجوزة أو غير الموجودة.' : 'Booked or missing lockers were skipped.');
+      }
+    } finally {
+      setDeleteBusy(false);
+    }
+  }
 
   const openAssignModal = (locker: LockerUnit, renewal = false) => {
     const defaultPlan = lockerPlans.find((plan) => plan.isActive &&
@@ -215,7 +251,7 @@ export function LockersModule() {
     setSelectedMemberId(
       renewal && locker.assignedMemberId
         ? locker.assignedMemberId
-        : compatible[0]?.id ?? ''
+        : compatible.find((member) => member.id === bookingMemberId)?.id ?? (bookingMemberId ? '' : compatible[0]?.id ?? '')
     );
     setSelectedPlanId(defaultPlan?.id ?? '');
     setStartDate(baseStart);
@@ -414,11 +450,12 @@ export function LockersModule() {
 
   const handleBulkSave = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (bulkMode === 'delete') {
+      if (!deleteBusy && removableLockers.length > 0) setDeleteTargets(removableLockers);
+      return;
+    }
     const res = await addLockersBulk({
-      prefix: bulkPrefix,
-      startIndex: Number(bulkStartIndex),
-      endIndex: Number(bulkEndIndex),
-      padLength: Number(bulkPadLength) || 0,
+      ...bulkRange,
       gender: 'men',
       size: bulkSize,
       monthlyFeeKwd: Number(bulkFee) || 5,
@@ -429,7 +466,7 @@ export function LockersModule() {
       return;
     }
     toast.success(`${res.addedCount} ${t.lockers.bulkAddedMsg}`);
-    setBulkOpen(false);
+    setBulkMode(null);
   };
 
   const activeDetailLocker = detailTarget
@@ -464,13 +501,17 @@ export function LockersModule() {
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
-            onClick={() => setBulkOpen(true)}
+            onClick={() => setBulkMode('add')}
             data-testid="bulk-add-lockers-btn"
             className="desk-control text-sm"
           >
             <Layers className="h-4 w-4" />
             <span>{t.lockers.bulkAddBtn}</span>
           </button>
+          {canManagePlans && <button type="button" onClick={() => setBulkMode('delete')}
+            className="desk-control text-sm" data-testid="bulk-delete-lockers-btn" disabled={deleteBusy}>
+            <Trash2 size={16} /> {isAr ? 'حذف عدة خزائن' : 'Bulk remove'}
+          </button>}
 
           <button
             type="button"
@@ -483,6 +524,16 @@ export function LockersModule() {
           </button>
         </div>
       </div>
+
+      {bookingMember && <div className="desk-panel flex flex-wrap items-center gap-3 p-3 text-sm">
+        <p><strong><bdi>{isAr ? bookingMember.fullNameAr : bookingMember.fullNameEn}</bdi></strong>{' · '}
+          {currentBooking ? (isAr ? 'الخزانة الحالية' : 'Current locker') :
+            (isAr ? 'اختر خزانة متاحة' : 'Select an available locker')}</p>
+        {currentBooking && <button type="button" className="desk-control" onClick={() => setDetailTarget(currentBooking)}>
+          <bdi>#{currentBooking.lockerNumber}</bdi>
+        </button>}
+        <button type="button" className="desk-control" onClick={() => setBookingMemberId('')}>{t.common.cancel}</button>
+      </div>}
 
       {/* Module Tabs */}
       <div className="desk-choices w-fit">
@@ -513,21 +564,20 @@ export function LockersModule() {
           {/* Legend + Filters */}
           <div className="desk-panel p-4 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-3">
-              {/* Zone / Status Filters */}
               <div className="flex flex-wrap items-center gap-2">
                 <div className="desk-choices">
                   {(
                     [
-                      ['all', isAr ? 'كل الأقسام' : 'All Zones'],
-                      ['Men Section', isAr ? 'قسم الرجال' : 'Men Section'],
-                      ['VIP & Pool Zone', isAr ? 'منطقة VIP والمسبح' : 'VIP & Pool Zone'],
+                      ['all', isAr ? 'كل الأحجام' : 'All sizes'],
+                      ['small', isAr ? 'صغيرة' : 'Small'],
+                      ['big', isAr ? 'كبيرة' : 'Big'],
                     ] as const
                   ).map(([val, lbl]) => (
                     <button
                       key={val}
                       type="button"
-                      onClick={() => setZoneFilter(val)}
-                      aria-pressed={zoneFilter === val}
+                      onClick={() => setSizeFilter(val)}
+                      aria-pressed={sizeFilter === val}
                       className="desk-choice"
                     >
                       {lbl}
@@ -790,9 +840,6 @@ export function LockersModule() {
                     <tr key={row.id} className="hover:bg-desk-raised">
                       <td className="py-3 px-4 font-mono font-bold text-[#00AEEF]">
                         {row.lockerNumber}
-                        <div className="text-[10px] font-sans font-normal text-slate-500">
-                          {row.zone}
-                        </div>
                       </td>
                       <td className="py-3 px-4">
                         <div className="font-semibold text-desk-ink">
@@ -1045,7 +1092,12 @@ export function LockersModule() {
             />
           </div>
 
-          <div className="flex justify-end gap-2 pt-3 border-t border-desk-line">
+          <div className="flex flex-wrap justify-end gap-2 pt-3 border-t border-desk-line">
+            {canManagePlans && assignTarget && !isRenewalMode && <button
+              type="button" className="desk-control me-auto text-red-600" disabled={isAssigning || deleteBusy}
+              onClick={() => setDeleteTargets([assignTarget])}>
+              <Trash2 size={16} /> {t.lockers.deleteLocker}
+            </button>}
             <button
               type="button"
               onClick={() => setAssignTarget(null)}
@@ -1218,8 +1270,7 @@ export function LockersModule() {
                 <button
                   type="button"
                   onClick={() => {
-                    setConfirmDeleteTarget(activeDetailLocker);
-                    setDetailTarget(null);
+                    setDeleteTargets([activeDetailLocker]);
                   }}
                   aria-label={`Delete locker ${activeDetailLocker.lockerNumber}`}
                   className="p-2 rounded-xl border border-rose-500/30 text-rose-600 dark:text-rose-400"
@@ -1418,9 +1469,9 @@ export function LockersModule() {
 
       {/* BULK ADD LOCKERS MODAL */}
       <ModalDialog
-        open={bulkOpen}
-        onClose={() => setBulkOpen(false)}
-        title={t.lockers.bulkTitle}
+        open={bulkMode !== null}
+        onClose={() => setBulkMode(null)}
+        title={bulkMode === 'delete' ? (isAr ? 'حذف عدة خزائن' : 'Bulk remove lockers') : t.lockers.bulkTitle}
         maxWidth="max-w-lg"
       >
         <form onSubmit={handleBulkSave} className="space-y-4">
@@ -1479,7 +1530,7 @@ export function LockersModule() {
               </select>
             </div>
           </div>
-          <div className="grid grid-cols-3 gap-3">
+          {bulkMode === 'add' && <div className="grid grid-cols-3 gap-3">
             <div>
               <label htmlFor="bulk-size" className="block text-xs font-medium mb-1">{isAr ? 'الحجم' : 'Locker size'}</label>
               <select id="bulk-size" value={bulkSize} className="desk-field w-full"
@@ -1514,26 +1565,27 @@ export function LockersModule() {
                 className="desk-field w-full font-mono"
               />
             </div>
-          </div>
-          <div className="text-xs font-mono text-[#00AEEF]">
-            {bulkPreview.error
-              ? t.lockers.bulkInvalidRange
-              : `${bulkPreview.lockers.length} new lockers ready`}
+          </div>}
+          <div className="text-sm text-desk-muted" aria-live="polite">
+            {generatedRange.error ? t.lockers.bulkInvalidRange : bulkMode === 'delete'
+              ? (isAr ? `${removableLockers.length} قابلة للحذف · ${occupiedInRange} محجوزة`
+                : `${removableLockers.length} eligible for removal · ${occupiedInRange} booked`)
+              : (isAr ? `${bulkPreview.lockers.length} خزانة جديدة` : `${bulkPreview.lockers.length} new lockers ready`)}
           </div>
           <div className="flex justify-end gap-2">
             <button
               type="button"
-              onClick={() => setBulkOpen(false)}
+              onClick={() => setBulkMode(null)}
               className="desk-control text-sm"
             >
               {t.common.cancel}
             </button>
             <button
               type="submit"
-              disabled={Boolean(bulkPreview.error) || bulkPreview.lockers.length === 0}
+              disabled={Boolean(generatedRange.error) || deleteBusy || (bulkMode === 'delete' ? !removableLockers.length : !bulkPreview.lockers.length)}
               className="desk-primary text-sm disabled:opacity-40"
             >
-              {t.common.save} ({bulkPreview.lockers.length})
+              {bulkMode === 'delete' ? (isAr ? 'مراجعة الحذف' : 'Review removal') : `${t.common.save} (${bulkPreview.lockers.length})`}
             </button>
           </div>
         </form>
@@ -1556,16 +1608,14 @@ export function LockersModule() {
       />
 
       <ConfirmModal
-        open={Boolean(confirmDeleteTarget)}
-        onClose={() => setConfirmDeleteTarget(null)}
-        onConfirm={() => {
-          if (!confirmDeleteTarget) return;
-          deleteLocker(confirmDeleteTarget.id);
-          toast.success(`${t.lockers.deleteLocker}: ${confirmDeleteTarget.lockerNumber}`);
-        }}
-        title={t.common.confirmDeleteTitle}
-        description={t.common.confirmDeleteDesc}
-        confirmLabel={t.lockers.deleteLocker}
+        open={deleteTargets.length > 0}
+        onClose={() => setDeleteTargets([])}
+        onConfirm={() => { void removeLockers(deleteTargets); }}
+        title={deleteTargets.length === 1 ? t.lockers.deleteLocker : (isAr ? 'حذف عدة خزائن' : 'Bulk remove lockers')}
+        description={isAr ? `حذف ${deleteTargets.length} خزانة؟ ستبقى الإيصالات وسجل التخصيص محفوظة.`
+          : `Remove ${deleteTargets.length} locker(s)? Receipts and assignment history are kept.`}
+        confirmLabel={isAr ? 'تأكيد الحذف' : 'Confirm removal'}
+        confirmTestId="confirm-remove-lockers"
         cancelLabel={t.common.cancel}
         tone="danger"
       />

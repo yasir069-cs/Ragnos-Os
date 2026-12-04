@@ -649,6 +649,19 @@ export function resolveReceiptBreakdown(
   return getDefaultPaymentBreakdown(receipt.paymentMethod ?? 'knet', target);
 }
 
+export function isBookingReceipt(receipt: { purpose?: ReceiptPurpose; items: ReadonlyArray<Pick<ReceiptLineItem, 'category'>> }): boolean {
+  return receipt.purpose === 'pt_package' || receipt.purpose === 'locker_rental' ||
+    receipt.items.some((item) => item.category === 'pt' || item.category === 'locker');
+}
+
+export function isGymBillingReceipt(receipt: Receipt): boolean {
+  if (receipt.visitorId || receipt.purpose === 'visitor_pass' || receipt.purpose === 'academy_program' ||
+      /^(?:AR|PTR|DVR)-/.test(receipt.receiptNumber)) return false;
+  if (receipt.items.some((item) => item.category === 'academy')) return false;
+  const isPt = receipt.purpose === 'pt_package' || receipt.items.some((item) => item.category === 'pt');
+  return !isPt || Boolean(receipt.memberId && !/^PT-/.test(receipt.memberCode));
+}
+
 export function formatKnetCardLabel(brand: KnetCardBrand | undefined, lang: 'en' | 'ar' = 'en'): string {
   const label = lang === 'ar' ? 'كي نت' : 'KNET';
   if (!brand) return label;
@@ -1077,18 +1090,27 @@ export interface BulkLockerResult {
   error?: string;
 }
 
-export function generateBulkLockers(input: BulkLockerInput): BulkLockerResult {
+export function lockerNumbersForRange(input: Pick<BulkLockerInput, 'prefix' | 'startIndex' | 'endIndex' | 'padLength'>):
+  { numbers: string[]; error?: string } {
   const start = Math.floor(Number(input.startIndex));
   const end = Math.floor(Number(input.endIndex));
-  if (!Number.isFinite(start) || !Number.isFinite(end) || start < 0 || end < start) {
-    return { lockers: [], skippedExisting: [], error: 'INVALID_RANGE' };
+  if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start < 0 || end < start) {
+    return { numbers: [], error: 'INVALID_RANGE' };
   }
   const totalCount = end - start + 1;
   if (totalCount > 1000) {
-    return { lockers: [], skippedExisting: [], error: 'MAX_BATCH_EXCEEDED' };
+    return { numbers: [], error: 'MAX_BATCH_EXCEEDED' };
   }
   const prefix = String(input.prefix ?? '').trim().toUpperCase().replace(/[^A-Z0-9-]/g, '');
   const padLength = Math.max(0, Math.min(6, Math.floor(Number(input.padLength ?? 0) || 0)));
+  const numbers = Array.from({ length: totalCount }, (_, index) =>
+    prefix + String(start + index).padStart(padLength, '0'));
+  return { numbers };
+}
+
+export function generateBulkLockers(input: BulkLockerInput): BulkLockerResult {
+  const range = lockerNumbersForRange(input);
+  if (range.error) return { lockers: [], skippedExisting: [], error: range.error };
   const monthlyFeeKwd = roundKwd(Math.max(0, Number(input.monthlyFeeKwd) || 0));
   const depositKwd = roundKwd(Math.max(0, Number(input.depositKwd) || 0));
   const existingSet = new Set(
@@ -1099,16 +1121,14 @@ export function generateBulkLockers(input: BulkLockerInput): BulkLockerResult {
   const skippedExisting: string[] = [];
   const stamp = Date.now().toString(36);
 
-  for (let i = start; i <= end; i += 1) {
-    const numStr = padLength > 0 ? String(i).padStart(padLength, '0') : String(i);
-    const lockerNumber = `${prefix}${numStr}`;
+  for (const [index, lockerNumber] of range.numbers.entries()) {
     if (existingSet.has(lockerNumber)) {
       skippedExisting.push(lockerNumber);
       continue;
     }
     existingSet.add(lockerNumber);
     lockers.push({
-      id: `loc-${stamp}-${i}`,
+      id: `loc-${stamp}-${Number(input.startIndex) + index}`,
       lockerNumber,
       gender: input.gender,
       size: input.size ?? 'small',

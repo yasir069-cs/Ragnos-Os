@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { resolveLiveReceiptSnapshot } from '../../lib/branding';
 import {
-  createOperationsDesk, migrateOperationsDesk, operationsStateForRole, updateOperationsDesk,
+  createOperationsDesk, memberPtCatalogue, migrateOperationsDesk, operationsStateForRole, updateOperationsDesk,
   type DeskCustomerFields, type OperationsCommand, type OperationsDesk, type OperationsDeskId,
 } from '../../lib/operationsDesk';
 import { operationsDeskService, standaloneDemoBuild } from '../../lib/services/ragnosService';
@@ -24,7 +24,12 @@ export function useOperationsDesk(key: OperationsDeskId) {
 
   function readLocal() {
     const value = localStorage.getItem(storageKey);
-    return value ? migrateOperationsDesk(key, JSON.parse(value) as OperationsDesk) : createOperationsDesk(key, true);
+    if (value) return migrateOperationsDesk(key, JSON.parse(value) as OperationsDesk);
+    if (key !== 'member-pt') return createOperationsDesk(key, true);
+    const legacy = localStorage.getItem('ragnos_operations_pt_v1');
+    const catalogue = memberPtCatalogue(legacy ? JSON.parse(legacy) as OperationsDesk : undefined);
+    localStorage.setItem(storageKey, JSON.stringify(catalogue));
+    return catalogue;
   }
 
   useEffect(() => {

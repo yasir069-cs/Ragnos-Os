@@ -10,11 +10,11 @@ export function Avatar({
 }: {
   src?: string;
   name: string;
-  size?: 'sm' | 'md' | 'lg' | 'xl';
+  size?: 'sm' | 'md' | 'lg' | 'xl' | 'profile';
 }) {
   const [failed, setFailed] = useState(false);
   const dims =
-    size === 'sm'
+    size === 'profile' ? 'h-32 w-32 text-3xl sm:h-40 sm:w-40' : size === 'sm'
       ? 'h-8 w-8 text-xs'
       : size === 'xl'
         ? 'h-24 w-24 text-xl'

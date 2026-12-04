@@ -30,6 +30,7 @@ Use the Oracle 26ai Free pluggable database for local testing. Use a designated 
    @database/14_member_workflows.sql
    @database/15_receipt_knet_card_brand.sql
    @database/18_locker_sizes_and_pt_swimming.sql
+   @database/19_member_pt_catalogue.sql
    ```
 
    Migration 07 targets older installations. The current base schema already includes its objects. Migration 08 is a one-time upgrade. Compare the schema objects and constraints with the migration history before applying any missing script to an existing service.
@@ -54,3 +55,5 @@ Migration 14 allows admission without a plan and stores transfer correction hist
 Provision a separate Oracle database or pluggable database with a dedicated application account. Run `@database/17_operations_desk.sql` in that account, then set `OPERATIONS_ORACLE_USER`, `OPERATIONS_ORACLE_PASSWORD`, and `OPERATIONS_ORACLE_CONNECTION_STRING` on the server. The runtime rejects connecting Operations to the same Oracle container as the gym database. Billing settings and staff permissions still come from the gym. Vercel demo uses independent browser storage for these desks.
 
 A previous `academy_desk` installed using migration 16 remains a read-only source. Its records seed the Academy workspace in Operations on the first write. Keep the primary copy as an archive through migration verification. Previous visitor and non-member PT records and their original receipts remain available in their history views. Staff can reuse those profiles from Previous records to assign a new independent ID and sell a new pass or package. Existing gym member PT still uses the gym ledger.
+
+Member PT plans are stored in the gym schema. Apply migration 19 there. On first access with the previous Operations database connected, existing member PT plan definitions are copied into the gym catalog.

@@ -41,6 +41,7 @@ import {
   getKuwaitTodayIso,
   getMsUntilKuwaitMidnight,
   isTimestampInKuwaitDay,
+  isGymBillingReceipt,
   shiftIsoDate,
 } from '../../lib/gymCalculations';
 import { canRoleAccessSection, useRagnosStore } from '../../stores/useRagnosStore';
@@ -54,7 +55,7 @@ export function DashboardModule() {
     settings,
     members,
     attendance,
-    receipts,
+    receipts: allReceipts,
     lockers,
     personalTraining,
     academyPrograms,
@@ -64,6 +65,7 @@ export function DashboardModule() {
     startMemberBillingFlow,
     renewMember,
   } = useRagnosStore();
+  const receipts = useMemo(() => allReceipts.filter(isGymBillingReceipt), [allReceipts]);
   const t = getTranslations(language);
   const isAr = language === 'ar';
 
@@ -154,7 +156,7 @@ export function DashboardModule() {
     const occupiedLockers = lockers.filter((l) => l.status === 'occupied').length;
     const totalLockers = lockers.length;
 
-    const activePt = personalTraining.filter((p) => p.status === 'active');
+    const activePt = personalTraining.filter((p) => p.clientType !== 'non_member' && p.status === 'active');
     const ptSessionsRemaining = activePt.reduce(
       (sum, p) => sum + Math.max(0, p.totalSessions - p.completedSessions),
       0

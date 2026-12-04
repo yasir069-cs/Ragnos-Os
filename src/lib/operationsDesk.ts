@@ -9,7 +9,7 @@ import {
 } from './gymCalculations';
 import { isAdultPtEligible } from './trainingEligibility';
 
-export type OperationsDeskId = 'pt' | 'visitors';
+export type OperationsDeskId = 'pt' | 'visitors' | 'member-pt';
 const id = z.string().max(70).regex(/^[a-zA-Z0-9_-]+$/);
 const text = z.string().trim().min(1).max(160);
 const categories = ['gym_adult', 'swimming_private', 'swimming_group', 'time_based', 'visit_count'] as const;
@@ -79,16 +79,15 @@ export const deskCategoryLabels: Record<DeskCategory, [string, string]> = {
 
 export function createOperationsDesk(key: OperationsDeskId, demo = false): OperationsDesk {
   const plans: DeskPlan[] = [];
-  if (key === 'pt') {
+  if (key !== 'visitors') {
+    const audience = key === 'member-pt' ? 'member' : 'non_member';
     for (const rate of PT_RATE_CARDS) {
       if (rate.category === 'gym_youth') continue;
-      for (const audience of ['member', 'non_member'] as const) {
-        plans.push({
-          id: `${rate.id}-${audience}`, nameEn: rate.labelEn, nameAr: rate.labelAr, scope: audience,
-          category: rate.category, units: rate.sessions, duration: 45, active: true,
-          feeKwd: audience === 'non_member' ? rate.nonMemberPriceKwd ?? rate.memberPriceKwd : rate.memberPriceKwd,
-        });
-      }
+      plans.push({
+        id: `${rate.id}-${audience}`, nameEn: rate.labelEn, nameAr: rate.labelAr, scope: audience,
+        category: rate.category, units: rate.sessions, duration: 45, active: true,
+        feeKwd: audience === 'non_member' ? rate.nonMemberPriceKwd ?? rate.memberPriceKwd : rate.memberPriceKwd,
+      });
     }
   } else {
     for (const plan of Object.values(DAILY_VISITOR_PLANS)) {
@@ -108,8 +107,10 @@ export function createOperationsDesk(key: OperationsDeskId, demo = false): Opera
 }
 
 export function migrateOperationsDesk(key: OperationsDeskId, state: OperationsDesk): OperationsDesk {
-  if (key !== 'pt' || state.swimmingGroupAdded) return state;
-  const groupPlans = (['member', 'non_member'] as const).flatMap((scope) =>
+  if (key === 'visitors' || state.swimmingGroupAdded) return state;
+  const scopes: DeskPlan['scope'][] = key === 'member-pt' ? ['member'] :
+    state.plans.some((plan) => plan.scope === 'member') ? ['member', 'non_member'] : ['non_member'];
+  const groupPlans = scopes.flatMap((scope) =>
     [[8, 40], [12, 50]].map(([units, feeKwd]): DeskPlan => ({
       id: `pt-swim-group-${units}-${scope}`, scope, category: 'swimming_group', units, duration: 45,
       nameEn: `Swimming group · ${units} classes`, nameAr: `سباحة جماعية · ${units} حصة`, feeKwd, active: true,
@@ -122,17 +123,25 @@ export function migrateOperationsDesk(key: OperationsDeskId, state: OperationsDe
   };
 }
 
+export function memberPtCatalogue(legacy?: OperationsDesk): OperationsDesk {
+  const seed = createOperationsDesk('member-pt');
+  if (!legacy?.plans.some((plan) => plan.scope === 'member')) return seed;
+  const migrated = migrateOperationsDesk('member-pt', legacy);
+  return { ...seed, nextPlan: migrated.nextPlan, plans: migrated.plans.filter((plan) => plan.scope === 'member') };
+}
+
 export function operationsManager(role: OperationsContext['actor']['role']) {
   return role === 'master_key' || role === 'admin' || role === 'manager';
 }
 
 export function operationsStateForRole(state: OperationsDesk, role: OperationsContext['actor']['role'], key: OperationsDeskId) {
-  if (role !== 'trainer') return state;
+  const visible = key === 'pt' ? { ...state, plans: state.plans.filter((plan) => plan.scope === 'non_member') } : state;
+  if (role !== 'trainer') return visible;
   return {
-    ...state, receipts: [],
-    customers: key === 'pt' ? state.customers.map((entry) => ({ ...entry, phone: '', dob: undefined, address: '' })) : [],
-    packages: key === 'pt' ? state.packages : [],
-    trainers: state.trainers.map((trainer) => ({ ...trainer, phone: '' })),
+    ...visible, receipts: [],
+    customers: key === 'pt' ? visible.customers.map((entry) => ({ ...entry, phone: '', dob: undefined, address: '' })) : [],
+    packages: key === 'pt' ? visible.packages : [],
+    trainers: visible.trainers.map((trainer) => ({ ...trainer, phone: '' })),
   };
 }
 
@@ -171,6 +180,10 @@ export function updateOperationsDesk(
   if (!parsed.success) reject('Check the required fields.');
   const command = parsed.data;
   const { actor, now } = context;
+  if (key === 'member-pt' && command.type !== 'plan' && !(command.type === 'delete' && command.entity === 'plan')) {
+    reject('Only member PT plans can be changed in this catalog.');
+  }
+
   const today = getKuwaitDateFromTimestamp(now);
   if (actor.role === 'trainer' && (key !== 'pt' || command.type !== 'entry')) reject('Front-desk access is required.');
   if (['plan', 'trainer', 'delete', 'void'].includes(command.type) && !operationsManager(actor.role)) {
@@ -212,13 +225,14 @@ export function updateOperationsDesk(
   }
   if (command.type === 'plan') {
     const { id, fields } = command;
-    if ((key === 'visitors') !== (fields.scope === 'visitor') || (key === 'pt') !== isPt(fields.category)) {
+    const expectedScope = key === 'member-pt' ? 'member' : key === 'pt' ? 'non_member' : 'visitor';
+    if (fields.scope !== expectedScope || (key !== 'visitors') !== isPt(fields.category)) {
       reject('Select a plan type from this section.');
     }
     const old = state.plans.find((plan) => plan.id === id);
     if (id && !old) reject('This plan could not be found.');
     if (old && (old.scope !== fields.scope || old.category !== fields.category)) reject('Create a plan in the other catalog instead.');
-    const plan = { ...fields, id: id ?? `${key === 'pt' ? 'PTP' : 'DVP'}-${state.nextPlan}` };
+    const plan = { ...fields, id: id ?? `${key === 'member-pt' ? 'PTPM' : key === 'pt' ? 'PTP' : 'DVP'}-${state.nextPlan}` };
     return { state: { ...state, plans: replace(state.plans, plan), nextPlan: state.nextPlan + (id ? 0 : 1) } };
   }
   if (command.type === 'trainer') {
@@ -231,6 +245,9 @@ export function updateOperationsDesk(
   }
   if (command.type === 'delete') {
     if (command.entity === 'plan') {
+      if (key === 'pt' && state.plans.some((plan) => plan.id === command.id && plan.scope !== 'non_member')) {
+        reject('Manage gym member plans in the member PT catalog.');
+      }
       if (state.packages.some((entry) => entry.plan.id === command.id)) reject('Deactivate this plan to keep its sales history.');
       return { state: { ...state, plans: state.plans.filter((entry) => entry.id !== command.id) } };
     }

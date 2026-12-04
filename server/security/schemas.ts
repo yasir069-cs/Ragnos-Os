@@ -418,6 +418,21 @@ export const inventoryAdjustmentSchema = z.object({
   cancelled: z.boolean().optional(),
 });
 
+export const memberPtCheckoutSchema = z.object({
+  requestId: z.uuid(),
+  memberId: safeId,
+  trainerId: safeId,
+  planId: safeId,
+  expectedFee: z.number().positive().max(10000),
+  expectedUnits: z.number().int().min(1).max(365),
+  expectedDuration: z.number().int().min(1).max(365),
+  paymentMethodId: safeId.optional(),
+  paymentBreakdown: paymentBreakdownSchema,
+  knetCardBrand: z.enum(['mastercard', 'visa']).optional(),
+  format: z.enum(['A4', '80mm']),
+  remarks: z.string().trim().max(500).optional(),
+});
+
 export const ptAssignmentSchema = z.object({
   id: safeId,
   memberId: z.string().trim().max(64).optional().default(''),
@@ -474,6 +489,10 @@ export const lockerSchema = z.object({
 }).refine((l) => !l.startDate || !l.endDate || l.endDate >= l.startDate, {
   message: 'Locker end date must be on or after start date',
   path: ['endDate'],
+});
+
+export const bulkDeleteLockersSchema = z.object({
+  ids: z.array(z.string().refine(isValidIdParam)).min(1).max(1000),
 });
 
 export const bulkLockersSchema = z.object({

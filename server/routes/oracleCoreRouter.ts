@@ -10,6 +10,7 @@ import type { Response, Router } from 'express';
 import type { Receipt } from '../../src/types/ragnos.ts';
 import {
   getKuwaitTodayIso,
+  isBookingReceipt,
   previewMembershipUpgrade,
   roundKwd,
   validateManualDiscount,
@@ -709,6 +710,7 @@ export function registerOracleCoreRoutes(router: Router): void {
           personalTraining: (ptRes.rows || []).map((pt) => ({
             id: pt.ID,
             memberId: pt.MEMBER_ID || '',
+            planId: pt.PLAN_ID || undefined,
             clientType: pt.CLIENT_TYPE || 'member',
             walkInNameEn: pt.WALK_IN_NAME_EN || undefined,
             walkInNameAr: pt.WALK_IN_NAME_AR || undefined,
@@ -2322,12 +2324,12 @@ export function registerOracleCoreRoutes(router: Router): void {
             };
           }
 
-          if (r.purpose === 'locker_rental') {
-            return { errorStatus: 409 as const, errorCode: 'USE_LOCKERS_MODULE' };
-          }
           if (r.visitorId || r.purpose === 'visitor_pass' || r.purpose === 'academy_program' ||
-              (r.purpose === 'pt_package' && !r.memberId)) {
+              r.items.some((item) => item.category === 'academy')) {
             return { errorStatus: 409 as const, errorCode: 'USE_OPERATIONS_DESK' };
+          }
+          if (isBookingReceipt({ purpose: r.purpose ?? undefined, items: r.items })) {
+            return { errorStatus: 409 as const, errorCode: 'USE_BOOKING' };
           }
           if (r.status !== 'PAID') {
             return { errorStatus: 400 as const, errorCode: 'INVALID_RECEIPT_STATUS' };

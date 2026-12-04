@@ -452,8 +452,24 @@ export interface SystemUser {
 
 export type PtCategory = 'gym_adult' | 'gym_youth' | 'swimming_private' | 'swimming_group';
 
+export interface MemberPtCheckout {
+  requestId: string;
+  memberId: string;
+  trainerId: string;
+  planId: string;
+  expectedFee: number;
+  expectedUnits: number;
+  expectedDuration: number;
+  paymentMethodId?: string;
+  paymentBreakdown: PaymentBreakdown;
+  knetCardBrand?: KnetCardBrand;
+  format: ReceiptFormat;
+  remarks?: string;
+}
+
 export interface PersonalTrainingAssignment {
   id: string;
+  planId?: string;
   memberId: string;
   clientType?: 'member' | 'non_member';
   walkInNameEn?: string;

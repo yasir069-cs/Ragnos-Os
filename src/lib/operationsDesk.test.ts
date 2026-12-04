@@ -3,7 +3,7 @@ import test from 'node:test';
 import { initialGymSettings } from '../data/mockData';
 import { getDefaultPaymentMethodConfigs } from './modules4to10';
 import {
-  createOperationsDesk, deskPackageStatus, nextVisitorStart, updateOperationsDesk,
+  createOperationsDesk, deskPackageStatus, memberPtCatalogue, nextVisitorStart, operationsStateForRole, updateOperationsDesk,
   type DeskCharge, type DeskCustomerFields, type OperationsContext,
 } from './operationsDesk';
 
@@ -69,11 +69,24 @@ test('non-member PT has a separate price catalog and trainer requirements, and p
     nameEn: 'Coach fixture', nameAr: 'مدرب اختبار', phone: '', active: true, categories: ['gym_adult'],
   } }, context).state;
   assert.equal(state.customers[0].id, 'PT-101');
-  for (const scope of ['member', 'non_member']) {
-    const groupPlans = state.plans.filter((plan) => plan.scope === scope && plan.category === 'swimming_group');
-    assert.deepEqual(groupPlans.map((plan) => [plan.units, plan.feeKwd]), [[8, 40], [12, 50]]);
+  const memberPlans = memberPtCatalogue().plans;
+  assert.ok(state.plans.every((plan) => plan.scope === 'non_member'));
+  assert.ok(memberPlans.every((plan) => plan.scope === 'member'));
+  for (const plans of [state.plans, memberPlans]) {
+    assert.deepEqual(plans.filter((plan) => plan.category === 'swimming_group').map((plan) => [plan.units, plan.feeKwd]), [[8, 40], [12, 50]]);
   }
-  assert.equal(state.plans.find((plan) => plan.id === 'pt-rate-adult-10-member')?.feeKwd, 80);
+  assert.equal(memberPlans.find((plan) => plan.id === 'pt-rate-adult-10-member')?.feeKwd, 80);
+  const legacyPlan = { ...memberPlans[0], nameEn: 'Existing member plan', feeKwd: 123 };
+  const oldState = { ...state, plans: [...state.plans, legacyPlan] };
+  assert.deepEqual(memberPtCatalogue(oldState).plans, [legacyPlan]);
+  assert.deepEqual(operationsStateForRole(oldState, 'admin', 'pt').plans, state.plans);
+  assert.throws(() => updateOperationsDesk('pt', oldState, { type: 'plan', id: legacyPlan.id, fields: legacyPlan }, context), /plan type/);
+  assert.throws(() => updateOperationsDesk('pt', oldState, { type: 'delete', id: legacyPlan.id, entity: 'plan' }, context), /member PT catalog/);
+  const editedMemberPlan = updateOperationsDesk('member-pt', memberPtCatalogue(oldState), {
+    type: 'plan', id: legacyPlan.id, fields: { ...legacyPlan, feeKwd: 125 },
+  }, context).state;
+  assert.equal(editedMemberPlan.plans[0].feeKwd, 125);
+  assert.equal(oldState.plans.at(-1)?.feeKwd, 123);
   assert.equal(state.plans.find((plan) => plan.id === 'pt-rate-adult-10-non_member')?.feeKwd, 95);
   assert.throws(() => updateOperationsDesk('pt', state, { type: 'charge',
     fields: charge('pt-rate-adult-10-member', 'PT-101', 80, 10, 45, { trainerId: 'PTC-101' }),

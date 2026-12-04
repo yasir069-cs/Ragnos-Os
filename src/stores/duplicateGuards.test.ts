@@ -50,3 +50,18 @@ test('the same SKU is rejected regardless of casing and surrounding whitespace',
   assert.equal(result.error, 'This SKU already exists.');
   assert.equal(useRagnosStore.getState().inventory.length, original.inventory.length);
 });
+
+test('bulk locker removal keeps occupied units and historic bookings and receipts', async () => {
+  useRagnosStore.setState({ auth: { ...original.auth, role: 'admin' } });
+  const booked = original.lockers.find((locker) => locker.status === 'occupied')!;
+  const available = original.lockers.find((locker) => locker.status === 'available')!;
+  const maintenance = original.lockers.find((locker) => locker.status === 'maintenance')!;
+  const ids = [booked.id, available.id, maintenance.id, available.id];
+  const result = await original.deleteLockers(ids);
+  assert.equal(result.ok, true);
+  assert.deepEqual(new Set(result.removed), new Set([available.id, maintenance.id]));
+  const current = useRagnosStore.getState();
+  assert.equal(current.lockers.find((locker) => locker.id === booked.id), booked);
+  assert.deepEqual(current.lockerAssignments, original.lockerAssignments);
+  assert.deepEqual(current.receipts, original.receipts);
+});

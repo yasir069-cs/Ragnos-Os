@@ -16,6 +16,7 @@ import type {
   PaymentBreakdown,
   PaymentMethod,
   PaymentMethodConfig,
+  MemberPtCheckout,
   PersonalTrainingAssignment,
   PtSessionLog,
   Receipt,
@@ -607,6 +608,10 @@ export const oracleSync = {
       method: 'DELETE',
     }),
 
+  checkoutMemberPt: (input: MemberPtCheckout) =>
+    apiJsonStrict<{ receipt: Receipt; assignment: PersonalTrainingAssignment }>(`${FUTURE_ORACLE_ENDPOINTS.pt}/checkout`, {
+      method: 'POST', body: JSON.stringify(input),
+    }),
   savePtAssignment: (pt: PersonalTrainingAssignment) =>
     void apiJson(FUTURE_ORACLE_ENDPOINTS.pt, { method: 'POST', body: JSON.stringify(pt) }),
   deletePtAssignment: (id: string) =>
@@ -632,9 +637,9 @@ export const oracleSync = {
       method: 'POST',
       body: JSON.stringify({ lockers }),
     }),
-  deleteLocker: (id: string) =>
-    void apiJson(`${FUTURE_ORACLE_ENDPOINTS.lockers}/${encodeURIComponent(id)}`, {
-      method: 'DELETE',
+  deleteLockers: (ids: string[]) =>
+    apiJsonStrict<string[]>(`${FUTURE_ORACLE_ENDPOINTS.lockers}/bulk-delete`, {
+      method: 'POST', body: JSON.stringify({ ids }),
     }),
 
   saveAcademyProgram: (a: AcademyProgram) =>

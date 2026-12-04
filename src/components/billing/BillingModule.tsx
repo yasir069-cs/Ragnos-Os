@@ -9,11 +9,9 @@ import {
   Trash2,
 } from 'lucide-react';
 import { toast } from 'sonner';
-import { PT_RATE_CARDS } from '../../data/mockData';
 import { getTranslations } from '../../i18n/translations';
 import {
   calculateReceiptTotals,
-  DAILY_VISITOR_PLANS,
   formatKnetCardLabel,
   formatKwd,
   formatPaymentBreakdownText,
@@ -21,6 +19,8 @@ import {
   getDefaultPaymentBreakdown,
   getKuwaitTodayIso,
   inferPaymentMethodFromBreakdown,
+  isBookingReceipt,
+  isGymBillingReceipt,
   normalizePaymentBreakdown,
   resolveReceiptBreakdown,
   roundKwd,
@@ -30,9 +30,8 @@ import {
   validatePaymentBreakdown,
 } from '../../lib/gymCalculations';
 import { membershipReceiptPeriod, membershipReceiptPurpose, type MembershipReceiptPurpose } from '../../lib/membershipLifecycle';
-import { useRagnosStore } from '../../stores/useRagnosStore';
+import { canRoleAccessSection, useRagnosStore } from '../../stores/useRagnosStore';
 import type {
-  DailyVisitorPlan,
   KnetCardBrand,
   PaymentBreakdown,
   PaymentMethod,
@@ -51,9 +50,7 @@ import { ReceiptPreviewModal } from './ReceiptPreviewModal';
 type BillingPurposeChoice =
   | 'membership_renewal'
   | 'locker_rental'
-  | 'visitor_pass'
   | 'pt_package'
-  | 'academy_program'
   | 'store_product'
   | 'other_service';
 
@@ -63,19 +60,20 @@ export function BillingModule() {
     language,
     members,
     plans,
-    lockers,
-    academyPrograms,
+    rolePermissions,
     inventory,
-    receipts,
+    receipts: allReceipts,
     settings,
     pendingBillingIntent,
     clearPendingBillingIntent,
+    startMemberService,
     submitReceipt,
     updateReceipt,
     duplicateReceipt,
     cancelReceipt,
     deleteReceipt,
   } = useRagnosStore();
+  const receipts = useMemo(() => allReceipts.filter(isGymBillingReceipt), [allReceipts]);
   const t = getTranslations(language);
   const ar = language === 'ar';
   const membershipLabels: Record<MembershipReceiptPurpose, string> = {
@@ -99,12 +97,6 @@ export function BillingModule() {
   const [memberSearch, setMemberSearch] = useState('');
   const [purposeChoice, setPurposeChoice] = useState<BillingPurposeChoice>('membership_renewal');
   const [selectedPlanId, setSelectedPlanId] = useState('');
-  const [selectedLockerId, setSelectedLockerId] = useState(lockers[0]?.id ?? '');
-  const [selectedVisitorPlan, setSelectedVisitorPlan] = useState<DailyVisitorPlan>('1_day');
-  const [selectedPtPreset, setSelectedPtPreset] = useState(`${PT_RATE_CARDS[0]?.id ?? 'pt-1'}:member`);
-  const [selectedAcademyId, setSelectedAcademyId] = useState(
-    academyPrograms.find((a) => a.isActive)?.id ?? academyPrograms[0]?.id ?? ''
-  );
   const [selectedInventoryId, setSelectedInventoryId] = useState(
     inventory.find((i) => i.isActive !== false)?.id ?? inventory[0]?.id ?? ''
   );
@@ -180,85 +172,10 @@ export function BillingModule() {
       };
     }
 
-    if (purposeChoice === 'locker_rental') {
-      const loc = lockers.find((l) => l.id === selectedLockerId) || lockers[0];
+    if ((purposeChoice === 'locker_rental' || purposeChoice === 'pt_package') && editingReceipt?.items[0]) {
       return {
-        item: {
-          id: 'li-purpose-locker',
-          category: 'locker',
-          descriptionEn: loc ? `Locker #${loc.lockerNumber} Rental` : 'Locker Rental',
-          descriptionAr: loc ? `إيجار خزانة #${loc.lockerNumber}` : 'إيجار خزانة',
-          quantity: 1,
-          unitPriceKwd: loc?.monthlyFeeKwd ?? 5,
-        },
-        purpose: 'locker_rental',
-        linkedEntityId: loc?.id,
-      };
-    }
-
-    if (purposeChoice === 'visitor_pass') {
-      const meta = DAILY_VISITOR_PLANS[selectedVisitorPlan] ?? DAILY_VISITOR_PLANS['1_day'];
-      return {
-        item: {
-          id: 'li-purpose-visitor',
-          category: 'admission_fee',
-          descriptionEn: meta.labelEn,
-          descriptionAr: meta.labelAr,
-          quantity: 1,
-          unitPriceKwd: meta.feeKwd,
-        },
-        purpose: 'visitor_pass',
-        linkedEntityId: editingReceipt?.visitorId || meta.id,
-      };
-    }
-
-    if (purposeChoice === 'pt_package') {
-      const [rawId, variant] = selectedPtPreset.split(':');
-      const tier = PT_RATE_CARDS.find((r) => r.id === rawId) || PT_RATE_CARDS[0];
-      const isNonMember = variant === 'non_member' && tier?.nonMemberPriceKwd !== undefined;
-      const price = tier
-        ? isNonMember
-          ? tier.nonMemberPriceKwd!
-          : tier.memberPriceKwd
-        : 0;
-      return {
-        item: {
-          id: 'li-purpose-pt',
-          category: 'pt',
-          descriptionEn: tier
-            ? isNonMember
-              ? `${tier.sessions} Sessions Gym PT (Non-Member · 45 Min)`
-              : tier.labelEn
-            : 'Personal Training Package',
-          descriptionAr: tier
-            ? isNonMember
-              ? `${tier.sessions} جلسة تدريب شخصي (غير مشترك · ٤٥ دقيقة)`
-              : tier.labelAr
-            : 'باقة تدريب شخصي',
-          quantity: 1,
-          unitPriceKwd: price,
-        },
-        purpose: 'pt_package',
-        linkedEntityId: tier?.id,
-      };
-    }
-
-    if (purposeChoice === 'academy_program') {
-      const prog =
-        academyPrograms.find((a) => a.id === selectedAcademyId) ||
-        academyPrograms.find((a) => a.isActive) ||
-        academyPrograms[0];
-      return {
-        item: {
-          id: 'li-purpose-academy',
-          category: 'academy',
-          descriptionEn: prog?.nameEn ?? 'Academy Program',
-          descriptionAr: prog?.nameAr ?? 'برنامج الأكاديمية',
-          quantity: 1,
-          unitPriceKwd: prog?.feeKwd ?? 0,
-        },
-        purpose: 'academy_program',
-        linkedEntityId: prog?.id,
+        item: editingReceipt.items[0], purpose: purposeChoice,
+        linkedEntityId: editingReceipt.linkedEntityId,
       };
     }
 
@@ -308,12 +225,6 @@ export function BillingModule() {
     plans,
     selectedPlanId,
     membershipIntent,
-    lockers,
-    selectedLockerId,
-    selectedVisitorPlan,
-    selectedPtPreset,
-    academyPrograms,
-    selectedAcademyId,
     inventory,
     selectedInventoryId,
     otherAmountKwd,
@@ -323,7 +234,8 @@ export function BillingModule() {
     selectedMember,
   ]);
 
-  const items = useMemo(() => [structuredItemSpec.item], [structuredItemSpec.item]);
+  const isLinkedReceipt = Boolean(editingReceipt && isBookingReceipt(editingReceipt));
+  const items = isLinkedReceipt && editingReceipt ? editingReceipt.items : [structuredItemSpec.item];
 
   const computedMembershipPeriod =
     !editingReceipt && purposeChoice === 'membership_renewal' && structuredItemSpec.planForDates && selectedMember
@@ -429,10 +341,6 @@ export function BillingModule() {
     setEditingReceipt(null);
     handleMemberSelect('');
     setMemberSearch('');
-    setSelectedLockerId(lockers[0]?.id ?? '');
-    setSelectedVisitorPlan('1_day');
-    setSelectedPtPreset(`${PT_RATE_CARDS[0]?.id ?? 'pt-1'}:member`);
-    setSelectedAcademyId(academyPrograms.find((a) => a.isActive)?.id ?? academyPrograms[0]?.id ?? '');
     setSelectedInventoryId(inventory.find((i) => i.isActive !== false)?.id ?? inventory[0]?.id ?? '');
     setOtherDescEn('');
     setOtherDescAr('');
@@ -472,39 +380,10 @@ export function BillingModule() {
 
     // Map existing receipt into structured purpose & description without multi-row editor
     const primaryItem = r.items[0];
-    if (r.visitorId || r.purpose === 'visitor_pass' || primaryItem?.category === 'admission_fee') {
-      setPurposeChoice('visitor_pass');
-    } else if (r.purpose === 'locker_rental' || primaryItem?.category === 'locker') {
-      const matchedLoc = lockers.find(
-        (l) => l.id === r.linkedEntityId || primaryItem?.descriptionEn.includes(l.lockerNumber)
-      );
-      if (matchedLoc) {
-        setPurposeChoice('locker_rental');
-        setSelectedLockerId(matchedLoc.id);
-      } else {
-        setPurposeChoice('other_service');
-        setOtherDescEn(r.items.map((it) => it.descriptionEn).join(' + ') || 'Locker Rental');
-        setOtherDescAr(r.items.map((it) => it.descriptionAr).join(' + ') || 'إيجار خزانة');
-        setOtherAmountKwd(r.subtotalKwd.toFixed(3));
-      }
-    } else if (r.purpose === 'academy_program' || primaryItem?.category === 'academy') {
-      const matchedAcad = academyPrograms.find(
-        (a) => a.id === r.linkedEntityId || a.nameEn === primaryItem?.descriptionEn
-      );
-      if (matchedAcad) {
-        setPurposeChoice('academy_program');
-        setSelectedAcademyId(matchedAcad.id);
-      } else {
-        setPurposeChoice('other_service');
-        setOtherDescEn(r.items.map((it) => it.descriptionEn).join(' + '));
-        setOtherDescAr(r.items.map((it) => it.descriptionAr).join(' + '));
-        setOtherAmountKwd(r.subtotalKwd.toFixed(3));
-      }
+    if (r.purpose === 'locker_rental' || primaryItem?.category === 'locker') {
+      setPurposeChoice('locker_rental');
     } else if (r.purpose === 'pt_package' || primaryItem?.category === 'pt') {
-      setPurposeChoice('other_service');
-      setOtherDescEn(r.items.map((it) => it.descriptionEn).join(' + '));
-      setOtherDescAr(r.items.map((it) => it.descriptionAr).join(' + '));
-      setOtherAmountKwd(r.subtotalKwd.toFixed(3));
+      setPurposeChoice('pt_package');
     } else {
       const matchedPlan = plans.find(
         (p) => p.id === r.linkedEntityId || p.nameEn === primaryItem?.descriptionEn
@@ -525,8 +404,15 @@ export function BillingModule() {
   const handleCreateSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (receiptSubmissionInFlight.current) return;
-    const isVisitorReceipt = Boolean(editingReceipt?.visitorId);
-    if (!memberId && !isVisitorReceipt) {
+    if (isLinkedReceipt && editingReceipt) {
+      const updated = updateReceipt(editingReceipt.id, { remarks: remarks.trim(), format: formatMode });
+      if (!updated) return;
+      setCreateOpen(false);
+      setEditingReceipt(null);
+      toast.success(ar ? 'تم تحديث الإيصال' : `Updated receipt ${updated.receiptNumber}`);
+      return;
+    }
+    if (!memberId) {
       setSubmitError(t.billing.memberRequiredError);
       toast.error(t.billing.memberRequiredError);
       return;
@@ -899,7 +785,7 @@ export function BillingModule() {
                               toast.error(t.billing.operationFailed);
                             }
                           }}
-                          disabled={r.status !== 'PAID'}
+                          disabled={r.status !== 'PAID' || isBookingReceipt(r)}
                           title={t.billing.duplicate}
                           aria-label={`${t.billing.duplicate} ${r.receiptNumber}`}
                           className="p-1.5 rounded-lg border border-desk-line hover:border-[#00D9F5]"
@@ -1104,26 +990,27 @@ export function BillingModule() {
                 <select
                   id="rec-purpose"
                   data-testid="billing-purpose-select"
+                  disabled={isLinkedReceipt}
                   value={purposeChoice}
                   onChange={(e) => {
                     const next = e.target.value as BillingPurposeChoice;
-                    setPurposeChoice(next);
-                    if (next === 'locker_rental') {
-                      const loc = lockers.find((l) => l.id === selectedLockerId) || lockers[0];
-                      setLockerDepositKwd(String(loc?.depositKwd ?? 0));
-                    } else {
-                      setLockerDepositKwd('0');
+                    if (!editingReceipt && selectedMember && (next === 'locker_rental' || next === 'pt_package')) {
+                      startMemberService({ section: next === 'locker_rental' ? 'lockers' : 'personal_training', memberId: selectedMember.id });
+                      setCreateOpen(false);
+                      return;
                     }
+                    setPurposeChoice(next);
+                    setLockerDepositKwd(editingReceipt?.lockerDepositKwd.toString() ?? '0');
                     receiptIdemKeyRef.current = freshReceiptKey();
                     setSubmitError(null);
                   }}
                   className="desk-field w-full desk-panel"
                 >
                   <option value="membership_renewal">{ar ? 'عضوية' : 'Membership'}</option>
-                  {editingReceipt && <option value="locker_rental">{t.billing.purposeLocker}</option>}
-                  {editingReceipt && <option value="visitor_pass">{t.billing.purposeVisitor}</option>}
-                  <option value="pt_package">{t.billing.purposePt}</option>
-                  {editingReceipt && <option value="academy_program">{t.billing.purposeAcademy}</option>}
+                  {(purposeChoice === 'locker_rental' || (!editingReceipt && canRoleAccessSection(auth.role, 'lockers', rolePermissions))) &&
+                    <option value="locker_rental">{t.billing.purposeLocker}</option>}
+                  {(purposeChoice === 'pt_package' || (!editingReceipt && canRoleAccessSection(auth.role, 'personal_training', rolePermissions))) &&
+                    <option value="pt_package">{t.billing.purposePt}</option>}
                   <option value="store_product">{t.billing.purposeStore}</option>
                   <option value="other_service">{t.billing.purposeOther}</option>
                 </select>
@@ -1192,116 +1079,7 @@ export function BillingModule() {
                 </>
               )}
 
-              {purposeChoice === 'locker_rental' && (
-                <div>
-                  <label htmlFor="rec-locker-select" className="block text-xs font-medium mb-1">
-                    {t.lockers.lockerNo}
-                  </label>
-                  <select
-                    id="rec-locker-select"
-                    value={selectedLockerId}
-                    onChange={(e) => {
-                      const nextId = e.target.value;
-                      setSelectedLockerId(nextId);
-                      const loc = lockers.find((l) => l.id === nextId);
-                      if (loc) setLockerDepositKwd(String(loc.depositKwd));
-                      receiptIdemKeyRef.current = freshReceiptKey();
-                    }}
-                    className="desk-field w-full desk-panel"
-                  >
-                    {lockers.map((l) => (
-                      <option key={l.id} value={l.id}>
-                        #{l.lockerNumber} ({t.common[l.gender]}) — {formatKwd(l.monthlyFeeKwd, language)}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              )}
-
-              {purposeChoice === 'visitor_pass' && (
-                <div>
-                  <label htmlFor="rec-visitor-plan" className="block text-xs font-medium mb-1">
-                    {t.visitors.passPlan}
-                  </label>
-                  <select
-                    id="rec-visitor-plan"
-                    value={selectedVisitorPlan}
-                    onChange={(e) => {
-                      setSelectedVisitorPlan(e.target.value as DailyVisitorPlan);
-                      receiptIdemKeyRef.current = freshReceiptKey();
-                    }}
-                    className="desk-field w-full desk-panel"
-                  >
-                    {(Object.keys(DAILY_VISITOR_PLANS) as DailyVisitorPlan[]).map((k) => {
-                      const meta = DAILY_VISITOR_PLANS[k];
-                      return (
-                        <option key={k} value={k}>
-                          {language === 'ar' ? meta.labelAr : meta.labelEn} —{' '}
-                          {formatKwd(meta.feeKwd, language)}
-                        </option>
-                      );
-                    })}
-                  </select>
-                </div>
-              )}
-
-              {purposeChoice === 'pt_package' && (
-                <div>
-                  <label htmlFor="rec-pt-select" className="block text-xs font-medium mb-1">
-                    {t.billing.purposePt}
-                  </label>
-                  <select
-                    id="rec-pt-select"
-                    value={selectedPtPreset}
-                    onChange={(e) => {
-                      setSelectedPtPreset(e.target.value);
-                      receiptIdemKeyRef.current = freshReceiptKey();
-                    }}
-                    className="desk-field w-full desk-panel"
-                  >
-                    {PT_RATE_CARDS.filter((tier) => editingReceipt || tier.category !== 'gym_youth').map((r) => (
-                      <React.Fragment key={r.id}>
-                        <option value={`${r.id}:member`}>
-                          {language === 'ar' ? r.labelAr : r.labelEn} ({formatKwd(r.memberPriceKwd, language)})
-                        </option>
-                        {r.nonMemberPriceKwd && r.nonMemberPriceKwd !== r.memberPriceKwd && (
-                          <option value={`${r.id}:non_member`}>
-                            {language === 'ar'
-                              ? `${r.sessions} جلسة (غير مشترك)`
-                              : `${r.sessions} Sessions Gym PT (Non-Member)`}{' '}
-                            ({formatKwd(r.nonMemberPriceKwd, language)})
-                          </option>
-                        )}
-                      </React.Fragment>
-                    ))}
-                  </select>
-                </div>
-              )}
-
-              {purposeChoice === 'academy_program' && (
-                <div>
-                  <label htmlFor="rec-academy-select" className="block text-xs font-medium mb-1">
-                    {t.billing.purposeAcademy}
-                  </label>
-                  <select
-                    id="rec-academy-select"
-                    value={selectedAcademyId}
-                    onChange={(e) => {
-                      setSelectedAcademyId(e.target.value);
-                      receiptIdemKeyRef.current = freshReceiptKey();
-                    }}
-                    className="desk-field w-full desk-panel"
-                  >
-                    {academyPrograms
-                      .filter((a) => a.isActive)
-                      .map((a) => (
-                        <option key={a.id} value={a.id}>
-                          {language === 'ar' ? a.nameAr : a.nameEn} ({formatKwd(a.feeKwd, language)})
-                        </option>
-                      ))}
-                  </select>
-                </div>
-              )}
+              {isLinkedReceipt && <p className="self-end py-2 text-sm"><bdi>{ar ? structuredItemSpec.item.descriptionAr : structuredItemSpec.item.descriptionEn}</bdi></p>}
 
               {purposeChoice === 'store_product' && (
                 <div>
@@ -1365,7 +1143,7 @@ export function BillingModule() {
                     type="text"
                     value={otherDescEn}
                     onChange={(e) => setOtherDescEn(e.target.value)}
-                    placeholder="e.g. Towel & Day Locker Fee"
+                    placeholder="e.g. Towel service"
                     className="desk-field w-full desk-panel"
                   />
                 </div>
@@ -1379,7 +1157,7 @@ export function BillingModule() {
                     dir="rtl"
                     value={otherDescAr}
                     onChange={(e) => setOtherDescAr(e.target.value)}
-                    placeholder="مثال: رسوم منشفة وخزانة يومية"
+                    placeholder="مثال: خدمة المناشف"
                     className="desk-field w-full desk-panel"
                   />
                 </div>
@@ -1396,6 +1174,7 @@ export function BillingModule() {
                   type="number"
                   step="0.001"
                   min={0}
+                  readOnly={isLinkedReceipt}
                   value={lockerDepositKwd}
                   onChange={(e) => setLockerDepositKwd(e.target.value)}
                   className="desk-field w-full desk-panel font-mono"
@@ -1414,6 +1193,7 @@ export function BillingModule() {
                   data-testid="billing-discount-input"
                   type="number"
                   step="0.001"
+                  readOnly={isLinkedReceipt}
                   value={discountKwd}
                   onChange={(e) => {
                     setDiscountKwd(e.target.value);
@@ -1422,7 +1202,7 @@ export function BillingModule() {
                   }}
                   className="desk-field w-full desk-panel font-mono"
                 />
-                {!discountValidation.ok && (
+                {!isLinkedReceipt && !discountValidation.ok && (
                   <p data-testid="billing-discount-error" className="text-[11px] text-red-500 mt-1 font-medium">
                     {discountValidation.errorCode === 'NEGATIVE_DISCOUNT'
                       ? t.billing.negativeDiscountError
@@ -1440,6 +1220,7 @@ export function BillingModule() {
                   id="rec-discount-reason"
                   data-testid="billing-discount-reason"
                   type="text"
+                  readOnly={isLinkedReceipt}
                   value={discountReason}
                   onChange={(e) => setDiscountReason(e.target.value)}
                   placeholder={language === 'ar' ? 'سبب الخصم (اختياري)' : 'Optional discount reason'}
@@ -1450,7 +1231,9 @@ export function BillingModule() {
           </div>
 
           {/* Payment Method & Split Channel Accounting (Module 7 Permitted Methods) */}
-          <div
+          {isLinkedReceipt && editingReceipt ? <p className="text-sm">
+            {formatPaymentBreakdownText(editingReceipt, language)}
+          </p> : <div
             data-testid="billing-payment-breakdown-panel"
             className="rounded-xl border border-desk-line bg-desk-nav p-4 space-y-3"
           >
@@ -1479,7 +1262,7 @@ export function BillingModule() {
                 {t.billing.paymentMismatchError}
               </p>
             )}
-          </div>
+          </div>}
 
           {/* Optional Receipt Remarks */}
           <div>
@@ -1553,7 +1336,7 @@ export function BillingModule() {
             <button
               type="submit"
               data-testid="billing-submit-btn"
-              disabled={isSubmittingReceipt || !hasPermittedMethod || membershipBlocked ||
+              disabled={isSubmittingReceipt || (!isLinkedReceipt && !hasPermittedMethod) || membershipBlocked ||
                 (!editingReceipt && purposeChoice === 'membership_renewal' && !computedMembershipPeriod) ||
                 (needsKnetBrand && !knetCardBrand)}
               className="desk-primary text-sm disabled:opacity-50"

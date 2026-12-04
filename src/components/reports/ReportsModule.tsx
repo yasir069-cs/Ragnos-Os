@@ -20,6 +20,7 @@ import {
   formatKwd,
   formatPaymentBreakdownText,
   getKuwaitTodayIso,
+  isGymBillingReceipt,
   isTimestampInKuwaitDay,
   summarizeKnetCards,
 } from '../../lib/gymCalculations';
@@ -59,12 +60,13 @@ export function ReportsModule() {
     settings,
     members,
     plans,
-    receipts,
+    receipts: allReceipts,
     attendance,
     inventory,
     lockers,
     lockerAssignments,
   } = useRagnosStore();
+  const receipts = useMemo(() => allReceipts.filter(isGymBillingReceipt), [allReceipts]);
   const t = getTranslations(language);
   const isAr = language === 'ar';
 
@@ -412,16 +414,15 @@ export function ReportsModule() {
     }
 
     if (activeReport === 'lockerReport') {
-      const zoneTotals = new Map<string, number>();
+      const collected = new Map<string, number>();
       for (const row of lockerReport.rows) {
-        zoneTotals.set(row.zone, (zoneTotals.get(row.zone) || 0) + row.collectedKwd);
+        collected.set(row.lockerNumber, (collected.get(row.lockerNumber) || 0) + row.collectedKwd);
       }
-      const chart = Array.from(zoneTotals.entries()).map(([name, value]) => ({ name, value }));
+      const chart = Array.from(collected, ([name, value]) => ({ name, value }));
       return {
         columns: [
           t.billing.receiptNo,
           t.lockers.lockerNo,
-          language === 'ar' ? 'القسم / المنطقة' : 'Zone',
           t.billing.member,
           language === 'ar' ? 'الخطة' : 'Plan',
           language === 'ar' ? 'فترة الإيجار' : 'Rental Dates',
@@ -433,7 +434,6 @@ export function ReportsModule() {
         rows: lockerReport.rows.map((r) => [
           r.receiptNumber || '—',
           `#${r.lockerNumber}`,
-          r.zone,
           `${r.memberCode} · ${language === 'ar' ? r.memberNameAr : r.memberNameEn}`,
           language === 'ar' ? r.planNameAr : r.planNameEn,
           `${r.startDate} → ${r.endDate}`,

@@ -50,6 +50,8 @@ import {
   getDefaultPaymentBreakdown,
   getKuwaitDateTime,
   getKuwaitTodayIso,
+  isBookingReceipt,
+  isGymBillingReceipt,
   getNextNumericCode,
   inferPaymentMethodFromBreakdown,
   normalizeCivilIdInput,
@@ -72,7 +74,6 @@ import {
   canUserUsePaymentMethod,
   computeAttendanceSourceKey,
   evaluateMemberGateEligibility,
-  generateDefault100Lockers,
   getPermittedPaymentMethodsForUser,
   isPaymentMethodReferencedByReceipts,
   previewComplimentaryDays,
@@ -125,6 +126,7 @@ import type {
   PaymentBreakdown,
   PaymentMethod,
   PaymentMethodConfig,
+  MemberPtCheckout,
   PersonalTrainingAssignment,
   PtSessionLog,
   Receipt,
@@ -850,19 +852,10 @@ function loadInitialState(): PersistedSlice {
           )
         : defaults.notifications;
 
-      const hasLegacyLockerZones =
-        Array.isArray(parsed.lockers) &&
-        parsed.lockers.some(
-          (l) =>
-            l.lockerNumber?.toUpperCase().startsWith('W-') ||
-            l.zone === 'Women Section' ||
-            l.gender === 'women'
-        );
-
-      const normalizedLockers =
-        Array.isArray(parsed.lockers) && parsed.lockers.length >= 100 && !hasLegacyLockerZones
-          ? parsed.lockers
-          : generateDefault100Lockers(Array.isArray(parsed.lockers) ? parsed.lockers : defaults.lockers);
+      const normalizedLockers = Array.isArray(parsed.lockers)
+        ? parsed.lockers.map((locker) => ({ ...locker, gender: 'men' as const, zone: 'Men Section',
+          size: locker.size === 'big' ? 'big' as const : 'small' as const }))
+        : defaults.lockers;
 
       const merged: PersistedSlice = {
         ...defaults,
@@ -899,7 +892,7 @@ function loadInitialState(): PersistedSlice {
           ? parsed.lockerAssignments.map((la) => ({
               ...la,
               gender: 'men' as const,
-              zone: la.zone === 'Women Section' ? 'VIP & Pool Zone' : la.zone,
+              zone: 'Men Section',
               lockerNumber: la.lockerNumber?.startsWith('W-')
                 ? `V-${la.lockerNumber.slice(2)}`
                 : la.lockerNumber,
@@ -1037,11 +1030,14 @@ export interface PendingBillingIntent {
   planId?: string;
 }
 
+export type MemberServiceIntent = { section: 'personal_training' | 'lockers'; memberId: string };
+
 interface RagnosStore extends PersistedSlice {
   isSimulatingLoad: boolean;
   oracleMode: 'checking' | 'oracle-live' | 'local-store-fallback';
   backendMode: 'checking' | 'online' | 'standalone';
   pendingBillingIntent: PendingBillingIntent | null;
+  pendingMemberService: MemberServiceIntent | null;
   attendanceFeedStatus: 'live' | 'delayed' | 'offline';
   attendanceLastSyncAt: string;
   hydrateFromOracle: (options?: { fromLogin?: boolean }) => Promise<void>;
@@ -1054,6 +1050,8 @@ interface RagnosStore extends PersistedSlice {
   setActiveSection: (section: NavSection) => void;
   startMemberBillingFlow: (intent: PendingBillingIntent) => void;
   clearPendingBillingIntent: () => void;
+  startMemberService: (intent: MemberServiceIntent) => void;
+  clearPendingMemberService: () => void;
   login: (params: { username: string; password: string; rememberMe?: boolean }) => Promise<{
     ok: boolean;
     error?: string;
@@ -1228,12 +1226,12 @@ interface RagnosStore extends PersistedSlice {
       visitorId?: string;
       membershipStartDate?: string;
       membershipEndDate?: string;
-      items: ReceiptLineItem[];
+      items?: ReceiptLineItem[];
       discountKwd?: number;
       discountReason?: string;
       purpose?: ReceiptPurpose;
       linkedEntityId?: string;
-      lockerDepositKwd: number;
+      lockerDepositKwd?: number;
       paymentMethod?: PaymentMethod;
       paymentMethodId?: string;
       paymentMethodLabelEn?: string;
@@ -1265,6 +1263,9 @@ interface RagnosStore extends PersistedSlice {
   deleteAttendance: (attendanceId: string) => void;
 
   // Personal Training
+  checkoutMemberPt: (input: MemberPtCheckout, plan: import('../lib/operationsDesk').DeskPlan) => Promise<{
+    receipt?: Receipt; error?: string;
+  }>;
   assignPtPackage: (
     data: Omit<PersonalTrainingAssignment, 'id' | 'completedSessions' | 'status'> & {
       format?: ReceiptFormat;
@@ -1273,6 +1274,7 @@ interface RagnosStore extends PersistedSlice {
       paymentMethodLabelEn?: string;
       paymentMethodLabelAr?: string;
       remarks?: string;
+      idempotencyKey?: string;
     }
   ) => { assignment: PersonalTrainingAssignment; receipt: Receipt } | null;
   updatePtPackage: (id: string, patch: Partial<PersonalTrainingAssignment>) => void;
@@ -1299,7 +1301,7 @@ interface RagnosStore extends PersistedSlice {
   }>;
   releaseLocker: (booking: LockerUnit) => Promise<{ ok: boolean; error?: string }>;
   toggleLockerMaintenance: (lockerId: string) => Promise<{ ok: boolean; error?: string }>;
-  deleteLocker: (lockerId: string) => void;
+  deleteLockers: (ids: string[]) => Promise<{ ok: boolean; removed: string[]; error?: string }>;
 
   // Academy
   addAcademyProgram: (
@@ -1532,6 +1534,7 @@ export const useRagnosStore = create<RagnosStore>((set, get) => ({
   oracleMode: standaloneDemoBuild ? 'local-store-fallback' : 'checking',
   backendMode: !standaloneDemoBuild && isHttpRuntime() ? 'checking' : 'standalone',
   pendingBillingIntent: null,
+  pendingMemberService: null,
   attendanceFeedStatus: 'live',
   attendanceLastSyncAt: getKuwaitDateTime().timeHm,
 
@@ -1582,7 +1585,7 @@ export const useRagnosStore = create<RagnosStore>((set, get) => ({
               backendMode: 'online',
               oracleMode: detectedMode,
               ...(s.oracleMode === 'oracle-live' || !allowStandaloneDemo
-                ? { ...getManagedState(), language: s.language, theme: s.theme, pendingBillingIntent: null }
+                ? { ...getManagedState(), language: s.language, theme: s.theme, pendingBillingIntent: null, pendingMemberService: null }
                 : { auth: { ...s.auth, authenticated: false } }),
             }));
           } else {
@@ -1755,13 +1758,14 @@ export const useRagnosStore = create<RagnosStore>((set, get) => ({
   },
 
   setActiveSection: (section) => {
-    set({ activeSection: section });
+    set({ activeSection: section, pendingMemberService: null });
     saveFromState(get());
   },
 
   startMemberBillingFlow: (intent) => {
     set({
       pendingBillingIntent: intent,
+      pendingMemberService: null,
       activeSection: 'billing',
     });
     saveFromState(get());
@@ -1770,6 +1774,13 @@ export const useRagnosStore = create<RagnosStore>((set, get) => ({
   clearPendingBillingIntent: () => {
     set({ pendingBillingIntent: null });
   },
+
+  startMemberService: (intent) => {
+    set({ activeSection: intent.section, pendingMemberService: intent, pendingBillingIntent: null });
+    saveFromState(get());
+  },
+
+  clearPendingMemberService: () => set({ pendingMemberService: null }),
 
   login: async ({ username, password, rememberMe = true }) => {
     const generation = ++authGeneration;
@@ -1896,10 +1907,10 @@ export const useRagnosStore = create<RagnosStore>((set, get) => ({
       void authApi.logout();
     }
     if (get().oracleMode === 'oracle-live' || !allowStandaloneDemo) {
-      set((s) => ({ ...getManagedState(), language: s.language, theme: s.theme, oracleMode: 'checking', pendingBillingIntent: null }));
+      set((s) => ({ ...getManagedState(), language: s.language, theme: s.theme, oracleMode: 'checking', pendingBillingIntent: null, pendingMemberService: null }));
       return;
     } else {
-      set((s) => ({ auth: { ...s.auth, authenticated: false } }));
+      set((s) => ({ auth: { ...s.auth, authenticated: false }, pendingMemberService: null }));
     }
     saveFromState(get());
   },
@@ -2931,23 +2942,14 @@ export const useRagnosStore = create<RagnosStore>((set, get) => ({
     if (selectedPlan && member?.status === 'frozen') {
       return { ok: false, error: 'MEMBERSHIP_FROZEN', message: 'Resume the membership before changing its plan.' };
     }
-    const visitor = params.visitorId
-      ? state.dailyVisitors.find((v) => v.id === params.visitorId)
-      : undefined;
-    if (!member && !visitor) {
-      return { ok: false, error: 'MEMBER_REQUIRED', message: 'Please select a member.' };
+    if (params.visitorId || params.purpose === 'visitor_pass' || params.purpose === 'academy_program' ||
+        params.items.some((item) => item.category === 'academy')) {
+      return { ok: false, error: 'USE_OPERATIONS_DESK', message: 'Issue this receipt from its own desk.' };
     }
-    if (params.purpose === 'academy_program') {
-      const program = state.academyPrograms.find((entry) => entry.id === params.linkedEntityId && entry.isActive);
-      if (!program || !member || !canEnrollInAcademy(program, member)) {
-        return { ok: false, error: 'ACADEMY_AGE_INELIGIBLE', message: 'Select a member with an eligible Academy date of birth.' };
-      }
+    if (isBookingReceipt(params)) {
+      return { ok: false, error: 'USE_BOOKING', message: 'Issue this receipt with its PT assignment or locker booking.' };
     }
-    if (params.purpose === 'pt_package' &&
-        (!isAdultPtEligible(member?.dob) || params.linkedEntityId?.startsWith('pt-rate-youth-'))) {
-      return { ok: false, error: 'PT_AGE_INELIGIBLE', message: 'Select a member aged 18+ for Personal Training.' };
-    }
-
+    if (!member) return { ok: false, error: 'MEMBER_REQUIRED', message: 'Please select a member.' };
     const itemsSubtotal = roundKwd(
       params.items.reduce(
         (sum, item) => sum + Math.max(0, item.quantity) * Math.max(0, item.unitPriceKwd),
@@ -2995,19 +2997,18 @@ export const useRagnosStore = create<RagnosStore>((set, get) => ({
       ? normalizePaymentBreakdown(params.paymentBreakdown)
       : getDefaultPaymentBreakdown(params.paymentMethod ?? 'knet', calc.grandTotalKwd);
     const paymentMethod = params.paymentMethod ?? inferPaymentMethodFromBreakdown(paymentBreakdown);
-    const resolvedPurpose: ReceiptPurpose = params.purpose ?? (params.visitorId ? 'visitor_pass' : 'other_service');
+    const resolvedPurpose: ReceiptPurpose = params.purpose ?? 'other_service';
 
     const draftReceipt: Receipt = {
       id: `rec-${crypto.randomUUID()}`,
       receiptNumber,
       createdAt: new Date().toISOString(),
-      memberId: member?.id ?? '',
-      visitorId: params.visitorId,
-      memberNameEn: member?.fullNameEn ?? visitor?.fullNameEn ?? '',
-      memberNameAr: member?.fullNameAr ?? visitor?.fullNameAr ?? '',
-      memberCode: member?.memberCode ?? visitor?.visitorCode ?? '',
-      memberPhone: member?.phone ?? visitor?.phone ?? '',
-      memberGender: member?.gender ?? visitor?.gender ?? 'men',
+      memberId: member.id,
+      memberNameEn: member.fullNameEn,
+      memberNameAr: member.fullNameAr,
+      memberCode: member.memberCode,
+      memberPhone: member.phone,
+      memberGender: member.gender,
       membershipStartDate: params.membershipStartDate ?? member?.startDate,
       membershipEndDate: params.membershipEndDate ?? member?.endDate,
       items: params.items,
@@ -3028,7 +3029,7 @@ export const useRagnosStore = create<RagnosStore>((set, get) => ({
       status: calc.status,
       format: params.format,
       purpose: resolvedPurpose,
-      linkedEntityId: params.linkedEntityId ?? (params.visitorId || member?.id),
+      linkedEntityId: params.linkedEntityId ?? member.id,
       idempotencyKey: params.idempotencyKey,
       createdByRole: state.auth.role,
       createdByName: state.auth.displayNameEn,
@@ -3065,6 +3066,13 @@ export const useRagnosStore = create<RagnosStore>((set, get) => ({
     const state = get();
     const existing = state.receipts.find((r) => r.id === receiptId);
     if (!existing) return null;
+    if (!params.items) {
+      const updated = { ...existing, format: params.format, remarks: params.remarks?.trim() || undefined };
+      set((current) => ({ receipts: current.receipts.map((receipt) => receipt.id === receiptId ? updated : receipt) }));
+      if (state.oracleMode === 'oracle-live') void oracleSync.saveReceipt(updated);
+      saveFromState(get());
+      return updated;
+    }
     const member = params.memberId
       ? state.members.find((m) => m.id === params.memberId)
       : undefined;
@@ -3088,7 +3096,7 @@ export const useRagnosStore = create<RagnosStore>((set, get) => ({
       items: params.items,
       discountKwd: discountValidation.cleanDiscountKwd,
       taxRatePercent: existing.taxRatePercent,
-      lockerDepositKwd: params.lockerDepositKwd,
+      lockerDepositKwd: params.lockerDepositKwd ?? existing.lockerDepositKwd,
       maxDiscountPercent: state.settings.maxDiscountPercent,
     });
     const paymentBreakdown = params.paymentBreakdown
@@ -3141,8 +3149,7 @@ export const useRagnosStore = create<RagnosStore>((set, get) => ({
   duplicateReceipt: async (receiptId) => {
     const state = get();
     const source = state.receipts.find((r) => r.id === receiptId);
-    if (!source || source.status !== 'PAID' || source.visitorId || source.purpose === 'visitor_pass' ||
-        source.purpose === 'academy_program' || (source.purpose === 'pt_package' && !source.memberId)) return null;
+    if (!source || source.status !== 'PAID' || !isGymBillingReceipt(source) || isBookingReceipt(source)) return null;
     const receiptNumber = getNextNumericCode(
       state.receipts.map((r) => r.receiptNumber),
       10001
@@ -3306,9 +3313,65 @@ export const useRagnosStore = create<RagnosStore>((set, get) => ({
     saveFromState(get());
   },
 
+  checkoutMemberPt: async (input, plan) => {
+    const state = get();
+    if (state.auth.role === 'trainer') return { error: 'Front-desk access is required.' };
+    if (state.oracleMode === 'oracle-live') {
+      const generation = authGeneration;
+      const result = await oracleSync.checkoutMemberPt(input);
+      if (generation !== authGeneration || !result.ok || !result.data) {
+        return { error: result.message || 'The member PT booking could not be saved.' };
+      }
+      const { assignment, receipt } = result.data;
+      set((current) => ({
+        personalTraining: [assignment, ...current.personalTraining.filter((entry) => entry.id !== assignment.id)],
+        receipts: [receipt, ...current.receipts.filter((entry) => entry.id !== receipt.id)],
+      }));
+      return { receipt };
+    }
+    if (!allowStandaloneDemo) return { error: 'The member PT booking service is unavailable.' };
+    const trainer = state.staff.find((entry) => entry.id === input.trainerId && entry.status === 'active' &&
+      (entry.role === 'Trainer' || entry.role === 'Senior Coach'));
+    if (!trainer || !plan.active || plan.scope !== 'member' || plan.id !== input.planId ||
+        plan.category === 'time_based' || plan.category === 'visit_count') return { error: 'Choose an active member plan and trainer.' };
+    const method = inferPaymentMethodFromBreakdown(input.paymentBreakdown);
+    const allowed = getPermittedPaymentMethodsForUser(state.paymentMethods, { id: state.auth.userId, role: state.auth.role });
+    const selected = allowed.find((entry) => entry.id === input.paymentMethodId);
+    const supported = new Set(allowed.map((entry) => entry.channelBucket));
+    if ((input.paymentMethodId && selected?.channelBucket !== method) ||
+        (input.paymentBreakdown.knetKwd > 0 && (!supported.has('knet') || !input.knetCardBrand)) ||
+        (input.paymentBreakdown.cashKwd > 0 && !supported.has('cash')) ||
+        (input.paymentBreakdown.cardKwd > 0 && !supported.has('card')) ||
+        (input.paymentBreakdown.bankTransferKwd > 0 && !supported.has('bank_transfer')) ||
+        !validatePaymentBreakdown(plan.feeKwd, input.paymentBreakdown).valid) {
+      return { error: 'Review the payment method and amounts.' };
+    }
+    const existing = state.receipts.find((entry) => entry.idempotencyKey === input.requestId);
+    if (existing) {
+      const booking = state.personalTraining.find((entry) => entry.receiptId === existing.id);
+      const breakdown = existing.paymentBreakdown;
+      if (booking?.memberId !== input.memberId || booking.trainerId !== input.trainerId || booking.planId !== input.planId ||
+          existing.knetCardBrand !== input.knetCardBrand ||
+          breakdown?.cashKwd !== input.paymentBreakdown.cashKwd || breakdown.knetKwd !== input.paymentBreakdown.knetKwd ||
+          breakdown.cardKwd !== input.paymentBreakdown.cardKwd || breakdown.bankTransferKwd !== input.paymentBreakdown.bankTransferKwd) {
+        return { error: 'This payment request was used for a different PT booking.' };
+      }
+      return { receipt: existing };
+    }
+    const created = get().assignPtPackage({
+      memberId: input.memberId, clientType: 'member', trainerId: trainer.id, planId: plan.id, category: plan.category,
+      sessionDurationMins: plan.duration, packageNameEn: plan.nameEn, packageNameAr: plan.nameAr,
+      totalSessions: plan.units, priceKwd: plan.feeKwd, startDate: getKuwaitTodayIso(), goalEn: '', goalAr: '',
+      paymentMethod: method, paymentBreakdown: input.paymentBreakdown, paymentMethodId: selected?.id,
+      paymentMethodLabelEn: selected?.nameEn, paymentMethodLabelAr: selected?.nameAr,
+      knetCardBrand: input.knetCardBrand, format: input.format, remarks: input.remarks, idempotencyKey: input.requestId,
+    });
+    return created ? { receipt: created.receipt } : { error: 'The member is ineligible or already has this PT booking.' };
+  },
+
   assignPtPackage: (data) => {
     const state = get();
-    if (state.oracleMode === 'oracle-live' && data.clientType === 'non_member') return null;
+    if (state.oracleMode === 'oracle-live') return null;
     const member = state.members.find((m) => m.id === data.memberId);
     const dob = data.clientType === 'non_member' ? data.walkInDob : member?.dob;
     if (data.category === 'gym_youth' || !isAdultPtEligible(dob, data.startDate)) return null;
@@ -3327,9 +3390,10 @@ export const useRagnosStore = create<RagnosStore>((set, get) => ({
 
     const duplicate = state.personalTraining.some((assignment) =>
       assignment.status === 'active' && assignment.trainerId === data.trainerId &&
-      assignment.startDate === data.startDate && assignment.category === data.category &&
-      assignment.totalSessions === data.totalSessions &&
-      assignment.packageNameEn.trim().toLowerCase() === data.packageNameEn.trim().toLowerCase() &&
+      assignment.startDate === data.startDate &&
+      (data.planId && assignment.planId ? assignment.planId === data.planId :
+        assignment.category === data.category && assignment.totalSessions === data.totalSessions &&
+        assignment.packageNameEn.trim().toLowerCase() === data.packageNameEn.trim().toLowerCase()) &&
       (data.clientType === 'non_member'
         ? assignment.clientType === 'non_member' && normalizeKuwaitPhone(assignment.walkInPhone ?? '') === clientPhone &&
           (assignment.walkInNameEn ?? '').trim().toLowerCase() === clientNameEn.toLowerCase()
@@ -3349,7 +3413,7 @@ export const useRagnosStore = create<RagnosStore>((set, get) => ({
     );
 
     const {
-      format: requestedFormat, remarks: requestedRemarks, knetCardBrand,
+      format: requestedFormat, remarks: requestedRemarks, knetCardBrand, idempotencyKey,
       paymentMethodId, paymentMethodLabelEn, paymentMethodLabelAr, ...assignmentFields
     } = data;
 
@@ -3401,6 +3465,7 @@ export const useRagnosStore = create<RagnosStore>((set, get) => ({
       format: requestedFormat ?? state.settings.defaultReceiptFormat ?? '80mm',
       purpose: 'pt_package',
       linkedEntityId: assignmentId,
+      idempotencyKey,
       createdByRole: state.auth.role,
       createdByName: state.auth.displayNameEn,
       gymSnapshot: extractSnapshot(state.settings),
@@ -3419,10 +3484,6 @@ export const useRagnosStore = create<RagnosStore>((set, get) => ({
       receipts: [ptReceipt, ...state.receipts],
       notifications: [notif, ...state.notifications].slice(0, 20),
     });
-    if (get().oracleMode === 'oracle-live') {
-      oracleSync.savePtAssignment(assignment);
-      oracleSync.saveReceipt(ptReceipt);
-    }
     saveFromState(get());
     return { assignment, receipt: ptReceipt };
   },
@@ -3801,13 +3862,30 @@ export const useRagnosStore = create<RagnosStore>((set, get) => ({
     return { ok: true };
   },
 
-  deleteLocker: (lockerId) => {
-    if (get().lockers.find((locker) => locker.id === lockerId)?.status === 'occupied') return;
-    set((s) => ({
-      lockers: s.lockers.filter((l) => l.id !== lockerId),
-    }));
-    if (get().oracleMode === 'oracle-live') oracleSync.deleteLocker(lockerId);
+  deleteLockers: async (ids) => {
+    const state = get();
+    const failed = { ok: false, removed: [] as string[] };
+    if (!['master_key', 'admin', 'manager'].includes(state.auth.role)) {
+      return { ...failed, error: 'A manager must delete lockers.' };
+    }
+    const requested = new Set(ids);
+    if (!requested.size || requested.size > 1000) return { ...failed, error: 'Select between 1 and 1,000 lockers.' };
+    let removed = state.lockers.filter((locker) => requested.has(locker.id) && locker.status !== 'occupied')
+      .map((locker) => locker.id);
+    if (state.oracleMode === 'oracle-live') {
+      const generation = authGeneration;
+      const response = await oracleSync.deleteLockers([...requested]);
+      if (!response.ok || !response.data || generation !== authGeneration) {
+        return { ...failed, error: response.message || 'Lockers could not be removed.' };
+      }
+      removed = response.data;
+    } else if (!allowStandaloneDemo) {
+      return { ...failed, error: 'Locker service unavailable.' };
+    }
+    const deleted = new Set(removed);
+    set((current) => ({ lockers: current.lockers.filter((locker) => !deleted.has(locker.id)) }));
     saveFromState(get());
+    return { ok: true, removed };
   },
 
   addAcademyProgram: (data) => {

@@ -12,11 +12,13 @@ import {
 } from '../security/rbac.ts';
 import {
   academySchema,
+  bulkDeleteLockersSchema,
   bulkLockersSchema,
   inventoryAdjustmentSchema,
   inventorySchema,
   isValidIdParam,
   lockerSchema,
+  memberPtCheckoutSchema,
   ptAssignmentSchema,
   ptLogSchema,
   rolePermissionUpdateSchema,
@@ -26,6 +28,8 @@ import {
   supportTicketSchema,
   visitorSchema,
 } from '../security/schemas.ts';
+import { checkoutMemberPt } from '../services/memberPtCheckout.ts';
+import { readMemberPtCatalogue } from './operationsDeskRouter.ts';
 import { ensureOracleAvailable } from './oracleCoreRouter.ts';
 
 export function registerOracleOperationsRoutes(router: Router): void {
@@ -503,6 +507,15 @@ export function registerOracleOperationsRoutes(router: Router): void {
     })
   );
 
+  router.post('/pt/checkout', requireAuth, requireCsrf, requireSection('personal_training'),
+    requireRoles('master_key', 'admin', 'manager', 'reception'), asyncHandler(async (req, res) => {
+      const parsed = memberPtCheckoutSchema.safeParse(req.body);
+      if (!parsed.success) throw new ApiRouteError(400, 'VALIDATION_ERROR', 'Check the member PT checkout fields.');
+      if (!ensureOracleAvailable(res)) return;
+      const booking = await checkoutMemberPt(parsed.data, req.authUser!, async () => (await readMemberPtCatalogue()).plans);
+      res.status(201).json({ ok: true, data: booking });
+    }));
+
   // Personal Training & Logs (with payment method & receipt tracking)
   router.post(
     '/pt',
@@ -526,6 +539,9 @@ export function registerOracleOperationsRoutes(router: Router): void {
             'SELECT member_id, client_type, start_date, category, walk_in_dob FROM pt_assignments WHERE id = :id FOR UPDATE',
             { id: pt.id }
           )).rows?.[0];
+          if (!previous && pt.clientType === 'member') {
+            throw new ApiRouteError(409, 'USE_PT_CHECKOUT', 'Use member PT checkout to create an assignment and receipt together.');
+          }
           if (pt.clientType === 'non_member' && previous?.CLIENT_TYPE !== 'non_member') {
             throw new ApiRouteError(409, 'USE_OPERATIONS_DESK', 'Register non-member PT clients in the Operations desk.');
           }
@@ -811,6 +827,35 @@ export function registerOracleOperationsRoutes(router: Router): void {
       } catch {
         res.status(500).json({ ok: false, error: 'LOCKERS_BULK_FAILED' });
       }
+    })
+  );
+
+  router.post('/lockers/bulk-delete', requireAuth, requireCsrf, requireSection('lockers'),
+    requireRoles('master_key', 'admin', 'manager'), asyncHandler(async (req, res) => {
+      const parsed = bulkDeleteLockersSchema.safeParse(req.body);
+      if (!parsed.success) throw new ApiRouteError(400, 'VALIDATION_ERROR', 'Select between 1 and 1,000 lockers.');
+      if (!ensureOracleAvailable(res)) return;
+      const ids = [...new Set(parsed.data.ids)].sort();
+      const binds = Object.fromEntries(ids.map((id, index) => [`id${index}`, id]));
+      const where = `id IN (${Object.keys(binds).map((name) => `:${name}`).join(', ')}) AND status <> 'occupied'`;
+      const removed = await withConnection(async (conn) => {
+        const eligible = (await conn.execute<{ ID: string }>(
+          `SELECT id FROM lockers WHERE ${where} ORDER BY id FOR UPDATE`, binds,
+        )).rows ?? [];
+        const eligibleSet = new Set(eligible.map((row) => row.ID));
+        if (!eligibleSet.size) return [];
+        const lockedBinds = Object.fromEntries(Object.entries(binds).filter(([, id]) => eligibleSet.has(id)));
+        const deletion = await conn.execute(
+          `DELETE FROM lockers WHERE id IN (${Object.keys(lockedBinds).map((name) => `:${name}`).join(', ')}) AND status <> 'occupied'`,
+          lockedBinds,
+        );
+        if (deletion.rowsAffected !== eligibleSet.size) {
+          throw new ApiRouteError(409, 'LOCKER_CHANGED', 'A locker changed during removal. Review the range again.');
+        }
+        await conn.commit();
+        return [...eligibleSet];
+      });
+      res.json({ ok: true, data: removed });
     })
   );
 
