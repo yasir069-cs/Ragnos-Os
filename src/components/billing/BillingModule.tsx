@@ -9,6 +9,7 @@ import {
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { getTranslations } from '../../i18n/translations';
+import { normalizeDisplayDigits } from '../../lib/branding';
 import {
   calculateReceiptTotals,
   formatKnetCardLabel,
@@ -123,25 +124,31 @@ export function BillingModule() {
   const [isSubmittingReceipt, setIsSubmittingReceipt] = useState(false);
   const receiptIdemKeyRef = useRef('');
   const receiptSubmissionInFlight = useRef(false);
+  const memberSearchRef = useRef<HTMLInputElement>(null);
+  const firstMemberResultRef = useRef<HTMLButtonElement>(null);
+  const purposeRef = useRef<HTMLSelectElement>(null);
 
   const selectedMember = useMemo(
     () => members.find((m) => m.id === memberId) ?? null,
     [members, memberId]
   );
 
+  const memberQuery = normalizeDisplayDigits(memberSearch.trim().replace(/^#\s*/, ''));
+  const exactMember = useMemo(() => memberQuery ? (
+    members.find((member) => member.memberCode.toLowerCase() === memberQuery.toLowerCase()) ??
+    members.find((member) => member.id === memberQuery)
+  ) : undefined, [members, memberQuery]);
   const memberSearchResults = useMemo(() => {
-    const q = memberSearch.trim();
-    if (!q) return [];
-    const byId = members.find((member) => member.id === q);
-    return byId ? [byId] : searchMembersByQuery(members, q).slice(0, 10);
-  }, [members, memberSearch]);
+    if (!memberQuery) return [];
+    return exactMember ? [exactMember] : searchMembersByQuery(members, memberQuery).slice(0, 10);
+  }, [members, memberQuery, exactMember]);
   const eligiblePlans = useMemo(() => plans.filter((plan) =>
     plan.isActive && (plan.genderEligibility === 'both' || plan.genderEligibility === selectedMember?.gender)
   ), [plans, selectedMember?.gender]);
   const currentPlan = plans.find((plan) => plan.id === selectedMember?.planId);
   const membershipOptions = eligiblePlans.filter((plan) =>
     selectedMember && membershipReceiptPurpose(selectedMember, plan.id) === membershipIntent);
-  const showReceiptDetails = Boolean(selectedMember || editingReceipt);
+  const canFillReceipt = Boolean(selectedMember || editingReceipt);
   const admissionOnlyLabel = ar ? 'تسجيل فقط' : 'Admission only';
   const membershipBlocked = !editingReceipt && purposeChoice === 'membership_renewal' &&
     selectedMember?.status === 'frozen';
@@ -289,6 +296,12 @@ export function BillingModule() {
   const freshReceiptKey = () => `rec-${crypto.randomUUID()}`;
 
   useEffect(() => {
+    if (!createOpen || editingReceipt) return;
+    const next = selectedMember ? purposeRef.current : memberSearchRef.current;
+    next?.focus({ preventScroll: true });
+  }, [createOpen, editingReceipt, selectedMember?.id]);
+
+  useEffect(() => {
     if (!pendingBillingIntent) return;
     const targetMember = members.find((member) => member.id === pendingBillingIntent.memberId);
     const intent = !targetMember?.planId ? 'membership' : pendingBillingIntent.mode === 'upgrade' ? 'upgrade' : 'renewal';
@@ -331,11 +344,20 @@ export function BillingModule() {
     setPurposeChoice('membership_renewal');
     setMembershipIntent(member?.planId ? canRenew ? 'renewal' : 'upgrade' : 'membership');
     setSelectedPlanId('');
+    setSelectedPm(defaultMethod);
+    setDiscountKwd('');
+    setDiscountReason('');
+    setRemarks('');
     setKnetCardBrand(undefined);
     setSplitBreakdown(getDefaultPaymentBreakdown(defaultMethod?.channelBucket ?? 'knet', 0));
     setIsSplit(false);
     setSubmitError(null);
     receiptIdemKeyRef.current = freshReceiptKey();
+  };
+
+  const handleMemberLookup = () => {
+    if (exactMember) handleMemberSelect(exactMember.id);
+    else firstMemberResultRef.current?.focus();
   };
 
   const openCreateModal = () => {
@@ -347,11 +369,7 @@ export function BillingModule() {
     setOtherDescAr('');
     setOtherAmountKwd('10.000');
     setLockerDepositKwd('0');
-    setDiscountKwd('0');
-    setDiscountReason('');
-    setRemarks('');
     setFormatMode(settings.defaultReceiptFormat);
-    setSelectedPm(defaultMethod);
     setIsSubmittingReceipt(false);
     setCreateOpen(true);
   };
@@ -424,7 +442,7 @@ export function BillingModule() {
       }
       return;
     }
-    if (!memberId) {
+    if (!selectedMember) {
       setSubmitError(t.billing.memberRequiredError);
       toast.error(t.billing.memberRequiredError);
       return;
@@ -803,7 +821,7 @@ export function BillingModule() {
       >
         <form onSubmit={handleCreateSubmit} className="space-y-4">
           {/* Member Search & Format */}
-          <div className={showReceiptDetails ? "grid grid-cols-1 sm:grid-cols-3 gap-4 items-start" : ""}>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 items-start">
             <div className="sm:col-span-2">
               <label htmlFor="rec-member-search" className="block text-xs font-medium mb-1">
                 {editingReceipt?.visitorId ? t.billing.visitorReadonlyNote
@@ -857,41 +875,51 @@ export function BillingModule() {
                 </div>
               ) : (
                 <div className="space-y-1.5">
-                  <div className="relative">
-                    <Search className="h-3.5 w-3.5 text-slate-400 absolute start-3 top-1/2 -translate-y-1/2" />
-                    <input
-                      id="rec-member-search"
-                      data-testid="billing-member-search"
-                      type="search"
-                      value={memberSearch}
-                      onChange={(e) => {
-                        setMemberSearch(e.target.value);
-                        setSubmitError(null);
-                      }}
-                      autoComplete="off"
-                      aria-controls={memberSearch.trim() ? 'rec-member-results' : undefined}
-                      onKeyDown={(event) => {
-                        if (event.key !== 'Enter') return;
-                        event.preventDefault();
-                        if (memberSearchResults.length === 1) handleMemberSelect(memberSearchResults[0].id);
-                      }}
-                      placeholder={ar ? 'الاسم أو الهاتف أو رقم العضو' : 'Name, phone number, or member ID'}
-                      className="desk-field w-full ps-8 pe-3"
-                    />
+                  <div className="flex gap-2">
+                    <div className="relative min-w-0 flex-1">
+                      <Search aria-hidden="true" className="h-3.5 w-3.5 text-slate-400 absolute start-3 top-1/2 -translate-y-1/2" />
+                      <input
+                        id="rec-member-search"
+                        ref={memberSearchRef}
+                        data-testid="billing-member-search"
+                        type="search"
+                        value={memberSearch}
+                        onChange={(e) => {
+                          setMemberSearch(e.target.value);
+                          setSubmitError(null);
+                        }}
+                        autoComplete="off"
+                        enterKeyHint="search"
+                        aria-describedby="rec-member-hint"
+                        aria-controls={memberQuery ? 'rec-member-results' : undefined}
+                        onKeyDown={(event) => {
+                          if (event.key !== 'Enter' || event.nativeEvent.isComposing) return;
+                          event.preventDefault();
+                          handleMemberLookup();
+                        }}
+                        placeholder={t.billing.searchMemberPlaceholder}
+                        className="desk-field w-full ps-8 pe-3"
+                      />
+                    </div>
+                    <button type="button" className="desk-control text-sm" disabled={!memberQuery} onClick={handleMemberLookup}>
+                      {t.common.search}
+                    </button>
                   </div>
-                  {Boolean(memberSearch.trim()) && <div
+                  <p id="rec-member-hint" className="text-xs text-desk-muted">{t.billing.memberLookupHint}</p>
+                  {memberQuery && <div
                     id="rec-member-results"
                     data-testid="billing-member-results"
                     className="max-h-40 overflow-y-auto rounded-xl border border-desk-line bg-desk-nav divide-y divide-desk-line"
                   >
                     {memberSearchResults.length === 0 ? (
-                      <div className="px-3 py-2 text-[11px] text-slate-500">
+                      <div role="status" className="px-3 py-2 text-xs text-desk-muted">
                         {t.billing.noMatchingMembers}
                       </div>
                     ) : (
-                      memberSearchResults.map((m) => (
+                      memberSearchResults.map((m, index) => (
                         <button
                           key={m.id}
+                          ref={index === 0 ? firstMemberResultRef : undefined}
                           type="button"
                           data-testid={`billing-member-option-${m.memberCode}`}
                           onClick={() => handleMemberSelect(m.id)}
@@ -919,12 +947,13 @@ export function BillingModule() {
               )}
             </div>
 
-            {showReceiptDetails && <div>
+            <div>
               <label htmlFor="rec-format" className="block text-xs font-medium mb-1">
                 {ar ? 'صيغة الإيصال' : 'Receipt format'}
               </label>
               <select
                 id="rec-format"
+                disabled={!canFillReceipt || isSubmittingReceipt}
                 value={formatMode}
                 onChange={(e) => setFormatMode(e.target.value as ReceiptFormat)}
                 className="desk-field w-full"
@@ -932,10 +961,10 @@ export function BillingModule() {
                 <option value="A4">{t.billing.formatA4}</option>
                 <option value="80mm">{t.billing.format80mm}</option>
               </select>
-            </div>}
+            </div>
           </div>
 
-          {showReceiptDetails && <fieldset disabled={isSubmittingReceipt} className="min-w-0 space-y-4">
+          <fieldset disabled={!canFillReceipt || isSubmittingReceipt} className="min-w-0 space-y-4">
           {/* Structured Payment Purpose & Service Selection (No Multi-Row Line Items Editor) */}
           <div className="rounded-xl border border-desk-line bg-desk-nav p-4 space-y-3">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -945,9 +974,10 @@ export function BillingModule() {
                 </label>
                 <select
                   id="rec-purpose"
+                  ref={purposeRef}
                   data-testid="billing-purpose-select"
                   disabled={Boolean(editingReceipt)}
-                  value={purposeChoice}
+                  value={canFillReceipt ? purposeChoice : ''}
                   onChange={(e) => {
                     const next = e.target.value as BillingPurposeChoice;
                     if (!editingReceipt && selectedMember && (next === 'locker_rental' || next === 'pt_package')) {
@@ -962,6 +992,7 @@ export function BillingModule() {
                   }}
                   className="desk-field w-full desk-panel"
                 >
+                  {!canFillReceipt && <option value="">—</option>}
                   <option value="membership_renewal">{ar ? 'عضوية' : 'Membership'}</option>
                   {(purposeChoice === 'locker_rental' || (!editingReceipt && canRoleAccessSection(auth.role, 'lockers', rolePermissions))) &&
                     <option value="locker_rental">{t.billing.purposeLocker}</option>}
@@ -979,7 +1010,7 @@ export function BillingModule() {
                       <label htmlFor="rec-membership-action" className="mb-1 block text-xs font-medium">
                         {ar ? 'إجراء العضوية' : 'Membership action'}
                       </label>
-                      <select id="rec-membership-action" value={membershipIntent} className="desk-field w-full"
+                      <select id="rec-membership-action" value={selectedMember ? membershipIntent : ''} className="desk-field w-full"
                         disabled={membershipBlocked}
                         onChange={(event) => {
                           setMembershipIntent(event.target.value as MembershipReceiptPurpose);
@@ -987,6 +1018,7 @@ export function BillingModule() {
                           setSubmitError(null);
                           receiptIdemKeyRef.current = freshReceiptKey();
                         }}>
+                        {!selectedMember && <option value="">—</option>}
                         {selectedMember?.planId ? (
                           <>
                             <option value="renewal">{membershipLabels.renewal}</option>
@@ -1024,7 +1056,7 @@ export function BillingModule() {
                     </select>
                     {membershipBlocked ? (
                       <p className="mt-1 text-xs text-desk-muted">{ar ? 'استأنف العضوية قبل تغيير خطتها.' : 'Resume the membership before changing its plan.'}</p>
-                    ) : !editingReceipt && !membershipOptions.length ? (
+                    ) : selectedMember && !editingReceipt && !membershipOptions.length ? (
                       <p className="mt-1 text-xs text-desk-muted">{ar ? 'لا توجد خطط متاحة لهذا الإجراء.' : 'No eligible plans for this action.'}</p>
                     ) : computedMembershipPeriod && (
                       <p className="mt-1 text-xs text-desk-muted">
@@ -1195,8 +1227,9 @@ export function BillingModule() {
           >
             <PaymentMethodSelector
               amountKwd={calc.grandTotalKwd}
-              selectedMethodId={selectedPm?.id ?? ''}
+              selectedMethodId={canFillReceipt ? selectedPm?.id ?? '' : ''}
               onSelectMethod={(m) => {
+                if (!selectedMember) return;
                 setSelectedPm(m);
                 setIsSplit(false);
                 if (m.channelBucket !== 'knet') setKnetCardBrand(undefined);
@@ -1242,7 +1275,7 @@ export function BillingModule() {
             <div>
               <div className="text-slate-500">{t.billing.grossAmount}</div>
               <div data-testid="billing-gross-total" className="font-mono font-bold text-sm mt-0.5">
-                {formatKwd(roundKwd(calc.subtotalKwd + calc.lockerDepositKwd), language)}
+                {canFillReceipt ? formatKwd(roundKwd(calc.subtotalKwd + calc.lockerDepositKwd), language) : '—'}
               </div>
             </div>
             <div>
@@ -1251,7 +1284,7 @@ export function BillingModule() {
                 data-testid="billing-discount-total"
                 className="font-mono font-bold text-sm text-amber-600 dark:text-amber-400 mt-0.5"
               >
-                - {formatKwd(calc.discountKwd, language)}
+                {canFillReceipt ? `- ${formatKwd(calc.discountKwd, language)}` : '—'}
               </div>
             </div>
             <div>
@@ -1260,7 +1293,7 @@ export function BillingModule() {
                 data-testid="billing-final-payable"
                 className="font-mono font-extrabold text-sm text-emerald-600 dark:text-emerald-400 mt-0.5"
               >
-                {formatKwd(calc.grandTotalKwd, language)}
+                {canFillReceipt ? formatKwd(calc.grandTotalKwd, language) : '—'}
               </div>
             </div>
             {editingReceipt && (
@@ -1273,6 +1306,7 @@ export function BillingModule() {
               </div>
             )}
           </div>
+          </fieldset>
 
           {submitError && (
             <p data-testid="billing-submit-error" className="text-xs text-red-500 font-semibold">
@@ -1292,7 +1326,7 @@ export function BillingModule() {
             <button
               type="submit"
               data-testid="billing-submit-btn"
-              disabled={isSubmittingReceipt || (!editingReceipt && !hasPermittedMethod) || membershipBlocked ||
+              disabled={!canFillReceipt || isSubmittingReceipt || (!editingReceipt && !hasPermittedMethod) || membershipBlocked ||
                 (!editingReceipt && purposeChoice === 'membership_renewal' && !computedMembershipPeriod) ||
                 (needsKnetBrand && !knetCardBrand)}
               className="desk-primary text-sm disabled:opacity-50"
@@ -1300,7 +1334,6 @@ export function BillingModule() {
               {editingReceipt ? t.common.save : t.billing.createReceipt}
             </button>
           </div>
-          </fieldset>}
         </form>
       </ModalDialog>
 
