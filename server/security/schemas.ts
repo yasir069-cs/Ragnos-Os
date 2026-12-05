@@ -200,6 +200,13 @@ export const memberProfileSchema = memberFields.pick({
   referralSource: true, referralDetails: true,
 });
 
+export const memberAdmissionSchema = memberProfileSchema.extend({
+  id: safeId,
+  civilId: z.string().regex(/^[0-9]{12}$/),
+  phone: z.string().trim().regex(/^(?:\+965\s*)?[0-9]{8}$/),
+  dob: z.iso.date().optional().nullable(),
+});
+
 export const memberSchema = memberFields.refine((m) => m.endDate >= m.startDate, {
   message: 'Membership end date must be on or after start date',
   path: ['endDate'],

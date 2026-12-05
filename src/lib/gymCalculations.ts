@@ -620,7 +620,7 @@ export function validatePaymentBreakdown(
   const allocatedKwd = sumPaymentBreakdown(breakdown);
   const remainingKwd = roundKwd(total - allocatedKwd);
   return {
-    valid: Math.abs(remainingKwd) <= 0.001,
+    valid: remainingKwd === 0,
     allocatedKwd,
     remainingKwd,
   };
@@ -639,7 +639,7 @@ export function inferPaymentMethodFromBreakdown(breakdown: PaymentBreakdown): Pa
 export function resolveReceiptBreakdown(
   receipt: Pick<Receipt, 'grandTotalKwd' | 'paidAmountKwd' | 'paymentMethod' | 'paymentBreakdown'>
 ): PaymentBreakdown {
-  const target = roundKwd(Math.max(0, receipt.paidAmountKwd || receipt.grandTotalKwd));
+  const target = roundKwd(Math.max(0, receipt.paidAmountKwd ?? receipt.grandTotalKwd));
   if (receipt.paymentBreakdown) {
     const norm = normalizePaymentBreakdown(receipt.paymentBreakdown);
     if (sumPaymentBreakdown(norm) > 0 || target === 0) {
@@ -652,6 +652,14 @@ export function resolveReceiptBreakdown(
 export function isBookingReceipt(receipt: { purpose?: ReceiptPurpose; items: ReadonlyArray<Pick<ReceiptLineItem, 'category'>> }): boolean {
   return receipt.purpose === 'pt_package' || receipt.purpose === 'locker_rental' ||
     receipt.items.some((item) => item.category === 'pt' || item.category === 'locker');
+}
+
+export function receiptHasServiceEntitlement(receipt: {
+  purpose?: string | null; items: ReadonlyArray<{ category: string }>;
+}): boolean {
+  return ['membership', 'renewal', 'upgrade', 'locker_rental', 'pt_package', 'visitor_pass', 'academy_program']
+    .some((purpose) => purpose === receipt.purpose) ||
+    receipt.items.some((item) => ['membership', 'locker', 'pt', 'academy'].includes(item.category));
 }
 
 export function isGymBillingReceipt(receipt: Receipt): boolean {
@@ -708,7 +716,7 @@ export function formatPaymentBreakdownText(
     parts.push(`${lang === 'ar' ? 'تحويل بنكي' : 'Bank'}: ${formatKwd(bd.bankTransferKwd, lang)}`);
   }
   if (customLabel && parts.length <= 1 && receipt.paymentMethod !== 'split' && (!receipt.knetCardBrand || bd.knetKwd === 0)) {
-    const amt = roundKwd(Math.max(0, receipt.paidAmountKwd || receipt.grandTotalKwd));
+    const amt = roundKwd(Math.max(0, receipt.paidAmountKwd ?? receipt.grandTotalKwd));
     return `${customLabel}: ${formatKwd(amt, lang)}`;
   }
   if (parts.length === 0) {

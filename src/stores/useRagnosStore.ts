@@ -51,7 +51,7 @@ import {
   getKuwaitDateTime,
   getKuwaitTodayIso,
   isBookingReceipt,
-  isGymBillingReceipt,
+  receiptHasServiceEntitlement,
   getNextNumericCode,
   inferPaymentMethodFromBreakdown,
   normalizeCivilIdInput,
@@ -1025,7 +1025,8 @@ export type RoleCapabilityKey =
   | 'canViewStockAlerts';
 
 export interface PendingBillingIntent {
-  mode: 'renew' | 'upgrade';
+  mode: 'renew' | 'upgrade' | 'new';
+  startDate?: string;
   memberId: string;
   planId?: string;
 }
@@ -1133,11 +1134,9 @@ interface RagnosStore extends PersistedSlice {
     data: Omit<Member, 'id' | 'memberCode' | 'createdAt' | 'freezeDaysUsed' | 'status'>
   ) => Promise<Member | null>;
   updateMember: (id: string, profile: MemberProfileDetails) => Promise<boolean>;
-  cancelMember: (id: string) => void;
+  cancelMember: (id: string) => Promise<{ ok: boolean; message?: string }>;
   deleteMember: (id: string) => void;
   changeMembershipState: (id: string, action: 'freeze' | 'unfreeze') => Promise<{ ok: boolean; message: string }>;
-  renewMember: (id: string, planId?: string) => void;
-  upgradeMemberPlan: (id: string, newPlanId: string) => void;
   upgradeMemberWithReceipt: (params: {
     memberId: string;
     newPlanId: string;
@@ -1221,29 +1220,9 @@ interface RagnosStore extends PersistedSlice {
   }) => Promise<{ ok: boolean; error?: string; message?: string; receipt?: Receipt }>;
   updateReceipt: (
     receiptId: string,
-    params: {
-      memberId?: string;
-      visitorId?: string;
-      membershipStartDate?: string;
-      membershipEndDate?: string;
-      items?: ReceiptLineItem[];
-      discountKwd?: number;
-      discountReason?: string;
-      purpose?: ReceiptPurpose;
-      linkedEntityId?: string;
-      lockerDepositKwd?: number;
-      paymentMethod?: PaymentMethod;
-      paymentMethodId?: string;
-      paymentMethodLabelEn?: string;
-      paymentMethodLabelAr?: string;
-      paymentBreakdown?: PaymentBreakdown;
-      format: ReceiptFormat;
-      remarks?: string;
-    }
-  ) => Receipt | null;
-  duplicateReceipt: (receiptId: string) => Promise<Receipt | null>;
+    params: { format: ReceiptFormat; remarks?: string }
+  ) => Promise<Receipt | null>;
   cancelReceipt: (receiptId: string) => Promise<boolean>;
-  deleteReceipt: (receiptId: string) => void;
 
   // Attendance
   checkInMember: (
@@ -1924,50 +1903,24 @@ export const useRagnosStore = create<RagnosStore>((set, get) => ({
     );
     const cleanCivil = data.civilId ? normalizeCivilIdInput(data.civilId) : '';
     if (cleanCivil && state.members.some((member) => normalizeCivilIdInput(member.civilId ?? '') === cleanCivil)) return null;
-    const effectiveStartDate = data.startDate || todayIso;
-    const plan = state.plans.find((p) => p.id === data.planId);
-    const planLabels = plan
-      ? formatPlanDurationLabels(plan)
-      : { en: `${effectiveStartDate} → ${data.endDate}`, ar: `${effectiveStartDate} → ${data.endDate}` };
-    const memberId = `mem-${crypto.randomUUID()}`;
-    const initialHistoryEntry: MembershipHistoryEntry = {
-      id: `hist-init-${crypto.randomUUID()}`,
-      memberId,
-      action: 'initial_purchase',
-      newPlanId: data.planId,
-      newPlanNameEn: plan?.nameEn ?? data.planId,
-      newPlanNameAr: plan?.nameAr ?? data.planId,
-      newStartDate: effectiveStartDate,
-      newEndDate: data.endDate,
-      durationLabelEn: planLabels.en,
-      durationLabelAr: planLabels.ar,
-      bonusDaysIncluded: plan?.bonusDays ?? 0,
-      grossKwd: plan?.priceKwd ?? 0,
-      discountKwd: 0,
-      netKwd: plan?.priceKwd ?? 0,
-      performedByName: state.auth.displayNameEn,
-      performedByRole: state.auth.role,
-      timestamp: new Date().toISOString(),
-    };
-    const newMember: Member = {
-      ...data,
-      startDate: effectiveStartDate,
-      civilId: cleanCivil,
-      phone: normalizeKuwaitPhone(data.phone),
+    let newMember: Member = {
+      ...data, civilId: cleanCivil, phone: normalizeKuwaitPhone(data.phone),
       emergencyContact: data.emergencyContact ? normalizeKuwaitPhone(data.emergencyContact) : '',
-      id: memberId,
-      memberCode: nextCode,
-      zktecoPin: nextCode,
-      faceEnrolled: true,
-      faceEnrolledAt: todayIso,
-      referralSource: data.referralSource || 'walk_in',
-      referralDetails: data.referralDetails?.trim() || undefined,
-      status: !plan || data.endDate < todayIso ? 'expired' : 'active',
-      freezeDaysUsed: 0,
-      createdAt: todayIso,
-      gateSyncPending: true,
-      planHistory: plan ? [initialHistoryEntry] : [],
+      id: `mem-${crypto.randomUUID()}`, memberCode: nextCode, zktecoPin: nextCode,
+      faceEnrolled: false, faceEnrolledAt: undefined,
+      referralSource: data.referralSource || 'walk_in', referralDetails: data.referralDetails?.trim() || undefined,
+      planId: '', startDate: todayIso, endDate: todayIso, status: 'expired',
+      freezeDaysUsed: 0, createdAt: todayIso, gateSyncPending: false, planHistory: [],
     };
+    if (state.oracleMode === 'oracle-live') {
+      const generation = authGeneration;
+      const result = await oracleSync.saveMember(newMember);
+      if (generation !== authGeneration || result.error === 'DUPLICATE_MEMBER_CIVIL_ID') return null;
+      if (!result.ok || !result.data) throw new Error(result.message ?? 'Member could not be saved.');
+      newMember = result.data;
+    } else if (!allowStandaloneDemo) {
+      return null;
+    }
     const notif = makeNotification({
       category: 'membership',
       titleEn: 'New Member Admitted',
@@ -1976,14 +1929,6 @@ export const useRagnosStore = create<RagnosStore>((set, get) => ({
       bodyAr: `تم تسجيل العضو ${newMember.fullNameAr} (${newMember.memberCode}).`,
       targetSection: 'members',
     });
-    if (state.oracleMode === 'oracle-live') {
-      const generation = authGeneration;
-      const result = await oracleSync.saveMember(newMember);
-      if (generation !== authGeneration) return null;
-      if (!result.ok) throw new Error(result.message ?? 'Member could not be saved.');
-    } else if (!allowStandaloneDemo) {
-      return null;
-    }
     set((current) => ({
       members: [newMember, ...current.members],
       notifications: [notif, ...current.notifications].slice(0, 20),
@@ -2140,44 +2085,29 @@ export const useRagnosStore = create<RagnosStore>((set, get) => ({
     return true;
   },
 
-  cancelMember: (id) => {
-    const target = get().members.find((m) => m.id === id);
-    set((s) => ({
-      members: s.members.map((m) =>
-        m.id === id
-          ? {
-              ...m,
-              status: 'cancelled',
-              frozenAt: undefined,
-              gateSyncPending: true,
-              gateSyncStatus: 'pending',
-              gateSyncVersion: (m.gateSyncVersion ?? 0) + 1,
-            }
-          : m
-      ),
-      lockers: releaseMemberLockers(s.lockers, id),
+  cancelMember: async (id) => {
+    const state = get();
+    const member = state.members.find((entry) => entry.id === id);
+    if (!member) return { ok: false, message: 'Member not found.' };
+    if (state.oracleMode === 'oracle-live') {
+      const generation = authGeneration;
+      const response = await oracleSync.changeMembershipState(id, 'cancel');
+      if (!response.ok || generation !== authGeneration) return { ok: false, message: response.message };
+    } else if (!allowStandaloneDemo) {
+      return { ok: false, message: 'Membership service unavailable.' };
+    }
+    set((current) => ({
+      members: current.members.map((entry) => entry.id === id ? {
+        ...entry, status: 'cancelled', frozenAt: undefined, gateSyncPending: true, gateSyncStatus: 'pending',
+        gateSyncVersion: (entry.gateSyncVersion ?? 0) + 1,
+      } : entry),
     }));
-    if (target) {
-      get().recordStaffActivity({
-        module: 'members',
-        action: 'MEMBERSHIP_CANCELLED',
-        targetType: 'member',
-        targetId: target.id,
-        targetLabel: `${target.fullNameEn} (#${target.memberCode})`,
-        result: 'success',
-        beforeSummary: `Status: ${target.status}`,
-        afterSummary: 'Status: cancelled (gate sync queued)',
-        details: `Cancelled membership for ${target.fullNameEn} (#${target.memberCode})`,
-      });
-    }
-    if (get().oracleMode === 'oracle-live') {
-      const updated = get().members.find((m) => m.id === id);
-      if (updated) oracleSync.saveMember(updated);
-      get().lockers.forEach((l) => {
-        if (l.status === 'available' && !l.assignedMemberId) oracleSync.saveLocker(l);
-      });
-    }
+    get().recordStaffActivity({
+      module: 'members', action: 'MEMBERSHIP_CANCELLED', targetType: 'member', targetId: id,
+      targetLabel: member.fullNameEn, details: 'Membership cancelled. Existing locker rentals still require release.',
+    });
     saveFromState(get());
+    return { ok: true };
   },
 
   deleteMember: (id) => {
@@ -2240,130 +2170,6 @@ export const useRagnosStore = create<RagnosStore>((set, get) => ({
     });
     saveFromState(get());
     return { ok: true, message: action === 'freeze' ? 'Membership frozen.' : `Membership resumed through ${coverage.endDate}.` };
-  },
-
-  renewMember: (id, planId) => {
-    const state = get();
-    const member = state.members.find((m) => m.id === id);
-    if (!member || member.status === 'frozen' || member.status === 'cancelled') return;
-    const chosenPlan =
-      state.plans.find((p) => p.id === (planId || member.planId)) || state.plans[0];
-    if (!chosenPlan) return;
-    const todayIso = getKuwaitTodayIso();
-    const isActiveCoverage = member.status === 'active' && member.endDate >= todayIso;
-    const periodStart = isActiveCoverage ? shiftIsoDate(member.endDate, 1) : todayIso;
-    const period = calculatePlanPeriod(periodStart, chosenPlan);
-    const profileStart = isActiveCoverage ? member.startDate : period.startDate;
-    const profileEnd = period.endDate;
-    const baseHistory = ensureMemberPlanHistory(member, state.plans, state.receipts);
-    const oldPlan = state.plans.find((p) => p.id === member.planId);
-    const histEntry: MembershipHistoryEntry = {
-      id: `hist-ren-${crypto.randomUUID()}`,
-      memberId: member.id,
-      action: 'renewal',
-      oldPlanId: member.planId,
-      oldPlanNameEn: oldPlan?.nameEn ?? member.planId,
-      oldPlanNameAr: oldPlan?.nameAr ?? member.planId,
-      oldStartDate: member.startDate,
-      oldEndDate: member.endDate,
-      newPlanId: chosenPlan.id,
-      newPlanNameEn: chosenPlan.nameEn,
-      newPlanNameAr: chosenPlan.nameAr,
-      newStartDate: period.startDate,
-      newEndDate: period.endDate,
-      durationLabelEn: period.durationLabelEn,
-      durationLabelAr: period.durationLabelAr,
-      bonusDaysIncluded: chosenPlan.bonusDays ?? 0,
-      grossKwd: chosenPlan.priceKwd,
-      discountKwd: 0,
-      netKwd: chosenPlan.priceKwd,
-      performedByName: state.auth.displayNameEn,
-      performedByRole: state.auth.role,
-      timestamp: new Date().toISOString(),
-    };
-    set((s) => ({
-      members: s.members.map((m) =>
-        m.id === id
-          ? {
-              ...m,
-              planId: chosenPlan.id,
-              startDate: profileStart,
-              endDate: profileEnd,
-              status: 'active',
-              frozenAt: undefined,
-              gateSyncPending: true,
-              planHistory: [...baseHistory, histEntry],
-            }
-          : m
-      ),
-    }));
-    if (get().oracleMode === 'oracle-live') {
-      const updated = get().members.find((m) => m.id === id);
-      if (updated) oracleSync.saveMember(updated);
-    }
-    saveFromState(get());
-  },
-
-  upgradeMemberPlan: (id, newPlanId) => {
-    const state = get();
-    const member = state.members.find((m) => m.id === id);
-    const plan = state.plans.find((p) => p.id === newPlanId);
-    if (!member || !plan) return;
-    const preview = previewMembershipUpgrade({
-      member,
-      currentPlan: state.plans.find((p) => p.id === member.planId),
-      newPlan: plan,
-      todayIso: getKuwaitTodayIso(),
-      taxRatePercent: state.settings.taxRatePercent,
-      maxDiscountPercent: state.settings.maxDiscountPercent,
-    });
-    if (!preview.allowed) return;
-    const baseHistory = ensureMemberPlanHistory(member, state.plans, state.receipts);
-    const histEntry: MembershipHistoryEntry = {
-      id: `hist-upg-${crypto.randomUUID()}`,
-      memberId: member.id,
-      action: 'upgrade',
-      oldPlanId: preview.oldPlanId,
-      oldPlanNameEn: preview.oldPlanNameEn,
-      oldPlanNameAr: preview.oldPlanNameAr,
-      oldStartDate: preview.oldStartDate,
-      oldEndDate: preview.oldEndDate,
-      newPlanId: preview.newPlanId,
-      newPlanNameEn: preview.newPlanNameEn,
-      newPlanNameAr: preview.newPlanNameAr,
-      newStartDate: preview.upgradeStartDate,
-      newEndDate: preview.upgradeEndDate,
-      durationLabelEn: preview.durationLabelEn,
-      durationLabelAr: preview.durationLabelAr,
-      bonusDaysIncluded: preview.bonusDaysIncluded,
-      grossKwd: preview.grossPriceKwd,
-      discountKwd: preview.discountKwd,
-      netKwd: preview.finalPayableKwd,
-      performedByName: state.auth.displayNameEn,
-      performedByRole: state.auth.role,
-      timestamp: new Date().toISOString(),
-    };
-    set((s) => ({
-      members: s.members.map((m) =>
-        m.id === id
-          ? {
-              ...m,
-              planId: plan.id,
-              startDate: preview.profileStartDate,
-              endDate: preview.profileEndDate,
-              status: 'active',
-              frozenAt: undefined,
-              gateSyncPending: true,
-              planHistory: [...baseHistory, histEntry],
-            }
-          : m
-      ),
-    }));
-    if (get().oracleMode === 'oracle-live') {
-      const updated = get().members.find((m) => m.id === id);
-      if (updated) oracleSync.saveMember(updated);
-    }
-    saveFromState(get());
   },
 
   upgradeMemberWithReceipt: async (params) => {
@@ -2934,6 +2740,10 @@ export const useRagnosStore = create<RagnosStore>((set, get) => ({
       ? state.members.find((m) => m.id === params.memberId)
       : undefined;
     const selectedPlan = state.plans.find((plan) => plan.id === params.membershipPlanId && plan.isActive);
+    if (!params.membershipPlanId && (params.purpose === 'membership' || params.purpose === 'renewal' ||
+        params.purpose === 'upgrade' || params.items.some((item) => item.category === 'membership'))) {
+      return { ok: false, error: 'USE_MEMBERSHIP_CHECKOUT', message: 'Select the membership plan before issuing its receipt.' };
+    }
     if (params.membershipPlanId && (!member || !selectedPlan ||
       (selectedPlan.genderEligibility !== 'both' && selectedPlan.genderEligibility !== member.gender) ||
       membershipReceiptPurpose(member, selectedPlan.id) !== params.purpose)) {
@@ -3062,129 +2872,26 @@ export const useRagnosStore = create<RagnosStore>((set, get) => ({
     return { ok: true, receipt: savedReceipt };
   },
 
-  updateReceipt: (receiptId, params) => {
+  updateReceipt: async (receiptId, params) => {
     const state = get();
-    const existing = state.receipts.find((r) => r.id === receiptId);
+    const existing = state.receipts.find((receipt) => receipt.id === receiptId);
     if (!existing) return null;
-    if (!params.items) {
-      const updated = { ...existing, format: params.format, remarks: params.remarks?.trim() || undefined };
-      set((current) => ({ receipts: current.receipts.map((receipt) => receipt.id === receiptId ? updated : receipt) }));
-      if (state.oracleMode === 'oracle-live') void oracleSync.saveReceipt(updated);
-      saveFromState(get());
-      return updated;
-    }
-    const member = params.memberId
-      ? state.members.find((m) => m.id === params.memberId)
-      : undefined;
-    const itemsSubtotal = roundKwd(
-      params.items.reduce(
-        (sum, item) => sum + Math.max(0, item.quantity) * Math.max(0, item.unitPriceKwd),
-        0
-      )
-    );
-    const requestedDiscount =
-      params.discountKwd !== undefined ? params.discountKwd : existing.discountKwd;
-    const discountValidation = validateManualDiscount({
-      grossKwd: itemsSubtotal,
-      discountKwd: requestedDiscount,
-      maxDiscountPercent: state.settings.maxDiscountPercent,
-    });
-    if (!discountValidation.ok) {
-      return null;
-    }
-    const calc = calculateReceiptTotals({
-      items: params.items,
-      discountKwd: discountValidation.cleanDiscountKwd,
-      taxRatePercent: existing.taxRatePercent,
-      lockerDepositKwd: params.lockerDepositKwd ?? existing.lockerDepositKwd,
-      maxDiscountPercent: state.settings.maxDiscountPercent,
-    });
-    const paymentBreakdown = params.paymentBreakdown
-      ? normalizePaymentBreakdown(params.paymentBreakdown)
-      : getDefaultPaymentBreakdown(
-          params.paymentMethod ?? existing.paymentMethod ?? 'knet',
-          calc.grandTotalKwd
-        );
-    const paymentMethod = params.paymentMethod ?? inferPaymentMethodFromBreakdown(paymentBreakdown);
-    const updated: Receipt = {
-      ...existing,
-      memberId: member ? member.id : existing.memberId,
-      visitorId: params.visitorId ?? existing.visitorId,
-      memberNameEn: member ? member.fullNameEn : existing.memberNameEn,
-      memberNameAr: member ? member.fullNameAr : existing.memberNameAr,
-      memberCode: member ? member.memberCode : existing.memberCode,
-      memberPhone: member ? member.phone : existing.memberPhone,
-      memberGender: member ? member.gender : existing.memberGender,
-      membershipStartDate:
-        params.membershipStartDate ?? member?.startDate ?? existing.membershipStartDate,
-      membershipEndDate: params.membershipEndDate ?? member?.endDate ?? existing.membershipEndDate,
-      items: params.items,
-      subtotalKwd: calc.subtotalKwd,
-      discountKwd: calc.discountKwd,
-      discountReason:
-        calc.discountKwd > 0
-          ? params.discountReason?.trim() || existing.discountReason || 'Manual discount'
-          : undefined,
-      approvedBy:
-        calc.discountKwd > 0 ? existing.approvedBy ?? state.auth.displayNameEn : undefined,
-      taxAmountKwd: calc.taxAmountKwd,
-      lockerDepositKwd: calc.lockerDepositKwd,
-      grandTotalKwd: calc.grandTotalKwd,
-      paidAmountKwd: existing.status === 'CANCELLED' ? 0 : calc.paidAmountKwd,
-      paymentMethod,
-      paymentBreakdown,
-      purpose: params.purpose ?? existing.purpose,
-      linkedEntityId: params.linkedEntityId ?? existing.linkedEntityId,
-      format: params.format,
-      remarks: params.remarks !== undefined ? (params.remarks.trim() || undefined) : existing.remarks,
-    };
-    set((s) => ({
-      receipts: s.receipts.map((r) => (r.id === receiptId ? updated : r)),
-    }));
-    if (get().oracleMode === 'oracle-live') oracleSync.saveReceipt(updated);
+    const updated = { ...existing, format: params.format, remarks: params.remarks?.trim() || undefined };
+    const generation = authGeneration;
+    const saved = state.oracleMode === 'oracle-live'
+      ? await saveReceiptStrictViaOracle(updated)
+      : { ok: true, data: updated };
+    if (!saved.ok || !saved.data || generation !== authGeneration) return null;
+    const row = saved.data;
+    set((current) => ({ receipts: current.receipts.map((receipt) => receipt.id === receiptId ? row : receipt) }));
     saveFromState(get());
-    return updated;
-  },
-
-  duplicateReceipt: async (receiptId) => {
-    const state = get();
-    const source = state.receipts.find((r) => r.id === receiptId);
-    if (!source || source.status !== 'PAID' || !isGymBillingReceipt(source) || isBookingReceipt(source)) return null;
-    const receiptNumber = getNextNumericCode(
-      state.receipts.map((r) => r.receiptNumber),
-      10001
-    );
-    const copy: Receipt = {
-      ...source,
-      id: `rec-${crypto.randomUUID()}`,
-      idempotencyKey: crypto.randomUUID(),
-      items: source.items.map((item) => ({ ...item, id: crypto.randomUUID() })),
-      receiptNumber,
-      createdAt: new Date().toISOString(),
-      createdByRole: state.auth.role,
-      createdByName: state.auth.displayNameEn,
-      gymSnapshot: extractSnapshot(state.settings),
-    };
-    if (state.oracleMode === 'oracle-live') {
-      const generation = authGeneration;
-      const saved = await saveReceiptStrictViaOracle(copy);
-      if (!saved.ok || !saved.data || generation !== authGeneration) return null;
-      const created = saved.data;
-      set((current) => ({
-        receipts: [created, ...current.receipts.filter((receipt) => receipt.id !== copy.id)],
-      }));
-      void get().hydrateFromOracle({ fromLogin: true });
-      return saved.data;
-    }
-    set((current) => ({ receipts: [copy, ...current.receipts] }));
-    saveFromState(get());
-    return copy;
+    return row;
   },
 
   cancelReceipt: async (receiptId) => {
     const state = get();
     const receipt = state.receipts.find((row) => row.id === receiptId);
-    if (!receipt || receipt.status !== 'PAID') return false;
+    if (!receipt || receipt.status !== 'PAID' || receiptHasServiceEntitlement(receipt)) return false;
     const cancelled: Receipt = { ...receipt, status: 'CANCELLED' };
     const generation = authGeneration;
     const saved = state.oracleMode === 'oracle-live'
@@ -3198,14 +2905,6 @@ export const useRagnosStore = create<RagnosStore>((set, get) => ({
     if (state.oracleMode === 'oracle-live') void get().hydrateFromOracle({ fromLogin: true });
     saveFromState(get());
     return true;
-  },
-
-  deleteReceipt: (receiptId) => {
-    set((s) => ({
-      receipts: s.receipts.filter((r) => r.id !== receiptId),
-    }));
-    if (get().oracleMode === 'oracle-live') oracleSync.deleteReceipt(receiptId);
-    saveFromState(get());
   },
 
   checkInMember: (memberId, checkInPhotoUrl) => {
@@ -5026,14 +4725,7 @@ export const useRagnosStore = create<RagnosStore>((set, get) => ({
         delete normalizedPatch.phone;
       }
       const nextSettings = syncDerivedBrandingFields(s.settings, normalizedPatch);
-      const nextSnapshot = extractSnapshot(nextSettings);
-      return {
-        settings: nextSettings,
-        receipts: s.receipts.map((rec) => ({
-          ...rec,
-          gymSnapshot: nextSnapshot,
-        })),
-      };
+      return { settings: nextSettings };
     });
     if (get().oracleMode === 'oracle-live') oracleSync.saveSettings(get().settings);
     saveFromState(get());

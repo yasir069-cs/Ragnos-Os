@@ -6,7 +6,6 @@ import {
   Eye,
   Plus,
   Search,
-  Trash2,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { getTranslations } from '../../i18n/translations';
@@ -20,6 +19,7 @@ import {
   getKuwaitTodayIso,
   inferPaymentMethodFromBreakdown,
   isBookingReceipt,
+  receiptHasServiceEntitlement,
   isGymBillingReceipt,
   normalizePaymentBreakdown,
   resolveReceiptBreakdown,
@@ -69,9 +69,7 @@ export function BillingModule() {
     startMemberService,
     submitReceipt,
     updateReceipt,
-    duplicateReceipt,
     cancelReceipt,
-    deleteReceipt,
   } = useRagnosStore();
   const receipts = useMemo(() => allReceipts.filter(isGymBillingReceipt), [allReceipts]);
   const t = getTranslations(language);
@@ -90,12 +88,13 @@ export function BillingModule() {
   const [editingReceipt, setEditingReceipt] = useState<Receipt | null>(null);
   const [membershipIntent, setMembershipIntent] = useState<MembershipReceiptPurpose>('membership');
   const [cancelTarget, setCancelTarget] = useState<Receipt | null>(null);
-  const [deleteTarget, setDeleteTarget] = useState<Receipt | null>(null);
+  const [printCopy, setPrintCopy] = useState(false);
 
   // Create / Edit Receipt State (Module 3 — Search Member, Structured Purpose, Manual Discount)
   const [memberId, setMemberId] = useState('');
   const [memberSearch, setMemberSearch] = useState('');
   const [purposeChoice, setPurposeChoice] = useState<BillingPurposeChoice>('membership_renewal');
+  const [admissionStartDate, setAdmissionStartDate] = useState('');
   const [selectedPlanId, setSelectedPlanId] = useState('');
   const [selectedInventoryId, setSelectedInventoryId] = useState(
     inventory.find((i) => i.isActive !== false)?.id ?? inventory[0]?.id ?? ''
@@ -239,7 +238,7 @@ export function BillingModule() {
 
   const computedMembershipPeriod =
     !editingReceipt && purposeChoice === 'membership_renewal' && structuredItemSpec.planForDates && selectedMember
-      ? membershipReceiptPeriod(selectedMember, structuredItemSpec.planForDates, getKuwaitTodayIso())
+      ? membershipReceiptPeriod(selectedMember, structuredItemSpec.planForDates, getKuwaitTodayIso(), admissionStartDate || undefined)
       : null;
 
   const discountValidation = useMemo(() => {
@@ -300,6 +299,7 @@ export function BillingModule() {
     const chosenPlan = preferredPlan ?? (intent === 'renewal' ? choices[0] : undefined);
     setEditingReceipt(null);
     setMembershipIntent(intent);
+    setAdmissionStartDate(intent === 'membership' ? pendingBillingIntent.startDate ?? '' : '');
     setMemberId(targetMember?.id ?? '');
     setMemberSearch('');
     setPurposeChoice('membership_renewal');
@@ -327,6 +327,7 @@ export function BillingModule() {
     const canRenew = member && plans.some((plan) => plan.id === member.planId && plan.isActive &&
       (plan.genderEligibility === 'both' || plan.genderEligibility === member.gender));
     setMemberId(nextMemberId);
+    setAdmissionStartDate('');
     setPurposeChoice('membership_renewal');
     setMembershipIntent(member?.planId ? canRenew ? 'renewal' : 'upgrade' : 'membership');
     setSelectedPlanId('');
@@ -404,12 +405,23 @@ export function BillingModule() {
   const handleCreateSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (receiptSubmissionInFlight.current) return;
-    if (isLinkedReceipt && editingReceipt) {
-      const updated = updateReceipt(editingReceipt.id, { remarks: remarks.trim(), format: formatMode });
-      if (!updated) return;
-      setCreateOpen(false);
-      setEditingReceipt(null);
-      toast.success(ar ? 'تم تحديث الإيصال' : `Updated receipt ${updated.receiptNumber}`);
+    if (editingReceipt) {
+      receiptSubmissionInFlight.current = true;
+      setIsSubmittingReceipt(true);
+      setSubmitError(null);
+      try {
+        const updated = await updateReceipt(editingReceipt.id, { remarks: remarks.trim(), format: formatMode });
+        if (!updated) {
+          setSubmitError(ar ? 'تعذر تحديث الإيصال. حاول مرة أخرى.' : 'Could not update the receipt. Try again.');
+          return;
+        }
+        setCreateOpen(false);
+        setEditingReceipt(null);
+        toast.success(ar ? 'تم تحديث الإيصال' : `Updated receipt ${updated.receiptNumber}`);
+      } finally {
+        receiptSubmissionInFlight.current = false;
+        setIsSubmittingReceipt(false);
+      }
       return;
     }
     if (!memberId) {
@@ -464,41 +476,6 @@ export function BillingModule() {
     const finalMethod = isSplit ? inferPaymentMethodFromBreakdown(effectiveBreakdown) : activeChannel;
     const chosenPm = isSplit ? null : (selectedPm ?? defaultMethod);
 
-    if (editingReceipt) {
-      const updated = updateReceipt(editingReceipt.id, {
-        memberId,
-        visitorId: editingReceipt.visitorId,
-        membershipStartDate: editingReceipt.membershipStartDate,
-        membershipEndDate: editingReceipt.membershipEndDate,
-        items,
-        discountKwd: discountValidation.cleanDiscountKwd,
-        discountReason:
-          discountValidation.cleanDiscountKwd > 0
-            ? discountReason.trim() || 'Manual discount'
-            : undefined,
-        remarks: remarks.trim() || undefined,
-        purpose: editingReceipt.purpose ?? structuredItemSpec.purpose,
-        linkedEntityId: editingReceipt.linkedEntityId ?? structuredItemSpec.linkedEntityId,
-        lockerDepositKwd: calc.lockerDepositKwd,
-        paymentMethod: finalMethod,
-        paymentMethodId: chosenPm?.id,
-        paymentMethodLabelEn: chosenPm?.nameEn,
-        paymentMethodLabelAr: chosenPm?.nameAr,
-        paymentBreakdown: effectiveBreakdown,
-        format: formatMode,
-      });
-      setCreateOpen(false);
-      setEditingReceipt(null);
-      if (updated) {
-        toast.success(
-          language === 'ar'
-            ? `تم تحديث الإيصال ${updated.receiptNumber}`
-            : `Updated receipt ${updated.receiptNumber}`
-        );
-      }
-      return;
-    }
-
     receiptSubmissionInFlight.current = true;
     setIsSubmittingReceipt(true);
     try {
@@ -535,6 +512,7 @@ export function BillingModule() {
       }
       const created = res.receipt;
       setCreateOpen(false);
+      setPrintCopy(false);
       setPreviewReceipt(created);
       toast.success(
         selectedPlan && computedMembershipPeriod
@@ -764,7 +742,7 @@ export function BillingModule() {
                       <div className="inline-flex items-center gap-1">
                         <button
                           type="button"
-                          onClick={() => setPreviewReceipt(r)}
+                          onClick={() => { setPrintCopy(false); setPreviewReceipt(r); }}
                           title={t.billing.preview}
                           aria-label={`${t.billing.preview} ${r.receiptNumber}`}
                           className="p-1.5 rounded-lg border border-desk-line hover:border-[#00D9F5]"
@@ -773,21 +751,9 @@ export function BillingModule() {
                         </button>
                         <button
                           type="button"
-                          onClick={async () => {
-                            const dup = await duplicateReceipt(r.id);
-                            if (dup) {
-                              toast.success(
-                                language === 'ar'
-                                  ? `تم نسخ الإيصال ${dup.receiptNumber}`
-                                  : `Duplicated as ${dup.receiptNumber}`
-                              );
-                            } else {
-                              toast.error(t.billing.operationFailed);
-                            }
-                          }}
-                          disabled={r.status !== 'PAID' || isBookingReceipt(r)}
-                          title={t.billing.duplicate}
-                          aria-label={`${t.billing.duplicate} ${r.receiptNumber}`}
+                          onClick={() => { setPrintCopy(true); setPreviewReceipt(r); }}
+                          title={ar ? 'طباعة نسخة' : 'Print copy'}
+                          aria-label={ar ? `طباعة نسخة ${r.receiptNumber}` : `Print copy ${r.receiptNumber}`}
                           className="p-1.5 rounded-lg border border-desk-line hover:border-[#00D9F5]"
                         >
                           <Copy className="h-3.5 w-3.5" />
@@ -802,7 +768,7 @@ export function BillingModule() {
                         >
                           <Edit3 className="h-3.5 w-3.5" />
                         </button>
-                        {r.status !== 'CANCELLED' && canCancelReceipt && (
+                        {r.status !== 'CANCELLED' && canCancelReceipt && !receiptHasServiceEntitlement(r) && (
                           <button
                             type="button"
                             onClick={() => setCancelTarget(r)}
@@ -814,16 +780,6 @@ export function BillingModule() {
                             <Ban className="h-3.5 w-3.5" />
                           </button>
                         )}
-                        <button
-                          type="button"
-                          onClick={() => setDeleteTarget(r)}
-                          title={t.billing.deleteReceipt}
-                          aria-label={`${t.billing.deleteReceipt} ${r.receiptNumber}`}
-                          data-testid={`delete-receipt-${r.receiptNumber}`}
-                          className="p-1.5 rounded-lg border border-desk-line hover:border-red-500 text-red-500"
-                        >
-                          <Trash2 className="h-3.5 w-3.5" />
-                        </button>
                       </div>
                     </td>
                   </tr>
@@ -990,7 +946,7 @@ export function BillingModule() {
                 <select
                   id="rec-purpose"
                   data-testid="billing-purpose-select"
-                  disabled={isLinkedReceipt}
+                  disabled={Boolean(editingReceipt)}
                   value={purposeChoice}
                   onChange={(e) => {
                     const next = e.target.value as BillingPurposeChoice;
@@ -1174,7 +1130,7 @@ export function BillingModule() {
                   type="number"
                   step="0.001"
                   min={0}
-                  readOnly={isLinkedReceipt}
+                  readOnly={Boolean(editingReceipt)}
                   value={lockerDepositKwd}
                   onChange={(e) => setLockerDepositKwd(e.target.value)}
                   className="desk-field w-full desk-panel font-mono"
@@ -1193,7 +1149,7 @@ export function BillingModule() {
                   data-testid="billing-discount-input"
                   type="number"
                   step="0.001"
-                  readOnly={isLinkedReceipt}
+                  readOnly={Boolean(editingReceipt)}
                   value={discountKwd}
                   onChange={(e) => {
                     setDiscountKwd(e.target.value);
@@ -1220,7 +1176,7 @@ export function BillingModule() {
                   id="rec-discount-reason"
                   data-testid="billing-discount-reason"
                   type="text"
-                  readOnly={isLinkedReceipt}
+                  readOnly={Boolean(editingReceipt)}
                   value={discountReason}
                   onChange={(e) => setDiscountReason(e.target.value)}
                   placeholder={language === 'ar' ? 'سبب الخصم (اختياري)' : 'Optional discount reason'}
@@ -1231,7 +1187,7 @@ export function BillingModule() {
           </div>
 
           {/* Payment Method & Split Channel Accounting (Module 7 Permitted Methods) */}
-          {isLinkedReceipt && editingReceipt ? <p className="text-sm">
+          {editingReceipt ? <p className="text-sm">
             {formatPaymentBreakdownText(editingReceipt, language)}
           </p> : <div
             data-testid="billing-payment-breakdown-panel"
@@ -1336,7 +1292,7 @@ export function BillingModule() {
             <button
               type="submit"
               data-testid="billing-submit-btn"
-              disabled={isSubmittingReceipt || (!isLinkedReceipt && !hasPermittedMethod) || membershipBlocked ||
+              disabled={isSubmittingReceipt || (!editingReceipt && !hasPermittedMethod) || membershipBlocked ||
                 (!editingReceipt && purposeChoice === 'membership_renewal' && !computedMembershipPeriod) ||
                 (needsKnetBrand && !knetCardBrand)}
               className="desk-primary text-sm disabled:opacity-50"
@@ -1351,6 +1307,7 @@ export function BillingModule() {
       {/* Receipt Preview Modal */}
       <ReceiptPreviewModal
         receipt={previewReceipt}
+        initialCopyType={printCopy ? 'duplicate' : 'original'}
         language={language}
         onClose={() => setPreviewReceipt(null)}
       />
@@ -1379,31 +1336,6 @@ export function BillingModule() {
         )}
       </ConfirmModal>
 
-      {/* Delete Receipt Confirm */}
-      <ConfirmModal
-        open={Boolean(deleteTarget)}
-        onClose={() => setDeleteTarget(null)}
-        onConfirm={() => {
-          if (!deleteTarget) return;
-          deleteReceipt(deleteTarget.id);
-          toast.success(
-            language === 'ar'
-              ? `تم حذف الإيصال ${deleteTarget.receiptNumber}`
-              : `Deleted receipt ${deleteTarget.receiptNumber}`
-          );
-        }}
-        title={t.billing.deleteReceipt}
-        description={t.common.confirmDeleteDesc}
-        confirmLabel={t.common.delete}
-        cancelLabel={t.common.cancel}
-        confirmTestId="confirm-delete-receipt-btn"
-      >
-        {deleteTarget && (
-          <div className="rounded-xl border border-desk-line bg-desk-nav p-3 text-xs font-mono">
-            {deleteTarget.receiptNumber} · {formatKwd(deleteTarget.grandTotalKwd, language)}
-          </div>
-        )}
-      </ConfirmModal>
     </div>
   );
 }

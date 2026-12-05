@@ -45,10 +45,12 @@ export function ReceiptPreviewModal({
   receipt,
   language,
   onClose,
+  initialCopyType = 'original',
 }: {
   receipt: Receipt | null;
   language: Language;
   onClose: () => void;
+  initialCopyType?: ReceiptCopyType;
 }) {
   const [formatMode, setFormatMode] = useState<ReceiptFormat>(receipt?.format ?? 'A4');
   const [docLang, setDocLang] = useState<PrintDocLanguage>('bilingual');
@@ -63,20 +65,21 @@ export function ReceiptPreviewModal({
   useEffect(() => {
     if (receipt) {
       setFormatMode(receipt.format);
-      setCopyType('original');
+      setCopyType(initialCopyType);
       setDocLang('bilingual');
       setShowTerms(true);
       setShowQr(true);
       setShowStampOverride(liveSettings.showStamp);
     }
-  }, [receipt, liveSettings.showStamp]);
+  }, [receipt, liveSettings.showStamp, initialCopyType]);
 
   const is80mm = formatMode === '80mm';
   useDynamicPageStyle(Boolean(receipt), is80mm ? 'thermal-80mm' : 'a4-portrait');
 
   if (!receipt) return null;
 
-  const liveSnapshot = resolveLiveReceiptSnapshot(receipt.gymSnapshot, liveSettings);
+  const stored = receipt.gymSnapshot;
+  const liveSnapshot = { ...resolveLiveReceiptSnapshot(undefined, liveSettings), ...stored };
   const snap = receipt.purpose === 'academy_program' && receipt.receiptNumber.startsWith('AR-')
     ? {
         ...liveSnapshot,

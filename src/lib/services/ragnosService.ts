@@ -526,7 +526,7 @@ export const oracleSync = {
         ...profile, civilId: /^\d{12}$/.test(profile.civilId ?? '') ? profile.civilId : undefined,
       }),
     }),
-  changeMembershipState: (id: string, action: 'freeze' | 'unfreeze') =>
+  changeMembershipState: (id: string, action: 'freeze' | 'unfreeze' | 'cancel') =>
     apiJsonStrict<MembershipCoverage>(`${FUTURE_ORACLE_ENDPOINTS.members}/${encodeURIComponent(id)}/membership-state`, {
       method: 'POST', body: JSON.stringify({ action }),
     }),
@@ -552,11 +552,6 @@ export const oracleSync = {
       method: 'POST',
       body: JSON.stringify(r),
     }),
-  deleteReceipt: (id: string) =>
-    void apiJson(`${FUTURE_ORACLE_ENDPOINTS.receipts}/${encodeURIComponent(id)}`, {
-      method: 'DELETE',
-    }),
-
   saveAttendance: (a: AttendanceRecord) =>
     void apiJson(FUTURE_ORACLE_ENDPOINTS.attendance, { method: 'POST', body: JSON.stringify(a) }),
   deleteAttendance: (id: string) =>

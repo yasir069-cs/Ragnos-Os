@@ -19,6 +19,7 @@ import {
   addCalendarMonthsInclusive,
   calculatePlanPeriod,
   formatPaymentBreakdownText,
+  getKuwaitDateFromTimestamp,
   roundKwd,
   shiftIsoDate,
 } from './gymCalculations';
@@ -404,7 +405,7 @@ export function buildLockerReport(params: {
   // Match the exact same paid locker receipts counted in Sources of Income -> Locker Rental
   const lockerReceiptsInRange = receipts.filter((r) => {
     if (r.status !== 'PAID') return false;
-    const d = r.createdAt.slice(0, 10);
+    const d = getKuwaitDateFromTimestamp(r.createdAt);
     if (d < fromDate || d > toDate) return false;
     return (
       r.purpose === 'locker_rental' ||

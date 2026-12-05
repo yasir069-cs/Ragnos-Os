@@ -157,7 +157,15 @@ export function evaluateZktecoGateAccess(params: {
     };
   }
 
-  if (member.status === 'expired' || member.endDate < todayDate) {
+  if (member.startDate > todayDate) {
+    return {
+      action: 'DENIED', decision: 'DENIED', reasonCode: 'NOT_STARTED', relayCommand: 'CMD:KEEP_LOCKED',
+      shouldLogAttendance: false, withinOneSecond,
+      messageEn: 'Membership has not started.', messageAr: 'لم تبدأ العضوية بعد.',
+    };
+  }
+
+  if (member.status !== 'active' || !member.planId || !member.startDate || member.endDate < todayDate) {
     return {
       action: 'DENIED',
       decision: 'DENIED',

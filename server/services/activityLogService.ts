@@ -132,16 +132,16 @@ export async function recordStaffActivity(
     kuwaitDate: kw.date,
     actorUserId: input.staffUserId,
     actorUsername: sanitizeActivityLogText(input.staffUsername || input.staffUserId, 120) ?? '',
-    actorNameEn: sanitizeActivityLogText(input.staffName, 160) ?? '',
-    actorNameAr: sanitizeActivityLogText(input.staffNameAr || input.staffName, 160) ?? '',
+    actorNameEn: sanitizeActivityLogText(input.staffName, 128) ?? '',
+    actorNameAr: sanitizeActivityLogText(input.staffNameAr || input.staffName, 128) ?? '',
     actorRole: input.staffRole,
     module: sanitizeActivityLogText(input.module, 60) ?? 'system',
-    action: sanitizeActivityLogText(input.action, 80) ?? 'ACTION',
+    action: sanitizeActivityLogText(input.action, 64) ?? 'ACTION',
     targetType: sanitizeActivityLogText(input.targetType || 'system', 60) ?? 'system',
-    targetId: sanitizeActivityLogText(input.targetId || '', 80) ?? '',
-    targetLabel: sanitizeActivityLogText(input.targetLabel || '', 200) ?? '',
+    targetId: sanitizeActivityLogText(input.targetId || 'system', 64) ?? 'system',
+    targetLabel: sanitizeActivityLogText(input.targetLabel || input.targetId || 'System', 200) ?? 'System',
     result: input.result ?? 'success',
-    details: sanitizeActivityLogText(input.summary, 600),
+    details: sanitizeActivityLogText(input.summary, 512),
     beforeSummary: input.beforeSummary
       ? sanitizeActivityLogText(input.beforeSummary, 300)
       : undefined,
@@ -160,9 +160,9 @@ export async function recordStaffActivity(
       await withConnection(async (conn) => {
         await conn.execute(
           `INSERT INTO staff_activity_logs (
-             id, logged_at, kuwait_date, actor_user_id, actor_username, actor_name_en, actor_name_ar,
-             actor_role, module_name, action_code, target_type, target_id, target_label,
-             result_status, details_text, before_summary, after_summary
+             id, event_timestamp, kuwait_date, actor_user_id, actor_username, actor_name_en, actor_name_ar,
+             actor_role, module_name, action_name, target_type, target_id, target_label,
+             result_status, details, before_summary, after_summary
            ) VALUES (
              :id, :loggedAt, :kuwaitDate, :actorUserId, :actorUsername, :actorNameEn, :actorNameAr,
              :actorRole, :moduleName, :actionCode, :targetType, :targetId, :targetLabel,
@@ -190,8 +190,8 @@ export async function recordStaffActivity(
           { autoCommit: true }
         );
       });
-    } catch {
-      // Best-effort Oracle write; in-memory entry already recorded
+    } catch (error) {
+      console.error('[GymOS] Staff activity persistence failed.', { oracleCode: (error as { code?: string }).code });
     }
   }
 
@@ -207,42 +207,6 @@ export async function queryStaffActivityLogs(filters: {
   action?: string;
   result?: string;
 }): Promise<StaffActivityLog[]> {
-  let sourceLogs: StaffActivityLog[] = [...fallbackActivityLogs];
-
-  if (isOracleConnected()) {
-    try {
-      const dbLogs = await withConnection(async (conn) => {
-        const res = await conn.execute<Record<string, unknown>>(
-          `SELECT * FROM staff_activity_logs ORDER BY logged_at DESC FETCH FIRST 1000 ROWS ONLY`
-        );
-        return (res.rows || []).map((r): StaffActivityLog => ({
-          id: String(r.ID),
-          timestamp: String(r.LOGGED_AT),
-          kuwaitDate: String(r.KUWAIT_DATE),
-          actorUserId: String(r.ACTOR_USER_ID || ''),
-          actorUsername: String(r.ACTOR_USERNAME || ''),
-          actorNameEn: String(r.ACTOR_NAME_EN || ''),
-          actorNameAr: String(r.ACTOR_NAME_AR || r.ACTOR_NAME_EN || ''),
-          actorRole: String(r.ACTOR_ROLE) as UserRole,
-          module: String(r.MODULE_NAME),
-          action: String(r.ACTION_CODE),
-          targetType: String(r.TARGET_TYPE || 'system'),
-          targetId: String(r.TARGET_ID || ''),
-          targetLabel: String(r.TARGET_LABEL || ''),
-          result: String(r.RESULT_STATUS || 'success') as ActivityLogResult,
-          details: r.DETAILS_TEXT ? String(r.DETAILS_TEXT) : undefined,
-          beforeSummary: r.BEFORE_SUMMARY ? String(r.BEFORE_SUMMARY) : undefined,
-          afterSummary: r.AFTER_SUMMARY ? String(r.AFTER_SUMMARY) : undefined,
-        }));
-      });
-      if (dbLogs.length > 0) {
-        sourceLogs = dbLogs;
-      }
-    } catch {
-      // Fallback to in-memory logs if table not yet created
-    }
-  }
-
   const normalizedRole =
     filters.role && filters.role.toLowerCase() !== 'all'
       ? (filters.role as UserRole)
@@ -252,7 +216,7 @@ export async function queryStaffActivityLogs(filters: {
       ? (filters.result as ActivityLogResult)
       : 'ALL';
 
-  return filterStaffActivityLogs(sourceLogs, {
+  const filter = {
     fromDate: filters.fromDate,
     toDate: filters.toDate,
     employee: filters.employee,
@@ -260,5 +224,40 @@ export async function queryStaffActivityLogs(filters: {
     module: filters.module && filters.module.toLowerCase() !== 'all' ? filters.module : 'ALL',
     action: filters.action,
     result: normalizedResult,
+  } as const;
+
+  if (!isOracleConnected()) return filterStaffActivityLogs(fallbackActivityLogs, filter);
+  return withConnection(async (conn) => {
+    const rows = (await conn.execute<Record<string, unknown>>(
+      `SELECT * FROM staff_activity_logs
+        WHERE (:fromDate IS NULL OR kuwait_date >= :fromDate)
+          AND (:toDate IS NULL OR kuwait_date <= :toDate)
+          AND (:role IS NULL OR actor_role = :role)
+          AND (:moduleName IS NULL OR module_name = :moduleName)
+          AND (:result IS NULL OR result_status = :result)
+          AND (:employee IS NULL OR INSTR(LOWER(actor_name_en), :employee) > 0
+            OR INSTR(LOWER(actor_name_ar), :employee) > 0 OR INSTR(LOWER(actor_username), :employee) > 0
+            OR LOWER(actor_user_id) = :employee)
+          AND (:action IS NULL OR INSTR(LOWER(action_name), :action) > 0
+            OR INSTR(LOWER(target_label), :action) > 0 OR INSTR(LOWER(details), :action) > 0)
+        ORDER BY event_timestamp DESC, id DESC FETCH FIRST 1000 ROWS ONLY`,
+      {
+        fromDate: filter.fromDate || null, toDate: filter.toDate || null,
+        role: filter.role === 'ALL' ? null : filter.role, moduleName: filter.module === 'ALL' ? null : filter.module,
+        result: filter.result === 'ALL' ? null : filter.result,
+        employee: filter.employee?.trim().toLowerCase() || null, action: filter.action?.trim().toLowerCase() || null,
+      },
+    )).rows ?? [];
+    return rows.map((row): StaffActivityLog => ({
+      id: String(row.ID), timestamp: String(row.EVENT_TIMESTAMP), kuwaitDate: String(row.KUWAIT_DATE),
+      actorUserId: String(row.ACTOR_USER_ID), actorUsername: String(row.ACTOR_USERNAME),
+      actorNameEn: String(row.ACTOR_NAME_EN), actorNameAr: String(row.ACTOR_NAME_AR),
+      actorRole: row.ACTOR_ROLE as UserRole, module: String(row.MODULE_NAME),
+      action: String(row.ACTION_NAME), targetType: String(row.TARGET_TYPE),
+      targetId: String(row.TARGET_ID), targetLabel: String(row.TARGET_LABEL), result: row.RESULT_STATUS as ActivityLogResult,
+      details: row.DETAILS == null ? undefined : String(row.DETAILS),
+      beforeSummary: row.BEFORE_SUMMARY == null ? undefined : String(row.BEFORE_SUMMARY),
+      afterSummary: row.AFTER_SUMMARY == null ? undefined : String(row.AFTER_SUMMARY),
+    }));
   });
 }

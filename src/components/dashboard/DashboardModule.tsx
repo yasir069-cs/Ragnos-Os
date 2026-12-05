@@ -27,17 +27,13 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
-import { toast } from 'sonner';
-import {
-  initialGymSettings,
-  membershipGrowthSeries,
-  revenue7DaysSeries,
-} from '../../data/mockData';
+import { initialGymSettings } from '../../data/mockData';
 import { getTranslations } from '../../i18n/translations';
 import { normalizeDisplayDigits, resolveGymDisplayName } from '../../lib/branding';
 import {
   formatKwd,
   getKuwaitTimeFromTimestamp,
+  getKuwaitDateFromTimestamp,
   getKuwaitTodayIso,
   getMsUntilKuwaitMidnight,
   isTimestampInKuwaitDay,
@@ -63,7 +59,6 @@ export function DashboardModule() {
     rolePermissions,
     setActiveSection,
     startMemberBillingFlow,
-    renewMember,
   } = useRagnosStore();
   const receipts = useMemo(() => allReceipts.filter(isGymBillingReceipt), [allReceipts]);
   const t = getTranslations(language);
@@ -131,9 +126,12 @@ export function DashboardModule() {
 
   const metrics = useMemo(() => {
     const totalMembers = members.length;
-    const activeMembers = members.filter((m) => m.status === 'active').length;
+    const active = members.filter((member) => member.status === 'active' && member.planId &&
+      member.startDate <= todayIso && member.endDate >= todayIso);
+    const activeMembers = active.length;
     const frozenMembers = members.filter((m) => m.status === 'frozen').length;
-    const expiredMembers = members.filter((m) => m.status === 'expired').length;
+    const expiredMembers = members.filter((member) => member.status === 'expired' ||
+      (member.status === 'active' && member.endDate < todayIso)).length;
     const cancelledMembers = members.filter((m) => m.status === 'cancelled').length;
     const activeRate = Math.round((activeMembers / Math.max(1, totalMembers)) * 100);
     const expiredRate = Math.round((expiredMembers / Math.max(1, totalMembers)) * 100);
@@ -173,8 +171,7 @@ export function DashboardModule() {
       (i) => i.stock <= i.lowStockThreshold
     ).length;
 
-    const expiringMembers = members
-      .filter((m) => m.status === 'active')
+    const expiringMembers = active
       .map((m) => {
         const diffMs = new Date(m.endDate).getTime() - new Date(todayIso).getTime();
         const diffDays = Math.ceil(diffMs / (1000 * 60 * 60 * 24));
@@ -183,10 +180,28 @@ export function DashboardModule() {
       .filter((item) => item.diffDays <= 14)
       .sort((a, b) => a.diffDays - b.diffDays);
 
-    const weekRevenueTotal = revenue7DaysSeries.reduce((s, d) => s + d.revenue, 0);
-    const latestGrowthActive =
-      membershipGrowthSeries[membershipGrowthSeries.length - 1]?.active ?? activeMembers;
-
+    const dailyFils = new Map<string, number>();
+    for (const receipt of receipts) {
+      if (receipt.status !== 'PAID') continue;
+      const date = getKuwaitDateFromTimestamp(receipt.createdAt);
+      dailyFils.set(date, (dailyFils.get(date) ?? 0) + Math.round(receipt.paidAmountKwd * 1000));
+    }
+    const shortDate = new Intl.DateTimeFormat(language === 'ar' ? 'ar-KW' : 'en-KW', { month: 'short', day: 'numeric', timeZone: 'UTC' });
+    const shortMonth = new Intl.DateTimeFormat(language === 'ar' ? 'ar-KW' : 'en-KW', { month: 'short', timeZone: 'UTC' });
+    const revenueSeries = attendanceByDate.map(({ date }) => ({
+      label: shortDate.format(new Date(date)), revenue: (dailyFils.get(date) ?? 0) / 1000,
+    }));
+    const admissions = new Map<string, number>();
+    for (const member of members) {
+      if (!member.createdAt) continue;
+      const month = getKuwaitDateFromTimestamp(member.createdAt).slice(0, 7);
+      admissions.set(month, (admissions.get(month) ?? 0) + 1);
+    }
+    const month = new Date(`${todayIso.slice(0, 7)}-01T00:00:00Z`);
+    const admissionSeries = Array.from({ length: 6 }, (_, index) => {
+      const day = new Date(Date.UTC(month.getUTCFullYear(), month.getUTCMonth() - 5 + index, 1));
+      return { label: shortMonth.format(day), admissions: admissions.get(day.toISOString().slice(0, 7)) ?? 0 };
+    });
     return {
       totalMembers,
       activeMembers,
@@ -210,8 +225,9 @@ export function DashboardModule() {
       activeProductsCount: activeProducts.length,
       lowStockCount,
       expiringMembers,
-      weekRevenueTotal,
-      latestGrowthActive,
+      weekRevenueTotal: attendanceByDate.reduce((fils, { date }) => fils + (dailyFils.get(date) ?? 0), 0) / 1000,
+      revenueSeries,
+      admissionSeries,
     };
   }, [
     members,
@@ -222,6 +238,7 @@ export function DashboardModule() {
     academyPrograms,
     inventory,
     todayIso,
+    language,
   ]);
 
   const attendanceSeries = useMemo(() => {
@@ -461,13 +478,12 @@ export function DashboardModule() {
                   {formatKwd(metrics.weekRevenueTotal, language)}
                 </bdi>
               </div>
-              <span className="text-xs text-desk-muted">{t.dashboard.sampleData}</span>
             </div>
             <div dir="ltr" className="mt-4 min-h-60 flex-1 lg:min-h-72">
               <ResponsiveContainer width="100%" height="100%" minHeight={240}>
-                <AreaChart data={revenue7DaysSeries} margin={{ top: 12, right: 12, bottom: 4, left: 0 }}>
+                <AreaChart data={metrics.revenueSeries} margin={{ top: 12, right: 12, bottom: 4, left: 0 }}>
                   <CartesianGrid vertical={false} stroke="var(--desk-line)" />
-                  <XAxis dataKey={isAr ? 'dayAr' : 'day'} tickFormatter={normalizeDisplayDigits} tick={tick} tickMargin={8} axisLine={false} tickLine={false} reversed={isAr} />
+                  <XAxis dataKey="label" tickFormatter={normalizeDisplayDigits} tick={tick} tickMargin={8} axisLine={false} tickLine={false} reversed={isAr} />
                   <YAxis width={36} tick={tick} axisLine={false} tickLine={false} orientation={isAr ? 'right' : 'left'} />
                   <Tooltip
                     labelFormatter={(label) => normalizeDisplayDigits(String(label))}
@@ -519,19 +535,18 @@ export function DashboardModule() {
 
         <section className="desk-panel p-4 sm:p-5">
           <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
-            <h2 className="text-base font-medium">{t.dashboard.membershipGrowth}</h2>
-            <span className="text-xs text-desk-muted">{t.dashboard.sampleData}</span>
+            <h2 className="text-base font-medium">{isAr ? 'تسجيل الأعضاء حسب الشهر' : 'Member admissions by month'}</h2>
           </div>
           <div className="text-sm text-desk-secondary">
-            <bdi className="font-mono font-medium tabular-nums">{metrics.latestGrowthActive}</bdi> {t.common.active.toLowerCase()}
+            <bdi className="font-mono font-medium tabular-nums">{metrics.activeMembers}</bdi> {t.common.active.toLowerCase()}
           </div>
           <div dir="ltr" className="mt-2 h-28">
             <ResponsiveContainer width="100%" height="100%">
-              <LineChart data={membershipGrowthSeries} margin={{ top: 4, right: 8, bottom: 0, left: 0 }}>
-                <XAxis dataKey={isAr ? 'monthAr' : 'month'} tick={tick} tickMargin={8} axisLine={false} tickLine={false} padding={{ left: 14, right: 14 }} reversed={isAr} />
-                <YAxis hide domain={['dataMin - 15', 'dataMax + 15']} />
+              <LineChart data={metrics.admissionSeries} margin={{ top: 4, right: 8, bottom: 0, left: 0 }}>
+                <XAxis dataKey="label" tick={tick} tickMargin={8} axisLine={false} tickLine={false} padding={{ left: 14, right: 14 }} reversed={isAr} />
+                <YAxis hide allowDecimals={false} />
                 <Tooltip contentStyle={tooltipStyle} labelStyle={{ color: 'var(--desk-ink)' }} itemStyle={{ color: 'var(--desk-ink)' }} />
-                <Line type="monotone" dataKey="active" name={t.dashboard.activeMembers} stroke="var(--desk-series)" strokeWidth={2} dot={{ r: 2 }} isAnimationActive={false} />
+                <Line type="monotone" dataKey="admissions" name={isAr ? 'التسجيلات' : 'Admissions'} stroke="var(--desk-series)" strokeWidth={2} dot={{ r: 2 }} isAnimationActive={false} />
               </LineChart>
             </ResponsiveContainer>
           </div>
@@ -593,28 +608,13 @@ export function DashboardModule() {
                       <bdi dir="ltr" className="font-mono tabular-nums">{m.endDate}</bdi>
                     </div>
                   </div>
-                  <button
+                  {canBilling && <button
                     type="button"
-                    onClick={() => {
-                      if (canBilling) {
-                        startMemberBillingFlow({
-                          mode: 'renew',
-                          memberId: m.id,
-                          planId: m.planId,
-                        });
-                        return;
-                      }
-                      renewMember(m.id);
-                      toast.success(
-                        isAr
-                          ? `تم تجديد اشتراك ${m.fullNameAr}`
-                          : `Renewed membership for ${m.fullNameEn}`
-                      );
-                    }}
+                    onClick={() => startMemberBillingFlow({ mode: 'renew', memberId: m.id, planId: m.planId })}
                     className="desk-control shrink-0 text-sm"
                   >
                     {t.dashboard.renew}
-                  </button>
+                  </button>}
                 </div>
               ))
             )}

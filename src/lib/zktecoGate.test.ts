@@ -152,6 +152,18 @@ test('evaluateZktecoGateAccess keeps gate locked when membership is expired or f
   assert.equal(frozenRes.relayCommand, 'CMD:KEEP_LOCKED');
 });
 
+test('gate access begins on the paid plan start date and requires an assigned plan', () => {
+  const futureMember = { ...activeMenMember, startDate: '2026-11-18' };
+  const context = { device: baseDevice, attendanceRecords: [], confidencePercent: 97, responseTimeMs: 180 };
+  const before = evaluateZktecoGateAccess({ ...context, member: futureMember, todayDate: '2026-11-17' });
+  assert.equal(before.reasonCode, 'NOT_STARTED');
+  assert.equal(before.shouldLogAttendance, false);
+  const onStart = evaluateZktecoGateAccess({ ...context, member: futureMember, todayDate: '2026-11-18' });
+  assert.equal(onStart.decision, 'OPENED');
+  const admission = evaluateZktecoGateAccess({ ...context, member: { ...futureMember, planId: '' }, todayDate: '2026-11-18' });
+  assert.equal(admission.decision, 'DENIED');
+});
+
 test('evaluateZktecoGateAccess enforces gender gate restriction and confidence threshold', () => {
   const womenMember: Member = { ...activeMenMember, id: 'mem-w', gender: 'women' };
   const genderMismatch = evaluateZktecoGateAccess({

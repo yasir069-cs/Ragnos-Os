@@ -717,6 +717,7 @@ export type ZktecoDenialReason =
   | 'REENTRY_VERIFIED'
   | 'NO_ACTIVE_CHECKIN'
   | 'EXPIRED'
+  | 'NOT_STARTED'
   | 'FROZEN'
   | 'CANCELLED'
   | 'GENDER_MISMATCH'

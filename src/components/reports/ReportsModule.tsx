@@ -20,6 +20,7 @@ import {
   formatKwd,
   formatPaymentBreakdownText,
   getKuwaitTodayIso,
+  getKuwaitDateFromTimestamp,
   isGymBillingReceipt,
   isTimestampInKuwaitDay,
   summarizeKnetCards,
@@ -90,7 +91,7 @@ export function ReportsModule() {
   const availableYears = useMemo(() => {
     const years = new Set<string>([todayIso.slice(0, 4), '2025']);
     receipts.forEach((r) => {
-      const y = r.createdAt.slice(0, 4);
+      const y = getKuwaitDateFromTimestamp(r.createdAt).slice(0, 4);
       if (/^\d{4}$/.test(y)) years.add(y);
     });
     return Array.from(years).sort((a, b) => b.localeCompare(a));
@@ -159,12 +160,12 @@ export function ReportsModule() {
     }
     if (isAnnualOrQuarterly) {
       return receipts.filter(
-        (r) => r.status !== 'CANCELLED' && r.createdAt.slice(0, 4) === selectedYear
+        (r) => r.status !== 'CANCELLED' && getKuwaitDateFromTimestamp(r.createdAt).slice(0, 4) === selectedYear
       );
     }
     return receipts.filter((r) => {
       if (r.status === 'CANCELLED') return false;
-      const d = r.createdAt.slice(0, 10);
+      const d = getKuwaitDateFromTimestamp(r.createdAt);
       if (d < fromDate || d > toDate) return false;
       return activeReport !== 'membershipSales' || r.purpose === 'membership' || r.purpose === 'renewal' ||
         r.purpose === 'upgrade' || r.items.some((item) => item.category === 'membership');
@@ -200,7 +201,7 @@ export function ReportsModule() {
   const reportData = useMemo(() => {
     const validReceipts = receipts.filter((r) => {
       if (r.status === 'CANCELLED') return false;
-      const d = r.createdAt.slice(0, 10);
+      const d = getKuwaitDateFromTimestamp(r.createdAt);
       return d >= fromDate && d <= toDate;
     });
 

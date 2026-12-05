@@ -116,7 +116,7 @@ export async function verifyAndProcessGateScan(
 
     const memRes = await conn.execute<Record<string, unknown>>(
       `SELECT id, member_code, full_name_en, full_name_ar, gender, status,
-              end_date, zkteco_pin, face_enrolled, photo_url
+              plan_id, start_date, end_date, zkteco_pin, face_enrolled, photo_url
          FROM members
         WHERE (:pin IS NOT NULL AND (zkteco_pin = :pin OR member_code = :pin))
            OR (:mcode IS NOT NULL AND (member_code = :mcode OR id = :mcode))
@@ -159,7 +159,8 @@ export async function verifyAndProcessGateScan(
     const fullNameAr = String(member.FULL_NAME_AR);
     const gender = String(member.GENDER) as 'men' | 'women';
     const status = String(member.STATUS);
-    const endDate = String(member.END_DATE);
+    const startDate = String(member.START_DATE ?? '');
+    const endDate = String(member.END_DATE ?? '');
     const faceEnrolled = Number(member.FACE_ENROLLED ?? 0) === 1;
     const effectivePhotoUrl =
       input.snapshotUrl || (member.PHOTO_URL ? String(member.PHOTO_URL) : undefined);
@@ -241,7 +242,10 @@ export async function verifyAndProcessGateScan(
       );
     }
 
-    if (status === 'expired' || endDate < dateIso) {
+    if (startDate > dateIso) {
+      return deny('NOT_STARTED', 'Membership has not started.', 'لم تبدأ العضوية بعد.');
+    }
+    if (status !== 'active' || !member.PLAN_ID || !startDate || endDate < dateIso) {
       return deny(
         'EXPIRED',
         `Membership expired on ${endDate} — gate will NOT open.`,

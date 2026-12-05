@@ -11,6 +11,7 @@ import type { Receipt } from '../../src/types/ragnos.ts';
 import {
   getKuwaitTodayIso,
   isBookingReceipt,
+  receiptHasServiceEntitlement,
   previewMembershipUpgrade,
   roundKwd,
   validateManualDiscount,
@@ -36,8 +37,8 @@ import {
   bulkMembersSchema,
   isSafeAssetOrImageUrl,
   isValidIdParam,
+  memberAdmissionSchema,
   memberProfileSchema,
-  memberSchema,
   memberUpgradePreviewSchema,
   memberUpgradeSchema,
   planSchema,
@@ -57,112 +58,6 @@ import { mapReceiptRow, writeReceipt } from '../services/receipts.ts';
 import { aggregateStockItems } from '../services/receiptInventory.ts';
 import { enqueueDoorOpenCommand, isIpAllowedForAdms } from './zktecoAdms.ts';
 import { isProductionRequest } from '../security/runtimeConfig.ts';
-
-let modules123SchemaReady = false;
-
-async function tryOracleDdl(
-  conn: { execute: (sql: string) => Promise<unknown> },
-  sql: string
-): Promise<void> {
-  try {
-    await conn.execute(sql);
-  } catch (err) {
-    const errorNum = (err as { errorNum?: number })?.errorNum;
-    if (
-      errorNum === 1430 || // column already exists
-      errorNum === 955 || // name already used by an existing object
-      errorNum === 1408 || // such column list already indexed
-      errorNum === 2260 ||
-      errorNum === 2261 ||
-      errorNum === 2264 ||
-      errorNum === 2275
-    ) {
-      return;
-    }
-    throw err;
-  }
-}
-
-export async function ensureModules123OracleSchema(conn: {
-  execute: (sql: string) => Promise<unknown>;
-}): Promise<void> {
-  if (modules123SchemaReady || process.env.NODE_ENV === 'production') return;
-  await tryOracleDdl(
-    conn,
-    `ALTER TABLE membership_plans ADD (duration_unit VARCHAR2(16 CHAR) DEFAULT 'days' NOT NULL)`
-  );
-  await tryOracleDdl(
-    conn,
-    `ALTER TABLE membership_plans ADD (duration_months NUMBER(4))`
-  );
-  await tryOracleDdl(
-    conn,
-    `ALTER TABLE members ADD (gate_sync_pending NUMBER(1) DEFAULT 0 NOT NULL)`
-  );
-  await tryOracleDdl(
-    conn,
-    `ALTER TABLE receipts ADD (purpose VARCHAR2(32 CHAR))`
-  );
-  await tryOracleDdl(
-    conn,
-    `ALTER TABLE receipts ADD (linked_entity_id VARCHAR2(64 CHAR))`
-  );
-  await tryOracleDdl(
-    conn,
-    `ALTER TABLE receipts ADD (idempotency_key VARCHAR2(120 CHAR))`
-  );
-  await tryOracleDdl(
-    conn,
-    `ALTER TABLE receipts ADD (remarks VARCHAR2(500 CHAR))`
-  );
-  await tryOracleDdl(
-    conn,
-    `CREATE UNIQUE INDEX idx_receipts_idempotency ON receipts (idempotency_key)`
-  );
-  await tryOracleDdl(
-    conn,
-    `CREATE INDEX idx_receipts_purpose ON receipts (purpose)`
-  );
-  await tryOracleDdl(
-    conn,
-    `CREATE TABLE membership_history (
-      id VARCHAR2(64 CHAR) PRIMARY KEY,
-      member_id VARCHAR2(64 CHAR) NOT NULL REFERENCES members(id) ON DELETE CASCADE,
-      action VARCHAR2(32 CHAR) NOT NULL CHECK (action IN ('initial_purchase', 'renewal', 'upgrade', 'plan_change')),
-      old_plan_id VARCHAR2(64 CHAR),
-      old_plan_name_en VARCHAR2(200 CHAR),
-      old_plan_name_ar VARCHAR2(200 CHAR),
-      new_plan_id VARCHAR2(64 CHAR) NOT NULL,
-      new_plan_name_en VARCHAR2(200 CHAR) NOT NULL,
-      new_plan_name_ar VARCHAR2(200 CHAR) NOT NULL,
-      old_start_date VARCHAR2(10 CHAR),
-      old_end_date VARCHAR2(10 CHAR),
-      new_start_date VARCHAR2(10 CHAR) NOT NULL,
-      new_end_date VARCHAR2(10 CHAR) NOT NULL,
-      duration_label_en VARCHAR2(160 CHAR) NOT NULL,
-      duration_label_ar VARCHAR2(160 CHAR) NOT NULL,
-      bonus_days_included NUMBER(5) DEFAULT 0 NOT NULL,
-      gross_kwd NUMBER(10, 3) DEFAULT 0 NOT NULL,
-      discount_kwd NUMBER(10, 3) DEFAULT 0 NOT NULL,
-      net_kwd NUMBER(10, 3) DEFAULT 0 NOT NULL,
-      receipt_id VARCHAR2(64 CHAR) REFERENCES receipts(id) ON DELETE SET NULL,
-      receipt_number VARCHAR2(64 CHAR),
-      performed_by_name VARCHAR2(120 CHAR) NOT NULL,
-      performed_by_role VARCHAR2(32 CHAR) NOT NULL,
-      event_timestamp VARCHAR2(40 CHAR) NOT NULL,
-      note VARCHAR2(400 CHAR)
-    )`
-  );
-  await tryOracleDdl(
-    conn,
-    `CREATE INDEX idx_mem_hist_member ON membership_history (member_id, event_timestamp DESC)`
-  );
-  await tryOracleDdl(
-    conn,
-    `ALTER TABLE receipts ADD (inventory_posted NUMBER(1) DEFAULT 0 NOT NULL CHECK (inventory_posted IN (0, 1)))`
-  );
-  modules123SchemaReady = true;
-}
 
 export function mapPlanRow(p: Record<string, unknown>) {
   return {
@@ -326,7 +221,7 @@ async function updateCoverage(conn: Connection, id: string, coverage: Membership
   );
 }
 
-const membershipStateRequest = z.object({ action: z.enum(['freeze', 'unfreeze']) });
+const membershipStateRequest = z.object({ action: z.enum(['freeze', 'unfreeze', 'cancel']) });
 const transferRequest = z.object({
   recipientId: z.string().refine((value) => isValidIdParam(value)),
   correctsId: z.string().uuid().optional(),
@@ -366,7 +261,6 @@ export function registerOracleCoreRoutes(router: Router): void {
 
     try {
       const payload = await withConnection(async (conn) => {
-        await ensureModules123OracleSchema(conn);
         const [
           settingsRes,
           permsRes,
@@ -1065,7 +959,6 @@ export function registerOracleCoreRoutes(router: Router): void {
     if (!ensureOracleAvailable(res)) return;
     try {
       const rows = await withConnection(async (conn) => {
-        await ensureModules123OracleSchema(conn);
         const [result, histRes] = await Promise.all([
           conn.execute<Record<string, unknown>>(
             `SELECT * FROM members ORDER BY created_at DESC, member_code ASC`
@@ -1091,141 +984,64 @@ export function registerOracleCoreRoutes(router: Router): void {
     }
   }));
 
-  router.post('/members', requireAuth, requireCsrf, requireSection('members'), asyncHandler(async (req, res) => {
-    const parsed = memberSchema.safeParse(req.body);
-    if (!parsed.success) {
-      res.status(400).json({ ok: false, error: 'VALIDATION_ERROR', issues: parsed.error.issues });
-      return;
-    }
-    if (!ensureOracleAvailable(res)) return;
-    const m = parsed.data;
-    try {
-      await withConnection(async (conn) => {
-        await ensureModules123OracleSchema(conn);
-        await conn.execute(
-          `MERGE INTO members dst
-           USING (SELECT :id AS id FROM DUAL) src ON (dst.id = src.id)
-           WHEN MATCHED THEN UPDATE SET
-             member_code = :memberCode, full_name_en = :fullNameEn, full_name_ar = :fullNameAr,
-             phone = :phone, civil_id = COALESCE(:civilId, dst.civil_id),
-             dob = :dob, occupation = :occupation, address = :address, nationality = :nationality,
-             gender = :gender, emergency_contact = :emergencyContact, photo_url = :photoUrl,
-             plan_id = :planId, start_date = :startDate, end_date = :endDate, status = :status,
-             freeze_days_used = :freezeDaysUsed, frozen_at = :frozenAt,
-             assigned_trainer_id = :assignedTrainerId, zkteco_pin = :zktecoPin,
-             face_enrolled = :faceEnrolled, face_enrolled_at = :faceEnrolledAt,
-             referral_source = :referralSource, referral_details = :referralDetails,
-             gate_sync_pending = :gateSyncPending
-           WHEN NOT MATCHED THEN INSERT (
-             id, member_code, full_name_en, full_name_ar, phone, civil_id, civil_id_photo_url,
-             dob, occupation, address, nationality, gender, emergency_contact, photo_url,
-             plan_id, start_date, end_date, status, freeze_days_used, frozen_at,
-             assigned_trainer_id, zkteco_pin, face_enrolled, face_enrolled_at,
-             referral_source, referral_details, gate_sync_pending, created_at
-           ) VALUES (
-             :id, :memberCode, :fullNameEn, :fullNameAr, :phone, :civilId, :civilIdPhotoUrl,
-             :dob, :occupation, :address, :nationality, :gender, :emergencyContact, :photoUrl,
-             :planId, :startDate, :endDate, :status, :freezeDaysUsed, :frozenAt,
-             :assignedTrainerId, :zktecoPin, :faceEnrolled, :faceEnrolledAt,
-             :referralSource, :referralDetails, :gateSyncPending, :createdAt
-           )`,
-          {
-            id: m.id,
-            memberCode: m.memberCode,
-            fullNameEn: m.fullNameEn,
-            fullNameAr: m.fullNameAr,
-            phone: m.phone,
-            civilId: m.civilId || null,
-            civilIdPhotoUrl: m.civilIdPhotoUrl || null,
-            dob: m.dob || null,
-            occupation: m.occupation || null,
-            address: m.address || null,
-            nationality: m.nationality || null,
-            gender: m.gender,
-            emergencyContact: m.emergencyContact || null,
-            photoUrl: m.photoUrl || null,
-            planId: m.planId || null,
-            startDate: m.startDate,
-            endDate: m.endDate,
-            status: !m.planId && m.status !== 'cancelled' ? 'expired' : m.status,
-            freezeDaysUsed: m.freezeDaysUsed,
-            frozenAt: m.frozenAt || null,
-            assignedTrainerId: m.assignedTrainerId || null,
-            zktecoPin: m.zktecoPin || null,
-            faceEnrolled: m.faceEnrolled === false ? 0 : 1,
-            faceEnrolledAt: m.faceEnrolledAt || null,
-            referralSource: m.referralSource || 'walk_in',
-            referralDetails: m.referralDetails || null,
-            gateSyncPending: m.gateSyncPending ? 1 : 0,
-            createdAt: m.createdAt || getKuwaitTodayIso(),
-          },
-          { autoCommit: false }
-        );
-        if (Array.isArray(m.planHistory) && m.planHistory.length > 0) {
-          for (const h of m.planHistory) {
-            if (h.action === 'complimentary_days' || !h.newPlanId) continue;
-            await conn.execute(
-              `MERGE INTO membership_history dst
-               USING (SELECT :id AS id FROM DUAL) src ON (dst.id = src.id)
-               WHEN NOT MATCHED THEN INSERT (
-                 id, member_id, action, old_plan_id, old_plan_name_en, old_plan_name_ar,
-                 new_plan_id, new_plan_name_en, new_plan_name_ar, old_start_date, old_end_date,
-                 new_start_date, new_end_date, duration_label_en, duration_label_ar,
-                 bonus_days_included, gross_kwd, discount_kwd, net_kwd, receipt_id,
-                 receipt_number, performed_by_name, performed_by_role, event_timestamp, note
-               ) VALUES (
-                 :id, :memberId, :action, :oldPlanId, :oldPlanNameEn, :oldPlanNameAr,
-                 :newPlanId, :newPlanNameEn, :newPlanNameAr, :oldStartDate, :oldEndDate,
-                 :newStartDate, :newEndDate, :durationLabelEn, :durationLabelAr,
-                 :bonusDaysIncluded, :grossKwd, :discountKwd, :netKwd, :receiptId,
-                 :receiptNumber, :performedByName, :performedByRole, :eventTimestamp, :note
-               )`,
-              {
-                id: h.id,
-                memberId: m.id,
-                action: h.action,
-                oldPlanId: h.oldPlanId || null,
-                oldPlanNameEn: h.oldPlanNameEn || null,
-                oldPlanNameAr: h.oldPlanNameAr || null,
-                newPlanId: h.newPlanId,
-                newPlanNameEn: h.newPlanNameEn,
-                newPlanNameAr: h.newPlanNameAr,
-                oldStartDate: h.oldStartDate || null,
-                oldEndDate: h.oldEndDate || null,
-                newStartDate: h.newStartDate,
-                newEndDate: h.newEndDate,
-                durationLabelEn: h.durationLabelEn,
-                durationLabelAr: h.durationLabelAr,
-                bonusDaysIncluded: h.bonusDaysIncluded ?? 0,
-                grossKwd: h.grossKwd,
-                discountKwd: h.discountKwd ?? 0,
-                netKwd: h.netKwd,
-                receiptId: h.receiptId || null,
-                receiptNumber: h.receiptNumber || null,
-                performedByName: h.performedByName,
-                performedByRole: h.performedByRole,
-                eventTimestamp: h.timestamp,
-                note: h.note || null,
-              },
-              { autoCommit: false }
-            );
-          }
-        }
-        await conn.commit();
-      });
-      res.status(201).json({ ok: true, data: sanitizeMemberForRequest(m, req) });
-    } catch (error) {
-      if (error instanceof Error && error.message.includes('ORA-00001')) {
-        const duplicateCivilId = error.message.toUpperCase().includes('UQ_MEMBERS_CIVIL_ID');
-        res.status(409).json({
-          ok: false, error: duplicateCivilId ? 'DUPLICATE_MEMBER_CIVIL_ID' : 'DUPLICATE_MEMBER_IDENTIFIER',
-          message: duplicateCivilId ? 'This Civil ID is already registered.' : 'A member with this identifier already exists.',
-        });
+  router.post('/members', requireAuth, requireCsrf, requireSection('members'),
+    requireRoles('master_key', 'admin', 'manager', 'reception'), asyncHandler(async (req, res) => {
+      const parsed = memberAdmissionSchema.safeParse(req.body);
+      if (!parsed.success) {
+        res.status(400).json({ ok: false, error: 'VALIDATION_ERROR', issues: parsed.error.issues });
         return;
       }
-      res.status(500).json({ ok: false, error: 'MEMBER_SAVE_FAILED' });
-    }
-  }));
+      if (!ensureOracleAvailable(res)) return;
+      const m = parsed.data;
+      const today = getKuwaitTodayIso();
+      if (m.dob && m.dob > today) throw new ApiRouteError(400, 'INVALID_DATE_OF_BIRTH', 'Date of birth must be today or earlier.');
+      try {
+        const saved = await withConnection(async (conn) => {
+          const allocator = await conn.execute("SELECT id FROM gym_settings WHERE id = 'default' FOR UPDATE");
+          if (!allocator.rows?.length) throw new ApiRouteError(503, 'MEMBER_NUMBER_UNAVAILABLE', 'Gym settings are unavailable.');
+          const existing = (await conn.execute<Record<string, unknown>>(
+            'SELECT * FROM members WHERE id = :id', { id: m.id },
+          )).rows?.[0];
+          if (existing) {
+            if (existing.CIVIL_ID !== m.civilId) throw new ApiRouteError(409, 'DUPLICATE_MEMBER_IDENTIFIER', 'This member reference is already in use.');
+            return mapMemberRow(existing);
+          }
+          const number = (await conn.execute<{ MAX_CODE: number }>(
+            `SELECT MAX(GREATEST(
+               NVL(TO_NUMBER(REGEXP_SUBSTR(member_code, '([0-9]{1,15})$')), 0),
+               NVL(TO_NUMBER(REGEXP_SUBSTR(zkteco_pin, '^[0-9]{1,15}$')), 0)
+             )) AS max_code FROM members`,
+          )).rows?.[0]?.MAX_CODE;
+          const memberCode = String(Math.max(1000, Number(number ?? 0)) + 1);
+          await conn.execute(
+            `INSERT INTO members (id, member_code, full_name_en, full_name_ar, phone, civil_id, dob, occupation,
+              address, nationality, gender, emergency_contact, photo_url, start_date, end_date, status,
+              freeze_days_used, zkteco_pin, face_enrolled, referral_source, referral_details, created_at)
+             VALUES (:id, :memberCode, :fullNameEn, :fullNameAr, :phone, :civilId, :dob, :occupation,
+              :address, :nationality, :gender, :emergencyContact, :photoUrl, :today, :today, 'expired',
+              0, :memberCode, 0, :referralSource, :referralDetails, :today)`,
+            {
+              id: m.id, memberCode, fullNameEn: m.fullNameEn, fullNameAr: m.fullNameAr, phone: m.phone,
+              civilId: m.civilId, dob: m.dob || null, occupation: m.occupation || null, address: m.address || null,
+              nationality: m.nationality || null, gender: m.gender, emergencyContact: m.emergencyContact || null,
+              photoUrl: m.photoUrl || null, today, referralSource: m.referralSource || 'walk_in', referralDetails: m.referralDetails || null,
+            },
+          );
+          const row = (await conn.execute<Record<string, unknown>>('SELECT * FROM members WHERE id = :id', { id: m.id })).rows![0];
+          await conn.commit();
+          return mapMemberRow(row);
+        });
+        res.status(201).json({ ok: true, data: sanitizeMemberForRequest(saved, req) });
+      } catch (error) {
+        if (error instanceof ApiRouteError) throw error;
+        if ((error as { errorNum?: number }).errorNum === 1) {
+          const duplicateCivilId = error instanceof Error && error.message.includes('UQ_MEMBERS_CIVIL_ID');
+          throw new ApiRouteError(409, duplicateCivilId ? 'DUPLICATE_MEMBER_CIVIL_ID' : 'DUPLICATE_MEMBER_IDENTIFIER',
+            duplicateCivilId ? 'This Civil ID is already registered.' : 'This member identifier is already registered.');
+        }
+        throw error;
+      }
+    }));
 
   router.patch(
     '/members/:id/profile', requireAuth, requireCsrf, requireSection('members'),
@@ -1239,6 +1055,9 @@ export function registerOracleCoreRoutes(router: Router): void {
       }
       if (!ensureOracleAvailable(res)) return;
       const m = profile.data;
+      if (m.dob && (!z.iso.date().safeParse(m.dob).success || m.dob > getKuwaitTodayIso())) {
+        throw new ApiRouteError(400, 'INVALID_DATE_OF_BIRTH', 'Enter a valid date of birth no later than today.');
+      }
       try {
         const updated = await withConnection((conn) => conn.execute(
           `UPDATE members SET full_name_en = :fullNameEn, full_name_ar = :fullNameAr,
@@ -1249,7 +1068,8 @@ export function registerOracleCoreRoutes(router: Router): void {
            WHERE id = :id`,
           {
             id, fullNameEn: m.fullNameEn, fullNameAr: m.fullNameAr, phone: m.phone,
-            civilId: m.civilId || null, dob: m.dob || null, occupation: m.occupation || null,
+            civilId: req.rolePermissions?.[req.authUser!.role]?.canViewUnmaskedCivilId ? m.civilId || null : null,
+            dob: m.dob || null, occupation: m.occupation || null,
             address: m.address || null, nationality: m.nationality || null, gender: m.gender,
             emergencyContact: m.emergencyContact || null, photoUrl: m.photoUrl || null,
             referralSource: m.referralSource || 'walk_in', referralDetails: m.referralDetails || null,
@@ -1285,6 +1105,13 @@ export function registerOracleCoreRoutes(router: Router): void {
           )).rows?.[0];
           if (!row) throw new ApiRouteError(404, 'MEMBER_NOT_FOUND', 'Member not found.');
           const member = mapMemberRow(row) as Member;
+          if (body.data.action === 'cancel') {
+            const cancelled = { ...member, status: 'cancelled' as const, frozenAt: undefined };
+            if (member.status !== 'cancelled') await updateCoverage(conn, id, cancelled);
+            await conn.commit();
+            return { planId: cancelled.planId, startDate: cancelled.startDate, endDate: cancelled.endDate,
+              status: cancelled.status, freezeDaysUsed: cancelled.freezeDaysUsed };
+          }
           const plan = (await conn.execute<{ FREEZE_DAYS_ALLOWED: number }>(
             'SELECT freeze_days_allowed FROM membership_plans WHERE id = :id', { id: member.planId || null }
           )).rows?.[0];
@@ -1414,7 +1241,6 @@ export function registerOracleCoreRoutes(router: Router): void {
       if (!ensureOracleAvailable(res)) return;
       try {
         const result = await withConnection(async (conn) => {
-          await ensureModules123OracleSchema(conn);
           const [memRes, planRes, settingsRes] = await Promise.all([
             conn.execute<Record<string, unknown>>(
               `SELECT * FROM members WHERE id = :id FETCH FIRST 1 ROWS ONLY`,
@@ -1431,7 +1257,7 @@ export function registerOracleCoreRoutes(router: Router): void {
           if (!memRow) return { errorStatus: 404 as const, errorCode: 'MEMBER_NOT_FOUND' };
           const allPlans = (planRes.rows || []).map(mapPlanRow);
           const newPlan = allPlans.find((p) => p.id === parsed.data.newPlanId);
-          if (!newPlan) return { errorStatus: 404 as const, errorCode: 'PLAN_NOT_FOUND' };
+          if (!newPlan?.isActive) return { errorStatus: 404 as const, errorCode: 'PLAN_NOT_FOUND' };
           const member = mapMemberRow(memRow) as {
             id: string;
             planId: string;
@@ -1487,7 +1313,6 @@ export function registerOracleCoreRoutes(router: Router): void {
 
       try {
         const result = await withConnection(async (conn) => {
-          await ensureModules123OracleSchema(conn);
 
           const memRes = await conn.execute<Record<string, unknown>>(
             `SELECT * FROM members WHERE id = :id FOR UPDATE`,
@@ -1557,7 +1382,7 @@ export function registerOracleCoreRoutes(router: Router): void {
 
           const allPlans = (planRes.rows || []).map(mapPlanRow);
           const newPlan = allPlans.find((p) => p.id === body.newPlanId);
-          if (!newPlan) return { errorStatus: 404 as const, errorCode: 'PLAN_NOT_FOUND' };
+          if (!newPlan?.isActive) return { errorStatus: 404 as const, errorCode: 'PLAN_NOT_FOUND' };
 
           const memberObj = mapMemberRow(memRow) as {
             id: string;
@@ -1571,6 +1396,9 @@ export function registerOracleCoreRoutes(router: Router): void {
             endDate: string;
             status: 'active' | 'expired' | 'frozen' | 'cancelled';
           };
+          if (newPlan.genderEligibility !== 'both' && newPlan.genderEligibility !== memberObj.gender) {
+            return { errorStatus: 409 as const, errorCode: 'INVALID_MEMBERSHIP_PLAN' };
+          }
           const currentPlan = allPlans.find((p) => p.id === memberObj.planId);
           const sRow = settingsRes.rows?.[0];
           const liveTaxRate = Number(sRow?.TAX_RATE_PERCENT ?? 0);
@@ -1618,6 +1446,15 @@ export function registerOracleCoreRoutes(router: Router): void {
 
           if (bd.knetKwd > 0 && !body.knetCardBrand) {
             return { errorStatus: 400 as const, errorCode: 'KNET_CARD_BRAND_REQUIRED' };
+          }
+          const allowedMethods = (await readPaymentMethods(conn)).filter((method) => canUserUsePaymentMethod(method, actor));
+          const tenders = [
+            ['cash', bd.cashKwd], ['knet', bd.knetKwd], ['card', bd.cardKwd], ['bank_transfer', bd.bankTransferKwd],
+          ] as const;
+          if (tenders.some(([channel, amount]) => amount > 0 &&
+              (!allowedMethods.some((method) => method.channelBucket === channel) ||
+                (body.paymentMethod !== 'split' && body.paymentMethod !== channel)))) {
+            return { errorStatus: 403 as const, errorCode: 'PAYMENT_METHOD_FORBIDDEN' };
           }
           const nextRecNum = String(
             Math.max(10000, Number(maxNumRes.rows?.[0]?.MAX_NUM ?? 10000)) + 1
@@ -1917,6 +1754,7 @@ export function registerOracleCoreRoutes(router: Router): void {
     requireAuth,
     requireCsrf,
     requireSection('members'),
+    requireRoles('master_key', 'admin', 'manager'),
     asyncHandler(async (req, res) => {
       const parsed = bulkMembersSchema.safeParse(req.body);
       if (!parsed.success) {
@@ -1931,6 +1769,7 @@ export function registerOracleCoreRoutes(router: Router): void {
       }
       try {
         await withConnection(async (conn) => {
+          await conn.execute("SELECT id FROM gym_settings WHERE id = 'default' FOR UPDATE");
           for (const m of rows) {
             await conn.execute(
               `MERGE INTO members dst
@@ -1973,7 +1812,7 @@ export function registerOracleCoreRoutes(router: Router): void {
                 status: !m.planId && m.status !== 'cancelled' ? 'expired' : m.status,
                 freezeDaysUsed: m.freezeDaysUsed,
                 zktecoPin: m.zktecoPin || m.memberCode,
-                faceEnrolled: m.faceEnrolled === false ? 0 : 1,
+                faceEnrolled: m.faceEnrolled === true ? 1 : 0,
                 referralSource: m.referralSource || 'walk_in',
                 referralDetails: m.referralDetails || null,
                 createdAt: m.createdAt || new Date().toISOString().slice(0, 10),
@@ -2033,7 +1872,6 @@ export function registerOracleCoreRoutes(router: Router): void {
     if (!ensureOracleAvailable(res)) return;
     try {
       const rows = await withConnection(async (conn) => {
-        await ensureModules123OracleSchema(conn);
         const result = await conn.execute<Record<string, unknown>>(
           `SELECT * FROM membership_plans ORDER BY price_kwd ASC`
         );
@@ -2045,7 +1883,7 @@ export function registerOracleCoreRoutes(router: Router): void {
     }
   }));
 
-  router.post('/plans', requireAuth, requireCsrf, requireSection('plans'), asyncHandler(async (req, res) => {
+  router.post('/plans', requireAuth, requireCsrf, requireSection('plans'), requireRoles('master_key', 'admin', 'manager'), asyncHandler(async (req, res) => {
     const parsed = planSchema.safeParse(req.body);
     if (!parsed.success) {
       res.status(400).json({ ok: false, error: 'VALIDATION_ERROR', issues: parsed.error.issues });
@@ -2055,7 +1893,6 @@ export function registerOracleCoreRoutes(router: Router): void {
     const p = parsed.data;
     try {
       await withConnection(async (conn) => {
-        await ensureModules123OracleSchema(conn);
         await conn.execute(
           `MERGE INTO membership_plans dst
            USING (SELECT :id AS id FROM DUAL) src ON (dst.id = src.id)
@@ -2204,7 +2041,6 @@ export function registerOracleCoreRoutes(router: Router): void {
     if (!ensureOracleAvailable(res)) return;
     try {
       const data = await withConnection(async (conn) => {
-        await ensureModules123OracleSchema(conn);
         const recRes = await conn.execute<Record<string, unknown>>(
           `SELECT * FROM receipts ORDER BY created_at DESC`
         );
@@ -2250,7 +2086,6 @@ export function registerOracleCoreRoutes(router: Router): void {
 
       try {
         const result = await withConnection(async (conn) => {
-          await ensureModules123OracleSchema(conn);
 
           if (r.idempotencyKey) {
             const idemRes = await conn.execute<Record<string, unknown>>(
@@ -2301,6 +2136,10 @@ export function registerOracleCoreRoutes(router: Router): void {
             if (cancelling) {
               if (!['master_key', 'admin', 'manager'].includes(actor.role)) {
                 return { errorStatus: 403 as const, errorCode: 'FORBIDDEN' };
+              }
+              if (receiptHasServiceEntitlement({ purpose: String(existing.PURPOSE ?? ''), items: oldItems.map((item) => ({ category: String(item.category) })) })) {
+                return { errorStatus: 409 as const, errorCode: 'USE_SERVICE_REVERSAL',
+                  message: 'A service receipt needs a reversal that also addresses the linked service.' };
               }
               if (Number(existing.INVENTORY_POSTED) === 1) {
                 for (const [inventoryId, quantity] of aggregateStockItems(oldItems)) {
@@ -2355,6 +2194,10 @@ export function registerOracleCoreRoutes(router: Router): void {
             plan: ReturnType<typeof mapPlanRow>;
             period: ReturnType<typeof membershipReceiptPeriod>;
           } | undefined;
+          if (!membershipPlanId && (r.purpose === 'membership' || r.purpose === 'renewal' ||
+              r.purpose === 'upgrade' || r.items.some((item) => item.category === 'membership'))) {
+            return { errorStatus: 409 as const, errorCode: 'USE_MEMBERSHIP_CHECKOUT' };
+          }
           if (membershipPlanId) {
             const memberRow = (await conn.execute<Record<string, unknown>>(
               'SELECT * FROM members WHERE id = :id FOR UPDATE', { id: r.memberId }
@@ -2374,7 +2217,12 @@ export function registerOracleCoreRoutes(router: Router): void {
                 membershipReceiptPurpose(member, plan.id) !== r.purpose) {
               return { errorStatus: 409 as const, errorCode: 'MEMBERSHIP_CHANGED' };
             }
-            const period = membershipReceiptPeriod(member, plan, getKuwaitTodayIso());
+            const today = getKuwaitTodayIso();
+            const proposedStart = !member.planId && r.membershipStartDate ? r.membershipStartDate : today;
+            if (proposedStart < today || !z.iso.date().safeParse(proposedStart).success) {
+              return { errorStatus: 400 as const, errorCode: 'INVALID_MEMBERSHIP_START' };
+            }
+            const period = membershipReceiptPeriod(member, plan, today, proposedStart);
             if (r.membershipStartDate !== period.startDate || r.membershipEndDate !== period.endDate) {
               return { errorStatus: 409 as const, errorCode: 'MEMBERSHIP_PERIOD_CHANGED' };
             }
@@ -2448,6 +2296,9 @@ export function registerOracleCoreRoutes(router: Router): void {
             return { errorStatus: 400 as const, errorCode: 'PAYMENT_MISMATCH' };
           }
 
+          if (bd.knetKwd > 0 && !r.knetCardBrand) {
+            return { errorStatus: 400 as const, errorCode: 'KNET_CARD_BRAND_REQUIRED' };
+          }
           if (r.knetCardBrand && bd.knetKwd <= 0) {
             return { errorStatus: 400 as const, errorCode: 'KNET_BRAND_WITHOUT_KNET_PAYMENT' };
           }
@@ -2602,19 +2453,7 @@ export function registerOracleCoreRoutes(router: Router): void {
         res.status(400).json({ ok: false, error: 'INVALID_ID' });
         return;
       }
-      if (!ensureOracleAvailable(res)) return;
-      try {
-        await withConnection(async (conn) => {
-          await conn.execute(
-            `DELETE FROM receipts WHERE id = :id`,
-            { id: req.params.id },
-            { autoCommit: true }
-          );
-        });
-        res.json({ ok: true });
-      } catch {
-        res.status(500).json({ ok: false, error: 'RECEIPT_DELETE_FAILED' });
-      }
+      res.status(409).json({ ok: false, error: 'POSTED_RECEIPT_IMMUTABLE', message: 'Posted receipts are retained. Use the applicable correction workflow.' });
     })
   );
 }

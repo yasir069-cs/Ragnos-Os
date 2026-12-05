@@ -274,6 +274,13 @@ test('split payment breakdown reconciles 40 KWD (30 KNET + 10 Cash) accurately',
   assert.equal(short.valid, false);
   assert.equal(short.remainingKwd, 5);
 
+  const shortByOneFil = validatePaymentBreakdown(40, { ...split, cashKwd: 9.999 });
+  assert.equal(shortByOneFil.valid, false);
+  assert.equal(shortByOneFil.remainingKwd, 0.001);
+  const overByOneFil = validatePaymentBreakdown(40, { ...split, cashKwd: 10.001 });
+  assert.equal(overByOneFil.valid, false);
+  assert.equal(overByOneFil.remainingKwd, -0.001);
+
   const label = formatPaymentBreakdownText(
     {
       grandTotalKwd: 40,

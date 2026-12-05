@@ -28,6 +28,7 @@ import { toast } from 'sonner';
 import { OFFICIAL_LOGO_PATH } from '../../data/mockData';
 import { getTranslations } from '../../i18n/translations';
 import { isValidKuwaitPhone } from '../../lib/gymCalculations';
+import { standaloneDemoBuild } from '../../lib/services/ragnosService';
 import { useRagnosStore } from '../../stores/useRagnosStore';
 import type {
   SupportTicket,
@@ -543,7 +544,7 @@ export function SupportModule() {
                       className="desk-field w-full"
                     />
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <button
+                      {standaloneDemoBuild && <button
                         type="button"
                         onClick={() => {
                           replySupportTicket(
@@ -559,7 +560,7 @@ export function SupportModule() {
                       >
                         <Headphones className="h-3.5 w-3.5 text-[#00AEEF]" />
                         <span>{t.support.simulateSupportReply}</span>
-                      </button>
+                      </button>}
                       <button
                         type="submit"
                         className="desk-primary text-sm"

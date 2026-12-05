@@ -651,8 +651,8 @@ export function MembersModule() {
     const resolvedEndDate = chosenPlan
       ? (endDate || calculatePlanPeriod(effectiveStartDate, chosenPlan).endDate)
       : effectiveStartDate;
-    if (resolvedEndDate < effectiveStartDate) {
-      setFormErrors({ endDate: ar ? 'تاريخ الانتهاء قبل تاريخ البدء' : 'End date cannot be before start date.' });
+    if (resolvedEndDate < effectiveStartDate || (!editingMember && planId && effectiveStartDate < getKuwaitTodayIso())) {
+      setFormErrors({ endDate: ar ? 'يرجى اختيار تاريخ بدء صالح من اليوم فصاعدًا' : 'Choose a valid membership start date from today onward.' });
       return;
     }
     const memberDetails = {
@@ -706,6 +706,9 @@ export function MembersModule() {
         toast.success(
           language === 'ar' ? 'تم تسجيل العضو الجديد' : `Added member ${parsed.data.fullNameEn}`
         );
+        if (chosenPlan && canViewBilling) {
+          startMemberBillingFlow({ mode: 'new', memberId: saved.id, planId: chosenPlan.id, startDate: effectiveStartDate });
+        }
       }
       setFormModalOpen(false);
     } catch (error) {
@@ -1537,7 +1540,7 @@ export function MembersModule() {
               )}
             </div>
 
-            {!editingMember && (
+            {!editingMember && canViewBilling && (
             <div>
               <label htmlFor="m-plan" className="block text-xs font-medium mb-1">
                 {t.members.plan}
@@ -1549,7 +1552,7 @@ export function MembersModule() {
                 className="desk-field w-full"
               >
                 <option value="">{ar ? 'بدون خطة – تسجيل فقط' : 'No plan — admission only'}</option>
-                {plans.map((p) => (
+                {plans.filter((p) => p.isActive && (p.genderEligibility === 'both' || p.genderEligibility === gender)).map((p) => (
                   <option key={p.id} value={p.id}>
                     {language === 'ar' ? p.nameAr : p.nameEn} — {formatKwd(p.priceKwd, language)}
                   </option>
@@ -1601,7 +1604,7 @@ export function MembersModule() {
             {!editingMember && planId && (
               <div>
                 <label htmlFor="m-start" className="mb-1 block text-xs font-medium">{t.members.startDate}</label>
-                <input id="m-start" type="date" value={startDate} className="desk-field w-full"
+                <input id="m-start" type="date" min={getKuwaitTodayIso()} value={startDate} className="desk-field w-full"
                   onChange={(event) => {
                     const date = event.target.value;
                     setStartDate(date);
@@ -1619,7 +1622,7 @@ export function MembersModule() {
                   id="m-end"
                   type="date"
                   value={endDate}
-                  onChange={(e) => setEndDate(e.target.value)}
+                  readOnly
                   className="desk-field w-full font-mono"
                 />
                 {formErrors.endDate && <p className="mt-1 text-xs text-red-600">{formErrors.endDate}</p>}
@@ -1778,9 +1781,13 @@ export function MembersModule() {
       <ConfirmModal
         open={Boolean(cancelTarget)}
         onClose={() => setCancelTarget(null)}
-        onConfirm={() => {
+        onConfirm={async () => {
           if (!cancelTarget) return;
-          cancelMember(cancelTarget.id);
+          const result = await cancelMember(cancelTarget.id);
+          if (!result.ok) {
+            toast.error(result.message || (ar ? 'تعذر إلغاء العضوية' : 'Membership could not be cancelled.'));
+            return;
+          }
           toast.info(
             language === 'ar'
               ? `تم إلغاء عضوية ${cancelTarget.fullNameAr}`

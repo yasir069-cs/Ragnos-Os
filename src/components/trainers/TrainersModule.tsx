@@ -25,13 +25,13 @@ import {
 } from 'lucide-react';
 import { QRCodeSVG } from 'qrcode.react';
 import { toast } from 'sonner';
-import { TODAY_ISO } from '../../data/mockData';
 import { getTranslations } from '../../i18n/translations';
 import { formatLostCardNotice } from '../../lib/branding';
 import { downloadElementAsPdf, printElementSafely } from '../../lib/pdfExport';
 import {
   calculateAgeFromDob,
   formatKwd,
+  getKuwaitTodayIso,
   isValidCivilId,
   isValidKuwaitPhone,
 } from '../../lib/gymCalculations';
@@ -67,6 +67,7 @@ const NIGHT_SHIFT_DEFAULTS = {
 };
 
 export function TrainersModule() {
+  const todayIso = getKuwaitTodayIso();
   const {
     language,
     auth,
@@ -136,7 +137,7 @@ export function TrainersModule() {
   const [email, setEmail] = useState('');
   const [civilId, setCivilId] = useState('');
   const [dob, setDob] = useState('');
-  const [hireDate, setHireDate] = useState(TODAY_ISO);
+  const [hireDate, setHireDate] = useState(todayIso);
   const [idCardValidThru, setIdCardValidThru] = useState('');
   const [nationality, setNationality] = useState('Kuwaiti');
   const [address, setAddress] = useState(settings.addressEn || 'Kuwait');
@@ -161,7 +162,7 @@ export function TrainersModule() {
     setEmail('');
     setCivilId('');
     setDob('');
-    setHireDate(TODAY_ISO);
+    setHireDate(todayIso);
     setIdCardValidThru('');
     setNationality('Kuwaiti');
     setAddress(settings.addressEn || 'Kuwait');
@@ -188,7 +189,7 @@ export function TrainersModule() {
     setEmail(s.email);
     setCivilId(s.civilId ?? '');
     setDob(s.dob ?? '');
-    setHireDate(s.hireDate || TODAY_ISO);
+    setHireDate(s.hireDate || todayIso);
     setIdCardValidThru(s.idCardValidThru ?? '');
     setNationality(s.nationality || 'Kuwaiti');
     setAddress(s.address || settings.addressEn || 'Kuwait');
@@ -261,7 +262,7 @@ export function TrainersModule() {
       email: email.trim(),
       civilId: civilId.trim() || undefined,
       dob: dob.trim() || undefined,
-      hireDate: hireDate || TODAY_ISO,
+      hireDate: hireDate || todayIso,
       idCardValidThru: idCardValidThru.trim() || undefined,
       nationality: nationality.trim() || 'Kuwaiti',
       address: address.trim() || settings.addressEn || 'Kuwait',
@@ -294,9 +295,9 @@ export function TrainersModule() {
   const activeClockedInCount = useMemo(
     () =>
       staffAttendance.filter(
-        (r) => r.date === TODAY_ISO && !r.logoutTime && r.status !== 'cancelled'
+        (r) => r.date === todayIso && !r.logoutTime && r.status !== 'cancelled'
       ).length,
-    [staffAttendance]
+    [staffAttendance, todayIso]
   );
 
   const filteredStaff = useMemo(() => {
@@ -1134,7 +1135,7 @@ export function TrainersModule() {
                 className="desk-field w-full font-mono"
               />
               <div className="mt-1 text-[10px] text-slate-400 font-mono" dir="ltr">
-                Auto: {computeActiveStaffIdDates({ hireDate, todayIso: TODAY_ISO }).validThru}
+                Auto: {computeActiveStaffIdDates({ hireDate, todayIso }).validThru}
               </div>
             </div>
 
@@ -1308,11 +1309,11 @@ export function TrainersModule() {
         maxWidth="max-w-4xl"
       >
         {liveIdCardStaff && (() => {
-          const staffAge = calculateAgeFromDob(liveIdCardStaff.dob, TODAY_ISO);
+          const staffAge = calculateAgeFromDob(liveIdCardStaff.dob, todayIso);
           const { issuedOn, validThru } = computeActiveStaffIdDates({
             hireDate: liveIdCardStaff.hireDate,
             customValidThru: liveIdCardStaff.idCardValidThru,
-            todayIso: TODAY_ISO,
+            todayIso,
           });
           const qrPayload = sanitizeStaffIdQrPayload(
             liveIdCardStaff,
