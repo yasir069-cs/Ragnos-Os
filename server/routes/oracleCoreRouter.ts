@@ -1,6 +1,6 @@
 import type { Connection } from 'oracledb';
 import type { MembershipCoverage } from '../../src/lib/membershipLifecycle.ts';
-import { changeMembershipFreeze, membershipReceiptPeriod, membershipReceiptPurpose, prepareMembershipTransfer } from '../../src/lib/membershipLifecycle.ts';
+import { canBuyMembershipPlan, changeMembershipFreeze, membershipReceiptPeriod, membershipReceiptPurpose, prepareMembershipTransfer } from '../../src/lib/membershipLifecycle.ts';
 import type { MembershipHistoryEntry, MembershipTransfer, Member } from '../../src/types/ragnos.ts';
 import { z } from 'zod';
 import { academyAgeGroup } from '../../src/lib/trainingEligibility.ts';
@@ -2202,19 +2202,43 @@ export function registerOracleCoreRoutes(router: Router): void {
             const memberRow = (await conn.execute<Record<string, unknown>>(
               'SELECT * FROM members WHERE id = :id FOR UPDATE', { id: r.memberId }
             )).rows?.[0];
-            const planRow = (await conn.execute<Record<string, unknown>>(
-              'SELECT * FROM membership_plans WHERE id = :id AND is_active = 1', { id: membershipPlanId }
-            )).rows?.[0];
-            if (!memberRow || !planRow || r.visitorId || r.lockerDepositKwd !== 0) {
+            if (!memberRow || r.visitorId || r.lockerDepositKwd !== 0) {
               return { errorStatus: 400 as const, errorCode: 'INVALID_MEMBERSHIP_PLAN' };
             }
             const member = mapMemberRow(memberRow) as Member;
-            const plan = mapPlanRow(planRow);
             if (member.status === 'frozen') {
               return { errorStatus: 409 as const, errorCode: 'MEMBERSHIP_FROZEN' };
             }
-            if ((plan.genderEligibility !== 'both' && plan.genderEligibility !== member.gender) ||
-                membershipReceiptPurpose(member, plan.id) !== r.purpose) {
+            const planRows = await conn.execute<Record<string, unknown>>(
+              'SELECT * FROM membership_plans WHERE id IN (:chosenPlan, :currentPlan) AND is_active = 1',
+              { chosenPlan: membershipPlanId, currentPlan: member.planId || null },
+            );
+            const eligible = (planRows.rows ?? []).map(mapPlanRow).filter((entry) => canBuyMembershipPlan(entry, member));
+            const plan = eligible.find((entry) => entry.id === membershipPlanId);
+            if (!plan) return { errorStatus: 400 as const, errorCode: 'INVALID_MEMBERSHIP_PLAN' };
+            let planHistory: Pick<MembershipHistoryEntry, 'action' | 'transfer'>[] | undefined;
+            let hasPaidReceipt = false;
+            if (!member.planId) {
+              const history = await conn.execute<{ ACTION: MembershipHistoryEntry['action']; TRANSFER_JSON: string | null }>(
+                `SELECT action, transfer_json FROM membership_history WHERE member_id = :id`, { id: member.id },
+              );
+              planHistory = (history.rows ?? []).map((entry) => ({
+                action: entry.ACTION, transfer: safeJsonParse<MembershipHistoryEntry['transfer']>(entry.TRANSFER_JSON, undefined),
+              }));
+              if (membershipReceiptPurpose({ planId: member.planId, planHistory }) === 'membership') {
+                const paid = await conn.execute(
+                  `SELECT 1 FROM receipts rec WHERE rec.member_id = :id AND rec.visitor_id IS NULL AND rec.status = 'PAID'
+                     AND (rec.purpose IN ('membership', 'renewal', 'upgrade') OR
+                       (rec.purpose IS NULL AND EXISTS (SELECT 1 FROM receipt_items item
+                          WHERE item.receipt_id = rec.id AND item.category = 'membership')))
+                     FETCH FIRST 1 ROW ONLY`, { id: member.id },
+                );
+                hasPaidReceipt = Boolean(paid.rows?.length);
+              }
+            }
+            if (membershipReceiptPurpose({ planId: member.planId, planHistory }, plan.id, {
+              hasPaidReceipt, canRenewCurrentPlan: eligible.some((entry) => entry.id === member.planId),
+            }) !== r.purpose) {
               return { errorStatus: 409 as const, errorCode: 'MEMBERSHIP_CHANGED' };
             }
             const today = getKuwaitTodayIso();

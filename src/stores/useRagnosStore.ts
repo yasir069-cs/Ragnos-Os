@@ -1,4 +1,4 @@
-import { changeMembershipFreeze, prepareMembershipTransfer, membershipReceiptPeriod, membershipReceiptPurpose, type TransferChange } from '../lib/membershipLifecycle';
+import { canBuyMembershipPlan, changeMembershipFreeze, isPaidMembershipReceipt, prepareMembershipTransfer, membershipReceiptPeriod, membershipReceiptPurpose, type TransferChange } from '../lib/membershipLifecycle';
 import { academyAgeGroup, canEnrollInAcademy, isAdultPtEligible, samePtClientAndStart } from '../lib/trainingEligibility';
 import { create } from 'zustand';
 import {
@@ -2658,7 +2658,7 @@ export const useRagnosStore = create<RagnosStore>((set, get) => ({
             const histEntry: MembershipHistoryEntry = {
               id: `hist-rec-${crypto.randomUUID()}`,
               memberId: m.id,
-              action: !m.planId ? 'initial_purchase' : resolvedPurpose === 'upgrade' ? 'upgrade' : 'renewal',
+              action: resolvedPurpose === 'membership' ? 'initial_purchase' : resolvedPurpose === 'upgrade' ? 'upgrade' : 'renewal',
               oldPlanId: m.planId,
               oldPlanNameEn: oldPlan?.nameEn ?? m.planId,
               oldPlanNameAr: oldPlan?.nameAr ?? m.planId,
@@ -2744,10 +2744,17 @@ export const useRagnosStore = create<RagnosStore>((set, get) => ({
         params.purpose === 'upgrade' || params.items.some((item) => item.category === 'membership'))) {
       return { ok: false, error: 'USE_MEMBERSHIP_CHECKOUT', message: 'Select the membership plan before issuing its receipt.' };
     }
-    if (params.membershipPlanId && (!member || !selectedPlan ||
-      (selectedPlan.genderEligibility !== 'both' && selectedPlan.genderEligibility !== member.gender) ||
-      membershipReceiptPurpose(member, selectedPlan.id) !== params.purpose)) {
-      return { ok: false, error: 'INVALID_MEMBERSHIP_PLAN', message: 'Select an eligible plan for this membership purchase.' };
+    if (params.membershipPlanId) {
+      if (!member || !selectedPlan || !canBuyMembershipPlan(selectedPlan, member)) {
+        return { ok: false, error: 'INVALID_MEMBERSHIP_PLAN', message: 'Select an eligible plan for this membership purchase.' };
+      }
+      const history = {
+        hasPaidReceipt: !member.planId && state.receipts.some((receipt) => receipt.memberId === member.id && isPaidMembershipReceipt(receipt)),
+        canRenewCurrentPlan: state.plans.some((plan) => plan.id === member.planId && canBuyMembershipPlan(plan, member)),
+      };
+      if (membershipReceiptPurpose(member, selectedPlan.id, history) !== params.purpose) {
+        return { ok: false, error: 'MEMBERSHIP_CHANGED', message: 'Review the membership action and plan before issuing the receipt.' };
+      }
     }
     if (selectedPlan && member?.status === 'frozen') {
       return { ok: false, error: 'MEMBERSHIP_FROZEN', message: 'Resume the membership before changing its plan.' };

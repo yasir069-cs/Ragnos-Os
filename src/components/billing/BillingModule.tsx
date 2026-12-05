@@ -30,7 +30,7 @@ import {
   validateManualDiscount,
   validatePaymentBreakdown,
 } from '../../lib/gymCalculations';
-import { membershipReceiptPeriod, membershipReceiptPurpose, type MembershipReceiptPurpose } from '../../lib/membershipLifecycle';
+import { canBuyMembershipPlan, isPaidMembershipReceipt, membershipReceiptPeriod, membershipReceiptPurpose, type MembershipReceiptPurpose } from '../../lib/membershipLifecycle';
 import { canRoleAccessSection, useRagnosStore } from '../../stores/useRagnosStore';
 import type {
   KnetCardBrand,
@@ -55,6 +55,10 @@ type BillingPurposeChoice =
   | 'store_product'
   | 'other_service';
 
+function normalizeMemberName(value: string) {
+  return value.trim().replace(/\s+/g, ' ').toLowerCase();
+}
+
 export function BillingModule() {
   const {
     auth,
@@ -73,11 +77,14 @@ export function BillingModule() {
     cancelReceipt,
   } = useRagnosStore();
   const receipts = useMemo(() => allReceipts.filter(isGymBillingReceipt), [allReceipts]);
+  const paidMembershipMemberIds = useMemo(() => new Set(
+    allReceipts.filter(isPaidMembershipReceipt).map((receipt) => receipt.memberId)
+  ), [allReceipts]);
   const t = getTranslations(language);
   const ar = language === 'ar';
   const membershipLabels: Record<MembershipReceiptPurpose, string> = {
     membership: ar ? 'خطة جديدة' : 'New plan',
-    renewal: ar ? 'تجديد' : 'Renew',
+    renewal: ar ? 'تجديد' : 'Renewal',
     upgrade: ar ? 'ترقية' : 'Upgrade',
   };
   const canCancelReceipt = ['master_key', 'admin', 'manager'].includes(auth.role);
@@ -134,22 +141,33 @@ export function BillingModule() {
   );
 
   const memberQuery = normalizeDisplayDigits(memberSearch.trim().replace(/^#\s*/, ''));
-  const exactMember = useMemo(() => memberQuery ? (
-    members.find((member) => member.memberCode.toLowerCase() === memberQuery.toLowerCase()) ??
-    members.find((member) => member.id === memberQuery)
-  ) : undefined, [members, memberQuery]);
   const memberSearchResults = useMemo(() => {
     if (!memberQuery) return [];
-    return exactMember ? [exactMember] : searchMembersByQuery(members, memberQuery).slice(0, 10);
-  }, [members, memberQuery, exactMember]);
+    const query = normalizeMemberName(memberQuery);
+    const codeMatches = members.filter((member) => member.memberCode.toLowerCase() === query || member.id === memberQuery);
+    if (codeMatches.length) return codeMatches;
+    const nameMatches = members.filter((member) => normalizeMemberName(member.fullNameEn) === query ||
+      normalizeMemberName(member.fullNameAr) === query);
+    return nameMatches.length ? nameMatches : searchMembersByQuery(members, query).slice(0, 10);
+  }, [members, memberQuery]);
   const eligiblePlans = useMemo(() => plans.filter((plan) =>
-    plan.isActive && (plan.genderEligibility === 'both' || plan.genderEligibility === selectedMember?.gender)
-  ), [plans, selectedMember?.gender]);
+    selectedMember && canBuyMembershipPlan(plan, selectedMember)
+  ), [plans, selectedMember]);
   const currentPlan = plans.find((plan) => plan.id === selectedMember?.planId);
-  const membershipOptions = eligiblePlans.filter((plan) =>
-    selectedMember && membershipReceiptPurpose(selectedMember, plan.id) === membershipIntent);
+  const membershipActions = useMemo(() => {
+    if (!selectedMember) return [];
+    const history = {
+      hasPaidReceipt: paidMembershipMemberIds.has(selectedMember.id),
+      canRenewCurrentPlan: eligiblePlans.some((plan) => plan.id === selectedMember.planId),
+    };
+    return eligiblePlans.map((plan) => ({ plan, action: membershipReceiptPurpose(selectedMember, plan.id, history) }));
+  }, [eligiblePlans, selectedMember, paidMembershipMemberIds]);
+  const membershipOptions = useMemo(() => membershipActions.filter(({ action }) => action === membershipIntent)
+    .map(({ plan }) => plan), [membershipActions, membershipIntent]);
+  const canUpgrade = membershipActions.some(({ action }) => action === 'upgrade');
   const canFillReceipt = Boolean(selectedMember || editingReceipt);
   const admissionOnlyLabel = ar ? 'تسجيل فقط' : 'Admission only';
+  const noCurrentPlanLabel = ar ? 'لا توجد خطة حالية' : 'No current plan';
   const membershipBlocked = !editingReceipt && purposeChoice === 'membership_renewal' &&
     selectedMember?.status === 'frozen';
 
@@ -160,9 +178,7 @@ export function BillingModule() {
     planForDates?: (typeof plans)[number];
   }>(() => {
     if (purposeChoice === 'membership_renewal') {
-      const plan = plans.find((p) => p.id === selectedPlanId && (editingReceipt || (p.isActive &&
-        selectedMember && (p.genderEligibility === 'both' || p.genderEligibility === selectedMember.gender) &&
-        membershipReceiptPurpose(selectedMember, p.id) === membershipIntent)));
+      const plan = (editingReceipt ? plans : membershipOptions).find((p) => p.id === selectedPlanId);
       return {
         item: {
           id: 'li-purpose-membership',
@@ -237,7 +253,7 @@ export function BillingModule() {
     otherDescEn,
     otherDescAr,
     editingReceipt,
-    selectedMember,
+    membershipOptions,
   ]);
 
   const isLinkedReceipt = Boolean(editingReceipt && isBookingReceipt(editingReceipt));
@@ -304,10 +320,14 @@ export function BillingModule() {
   useEffect(() => {
     if (!pendingBillingIntent) return;
     const targetMember = members.find((member) => member.id === pendingBillingIntent.memberId);
-    const intent = !targetMember?.planId ? 'membership' : pendingBillingIntent.mode === 'upgrade' ? 'upgrade' : 'renewal';
-    const choices = plans.filter((plan) => targetMember && plan.isActive &&
-      (plan.genderEligibility === 'both' || plan.genderEligibility === targetMember.gender) &&
-      membershipReceiptPurpose(targetMember, plan.id) === intent);
+    const eligible = plans.filter((plan) => targetMember && canBuyMembershipPlan(plan, targetMember));
+    const history = {
+      hasPaidReceipt: Boolean(targetMember && paidMembershipMemberIds.has(targetMember.id)),
+      canRenewCurrentPlan: eligible.some((plan) => plan.id === targetMember?.planId),
+    };
+    const intent = targetMember ? membershipReceiptPurpose(targetMember,
+      pendingBillingIntent.mode === 'upgrade' ? pendingBillingIntent.planId : undefined, history) : 'membership';
+    const choices = eligible.filter((plan) => targetMember && membershipReceiptPurpose(targetMember, plan.id, history) === intent);
     const preferredPlan = choices.find((plan) => plan.id === pendingBillingIntent.planId);
     const chosenPlan = preferredPlan ?? (intent === 'renewal' ? choices[0] : undefined);
     setEditingReceipt(null);
@@ -332,17 +352,15 @@ export function BillingModule() {
     setCreateOpen(true);
     clearPendingBillingIntent();
   }, [
-    pendingBillingIntent, members, plans, settings.defaultReceiptFormat, defaultMethod, clearPendingBillingIntent,
+    pendingBillingIntent, members, plans, paidMembershipMemberIds, settings.defaultReceiptFormat, defaultMethod, clearPendingBillingIntent,
   ]);
 
   const handleMemberSelect = (nextMemberId: string) => {
     const member = members.find((entry) => entry.id === nextMemberId);
-    const canRenew = member && plans.some((plan) => plan.id === member.planId && plan.isActive &&
-      (plan.genderEligibility === 'both' || plan.genderEligibility === member.gender));
     setMemberId(nextMemberId);
     setAdmissionStartDate('');
     setPurposeChoice('membership_renewal');
-    setMembershipIntent(member?.planId ? canRenew ? 'renewal' : 'upgrade' : 'membership');
+    setMembershipIntent(member ? membershipReceiptPurpose(member, undefined, { hasPaidReceipt: paidMembershipMemberIds.has(member.id) }) : 'membership');
     setSelectedPlanId('');
     setSelectedPm(defaultMethod);
     setDiscountKwd('');
@@ -356,8 +374,15 @@ export function BillingModule() {
   };
 
   const handleMemberLookup = () => {
-    if (exactMember) handleMemberSelect(exactMember.id);
-    else firstMemberResultRef.current?.focus();
+    const [match] = memberSearchResults;
+    const query = normalizeMemberName(memberQuery);
+    const isNameQuery = /\p{L}/u.test(query);
+    if (memberSearchResults.length === 1 && (match.memberCode.toLowerCase() === query || match.id === memberQuery ||
+      (isNameQuery && (normalizeMemberName(match.fullNameEn).includes(query) || normalizeMemberName(match.fullNameAr).includes(query))))) {
+      handleMemberSelect(match.id);
+      return;
+    }
+    firstMemberResultRef.current?.focus();
   };
 
   const openCreateModal = () => {
@@ -856,7 +881,7 @@ export function BillingModule() {
                           {currentPlan ? `${ar ? currentPlan.nameAr : currentPlan.nameEn} · ` : ''}
                           {t.common[selectedMember.status]} · <bdi dir="ltr">{selectedMember.endDate}</bdi>
                         </>
-                      ) : admissionOnlyLabel}
+                      ) : membershipIntent === 'membership' ? admissionOnlyLabel : noCurrentPlanLabel}
                     </div>
                   </div>
                   {!editingReceipt && (
@@ -1019,10 +1044,10 @@ export function BillingModule() {
                           receiptIdemKeyRef.current = freshReceiptKey();
                         }}>
                         {!selectedMember && <option value="">—</option>}
-                        {selectedMember?.planId ? (
+                        {membershipIntent !== 'membership' ? (
                           <>
                             <option value="renewal">{membershipLabels.renewal}</option>
-                            <option value="upgrade">{membershipLabels.upgrade}</option>
+                            {canUpgrade && <option value="upgrade">{membershipLabels.upgrade}</option>}
                           </>
                         ) : <option value="membership">{membershipLabels.membership}</option>}
                       </select>

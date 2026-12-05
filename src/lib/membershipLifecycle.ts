@@ -1,4 +1,4 @@
-import type { Member, MembershipHistoryEntry, MembershipPlan, MembershipTransfer, ReceiptPurpose, UserRole } from '../types/ragnos';
+import type { Member, MembershipHistoryEntry, MembershipPlan, MembershipTransfer, Receipt, ReceiptPurpose, UserRole } from '../types/ragnos';
 import { calculatePlanPeriod, shiftIsoDate } from './gymCalculations';
 
 export type MembershipCoverage = Pick<Member, 'planId' | 'startDate' | 'endDate' | 'status' | 'freezeDaysUsed' | 'frozenAt'>;
@@ -116,9 +116,31 @@ export function prepareMembershipTransfer(input: {
 
 export type MembershipReceiptPurpose = Extract<ReceiptPurpose, 'membership' | 'renewal' | 'upgrade'>;
 
-export function membershipReceiptPurpose(member: Pick<Member, 'planId'>, planId: string): MembershipReceiptPurpose {
-  if (!member.planId) return 'membership';
-  return member.planId === planId ? 'renewal' : 'upgrade';
+export function isPaidMembershipReceipt(receipt: Pick<Receipt, 'status' | 'visitorId' | 'purpose' | 'items'>): boolean {
+  return receipt.status === 'PAID' && !receipt.visitorId && (
+    receipt.purpose === 'membership' || receipt.purpose === 'renewal' || receipt.purpose === 'upgrade' ||
+    (!receipt.purpose && receipt.items.some((item) => item.category === 'membership'))
+  );
+}
+
+export function canBuyMembershipPlan(
+  plan: Pick<MembershipPlan, 'isActive' | 'genderEligibility'>,
+  member: Pick<Member, 'gender'>,
+): boolean {
+  return plan.isActive && (plan.genderEligibility === 'both' || plan.genderEligibility === member.gender);
+}
+
+export function membershipReceiptPurpose(
+  member: { planId: string; planHistory?: Pick<MembershipHistoryEntry, 'action' | 'transfer'>[] },
+  planId?: string,
+  { hasPaidReceipt = false, canRenewCurrentPlan = true } = {},
+): MembershipReceiptPurpose {
+  if (!member.planId && !hasPaidReceipt && !member.planHistory?.some((entry) =>
+    entry.action === 'initial_purchase' || entry.action === 'renewal' || entry.action === 'upgrade' ||
+    entry.action === 'visitor_conversion' || entry.transfer?.direction === 'sent'
+  )) return 'membership';
+  if (planId && member.planId && canRenewCurrentPlan && member.planId !== planId) return 'upgrade';
+  return 'renewal';
 }
 
 export function membershipReceiptPeriod(

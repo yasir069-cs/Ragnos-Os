@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { changeMembershipFreeze, membershipDaysRemaining, membershipReceiptPeriod, membershipReceiptPurpose, prepareMembershipTransfer } from './membershipLifecycle';
+import { changeMembershipFreeze, isPaidMembershipReceipt, membershipDaysRemaining, membershipReceiptPeriod, membershipReceiptPurpose, prepareMembershipTransfer } from './membershipLifecycle';
 
 const source = {
   id: 'source', fullNameEn: 'Source Member', fullNameAr: 'العضو الأول',
@@ -82,4 +82,28 @@ test('receipt purpose reflects the selected plan and a renewed period follows ex
   const renewal = membershipReceiptPeriod(source, plan, today);
   assert.equal(renewal.startDate, '2027-01-01');
   assert.equal(renewal.profileStart, source.startDate);
+});
+
+test('billing defaults to renewal for returning members, including expired coverage and transfers', () => {
+  assert.equal(membershipReceiptPurpose(recipient), 'membership');
+  const expired = { ...source, status: 'expired' as const };
+  assert.equal(membershipReceiptPurpose(expired), 'renewal');
+  assert.equal(membershipReceiptPurpose({ planId: '', planHistory: [{ action: 'initial_purchase' }] }), 'renewal');
+  const transfer = prepareMembershipTransfer(transferParams);
+  assert.ok(transfer.ok);
+  const [sent, received] = transfer.changes;
+  assert.equal(membershipReceiptPurpose({ ...sent.coverage, planHistory: [sent.history] }), 'renewal');
+  assert.equal(membershipReceiptPurpose({ ...recipient, planHistory: [received.history] }), 'membership');
+  assert.equal(membershipReceiptPurpose(source, 'replacement-plan', { canRenewCurrentPlan: false }), 'renewal');
+});
+
+test('legacy paid membership receipts count as a prior purchase, while cancelled and PT receipts do not', () => {
+  const legacy = {
+    status: 'PAID' as const,
+    items: [{ id: 'item', category: 'membership' as const, descriptionEn: 'Membership', descriptionAr: 'عضوية', quantity: 1, unitPriceKwd: 40 }],
+  };
+  assert.equal(membershipReceiptPurpose(recipient, undefined, { hasPaidReceipt: isPaidMembershipReceipt(legacy) }), 'renewal');
+  assert.equal(isPaidMembershipReceipt({ ...legacy, status: 'CANCELLED' }), false);
+  assert.equal(isPaidMembershipReceipt({ ...legacy, purpose: 'pt_package' }), false);
+  assert.equal(isPaidMembershipReceipt({ ...legacy, visitorId: 'visitor' }), false);
 });
