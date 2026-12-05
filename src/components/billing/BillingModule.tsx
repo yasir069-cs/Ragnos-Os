@@ -139,6 +139,7 @@ export function BillingModule() {
     () => members.find((m) => m.id === memberId) ?? null,
     [members, memberId]
   );
+  const hasPaymentHistory = selectedMember && receipts.some((receipt) => receipt.memberId === selectedMember.id);
 
   const memberQuery = normalizeDisplayDigits(memberSearch.trim().replace(/^#\s*/, ''));
   const memberSearchResults = useMemo(() => {
@@ -883,6 +884,13 @@ export function BillingModule() {
                         </>
                       ) : membershipIntent === 'membership' ? admissionOnlyLabel : noCurrentPlanLabel}
                     </div>
+                    {!editingReceipt && (
+                      <div role="status" data-testid="billing-customer-type" className={`mt-2 inline-block rounded-md px-2 py-1 font-semibold ${
+                        hasPaymentHistory ? 'bg-desk-fill text-desk-on-fill' : 'bg-desk-panel text-desk-ink ring-1 ring-inset ring-desk-line'
+                      }`}>
+                        {hasPaymentHistory ? t.billing.renewalCustomer : t.billing.newCustomer}
+                      </div>
+                    )}
                   </div>
                   {!editingReceipt && (
                     <button
